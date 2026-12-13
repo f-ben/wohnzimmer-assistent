@@ -331,7 +331,7 @@ def test_websuche_faellt_zurueck_und_meldet_ausfall(cfg, monkeypatch):
     cfg["gehirn"] = "lokal"
     w = Werkzeuge(cfg, ansage=lambda t: None)
     e = json.loads(w.ausfuehren("websuche", {"anfrage": "Pfannkuchen Rezept"}))
-    assert e["treffer"][0]["auszug"] == "Mehl, Milch, Eier" and versuche == ["auto", "google, bing, duckduckgo"]
+    assert e["treffer"][0]["auszug"] == "Mehl, Milch, Eier" and versuche == ["auto", "brave, mojeek, yahoo, startpage, duckduckgo"]
 
     class KaputtDDGS(FakeDDGS):
         def text(self, anfrage, backend="auto", **kw):

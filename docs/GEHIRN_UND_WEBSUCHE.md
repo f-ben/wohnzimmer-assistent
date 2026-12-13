@@ -35,7 +35,7 @@ oder per Firewall nur den Pi zulassen.
 ## Websuche (nur lokales Gehirn)
 
 - `duckduckgo` über das Paket `ddgs`: ohne Schlüssel, probiert mehrere Backends nacheinander
-  (auto → google, bing, duckduckgo). Wird gelegentlich gedrosselt („No results found“).
+  (auto → brave, mojeek, yahoo, startpage, duckduckgo). Wird gelegentlich gedrosselt („No results found“).
 - `searxng`: eigene Metasuchmaschine, zuverlässiger. **Auf dem Server, nicht auf dem Pi** (RAM).
 - Reserve-Kette: `anbieter: "searxng, duckduckgo"`.
 - `webseite_lesen` holt eine Seite als Text (max. `seite_max_zeichen`), **blockiert LAN-Adressen**.

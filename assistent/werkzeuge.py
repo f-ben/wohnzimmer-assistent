@@ -60,6 +60,9 @@ AKTIONEN = {"timer_stellen", "timer_loeschen", "notiz_merken", "notiz_loeschen",
             "einkaufsliste_hinzufuegen", "einkaufsliste_entfernen", "einkaufsliste_leeren",
             "bluetooth_koppeln", "bluetooth_trennen", "ausgabe_waehlen", "box_neu_koppeln"}
 
+# Reserve-Suchmaschinen für ddgs, falls "auto" nichts liefert (ddgs ≥ 9.6: brave, mojeek, yahoo, startpage …)
+DDGS_RESERVE = "brave, mojeek, yahoo, startpage, duckduckgo"
+
 # Was eine geplante Aktion später ausführen darf
 PLANBARE_WERKZEUGE = ("smarthome_befehl", "smarthome_steuern", "lautstaerke_setzen")
 MAX_PLAN_S = 7 * 24 * 3600
@@ -94,6 +97,10 @@ class Werkzeuge:
         self.web_anbieter = [a for a in (x.strip() for x in str(ws.get("anbieter", "aus")).split(","))
                              if a == "duckduckgo" or (a == "searxng" and ws.get("searxng_url"))]
         self.web_aktiv = not claude_sucht and bool(self.web_anbieter)
+        if self.web_aktiv:
+            log.info("Websuche über: %s", ", ".join(self.web_anbieter))
+        elif "searxng" in str(ws.get("anbieter", "")) and not ws.get("searxng_url"):
+            log.warning("websuche.anbieter enthält searxng, aber websuche.searxng_url ist leer")
 
     # ------------------------------------------------------------ Definitionen
 
@@ -555,9 +562,10 @@ class Werkzeuge:
         kw = {"region": ws.get("region", "de-de"), "max_results": anzahl, "safesearch": "moderate"}
         if zeitraum:
             kw["timelimit"] = {"tag": "d", "woche": "w", "monat": "m", "jahr": "y"}[zeitraum]
-        # Erst "auto", dann gezielt ein paar große Suchmaschinen – einzelne blocken gern mal kurz
+        # Erst "auto", dann gezielt andere Suchmaschinen – einzelne blocken gern mal kurz.
+        # Neuere ddgs-Versionen haben google/bing entfernt; unbekannte Namen ergeben nur eine Warnung.
         letzter = None
-        for backend in ("auto", "google, bing, duckduckgo"):
+        for backend in ("auto", DDGS_RESERVE):
             try:
                 ergebnisse = DDGS(timeout=10).text(anfrage, backend=backend, **kw)
             except Exception as e:  # noqa: BLE001  (DDGSException "No results found." u. a.)
