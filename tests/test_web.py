@@ -417,3 +417,21 @@ def test_ausgabe_api(web, tmp_path):
     assert j["pipewire"] and "Küchenbox" in [a["titel"] for a in j["ausgaben"]]
     assert c("/api/ausgabe", {"mac": KUECHE})[1]["ausgabe"] == "Küchenbox"
     assert c("/api/ausgabe", {"aktion": "suchen"})[1]["gefunden"][0]["name"] == "Neue Box"
+
+
+def test_abgebrochene_verbindung_ohne_traceback(caplog):
+    import logging
+    from assistent.steuerung import RuhigerServer
+
+    server = RuhigerServer.__new__(RuhigerServer)
+    with caplog.at_level(logging.DEBUG, logger="assistent.steuerung"):
+        try:
+            raise BrokenPipeError(32, "Broken pipe")
+        except BrokenPipeError:
+            server.handle_error(None, ("127.0.0.1", 1))
+        try:
+            raise ValueError("echter Fehler")
+        except ValueError:
+            server.handle_error(None, ("127.0.0.1", 2))
+    fehler = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(fehler) == 1 and "127.0.0.1" in fehler[0].getMessage()

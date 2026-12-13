@@ -38,7 +38,8 @@ Erster Blick immer: `journalctl -u assistent -f` (oder Webinterface → Logs). M
 Im Log stehen zwei Messwerte:
 
 - `Lokal (Xs, erstes Wort nach Ys, …)` – Y ≈ X heißt: Modell denkt still nach (`reasoning_effort`) oder Server puffert.
-- `Sprachausgabe: As gerechnet für Bs Ton` – A muss kleiner als B sein. Sonst: **keine `high`-Stimme**
+- `Sprachausgabe: As gerechnet für Bs Ton` – A muss kleiner als B sein. Liegt A knapp darunter (CM4 mit `medium`),
+  können bei langen Antworten Pausen zwischen Sätzen entstehen → `low`-Stimme oder kürzere Antworten. Sonst: **keine `high`-Stimme**
   (auf dem CM4 3–4× langsamer als Echtzeit), Temperatur/Drosselung prüfen (`vcgencmd get_throttled`), RAM (`free -m`).
 
 ## Audio und Bluetooth
@@ -58,6 +59,7 @@ Im Log stehen zwei Messwerte:
 | Symptom | Ursache / Lösung |
 |---|---|
 | „Nicht erreichbar“ in der Übersicht | Assistent läuft nicht oder Steuer-Port belegt; Log ansehen |
+| `BrokenPipeError` in `steuerung.py` im Journal | Webinterface hat aufgegeben, während der Pi mit Sprache ausgelastet war – harmlos, wird jetzt nicht mehr als Traceback geloggt |
 | Neustart-Knopf ohne Wirkung | sudo-Regel fehlt → `./web_einrichten.sh` |
 | Passwort vergessen | `.venv/bin/python -m assistent.web --passwort` |
 | Update abgelehnt | ZIP muss Ordner `wohnzimmer-assistent/` mit `assistent/__main__.py` enthalten, < 50 MB |

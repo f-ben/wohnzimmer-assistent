@@ -171,12 +171,13 @@ class SatzSplitter:
 
     Der erste Teil einer Antwort darf schon an einem Komma oder Gedankenstrich enden (ab erster_min Zeichen):
     Die Sprachausgabe braucht auf dem Pi für einen langen Satz mehrere Sekunden, ein kurzer Anfang ist
-    schnell hörbar, und den Rest erzeugt sie, während der Anfang schon läuft. Später werden nur sehr lange
-    Sätze (ab lang_max Zeichen) an Kommas geteilt.
+    schnell hörbar, und den Rest erzeugt sie, während der Anfang schon läuft. Später werden lange Sätze
+    (ab lang_max Zeichen) an Kommas geteilt: Rechnet der CM4 fast in Echtzeit, entsteht sonst vor einem
+    langen Satz eine Pause, weil er länger rechnet, als der vorige Satz zum Abspielen braucht.
     """
 
     def __init__(self, ausgabe: Callable[[str], None], min_laenge: int = 12, erster_min: int = 25,
-                 lang_max: int = 160):
+                 lang_max: int = 90):
         self.ausgabe = ausgabe
         self.min_laenge = min_laenge
         self.erster_min = erster_min

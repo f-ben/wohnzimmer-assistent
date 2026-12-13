@@ -7,10 +7,28 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 log = logging.getLogger(__name__)
+
+# Gegenseite hat aufgelegt (Browser-Tab zu, Webinterface-Timeout, während der Pi ausgelastet war):
+# kein Fehler, nur kein Empfänger mehr für die Antwort.
+VERBINDUNG_WEG = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)
+
+
+class RuhigerServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer, der abgebrochene Verbindungen nicht als Traceback ins Journal schreibt."""
+
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        fehler = sys.exc_info()[1]
+        if isinstance(fehler, VERBINDUNG_WEG):
+            log.debug("Verbindung von %s abgebrochen: %s", client_address, fehler)
+            return
+        log.exception("Fehler bei Anfrage von %s", client_address)
 
 
 def zustand(a) -> dict:
@@ -28,7 +46,7 @@ def zustand(a) -> dict:
     }
 
 
-def steuerung_starten(assistent, port: int) -> ThreadingHTTPServer:
+def steuerung_starten(assistent, port: int) -> RuhigerServer:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # nicht ins Log des Assistenten
             pass
@@ -60,8 +78,7 @@ def steuerung_starten(assistent, port: int) -> ThreadingHTTPServer:
                 return self._antwort(200, {"ok": True})
             self._antwort(404, {"fehler": "unbekannt"})
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.daemon_threads = True
+    server = RuhigerServer(("127.0.0.1", port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True, name="steuerung").start()
     log.info("Steuer-Schnittstelle auf 127.0.0.1:%d", port)
     return server

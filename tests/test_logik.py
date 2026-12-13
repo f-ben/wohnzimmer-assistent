@@ -518,3 +518,11 @@ def test_splitter_erster_teil_frueh_am_komma():
     assert saetze(list(lang))[0] == "Weil meine Suche nach aktuellen Daten gerade nicht funktioniert hat"
     assert saetze(["Erledigt, Licht ist aus."]) == ["Erledigt, Licht ist aus."]
     assert saetze(["Es sind heute 1,5 Grad mehr als gestern."]) == ["Es sind heute 1,5 Grad mehr als gestern."]
+
+
+def test_splitter_teilt_lange_saetze_spaeter_am_komma():
+    lang = ("Okay. Analysten wie Citigroup, Bernstein oder Galaxy Digital sehen für das kommende Jahr Ziele "
+            "zwischen 113.000 und 250.000 Dollar, während Skeptiker auch 23.000 Euro oder weniger für möglich halten.")
+    teile = saetze([lang])
+    assert len(teile) == 3 and all(len(t) < 130 for t in teile)
+    assert teile[2].startswith("während Skeptiker")

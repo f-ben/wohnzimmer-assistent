@@ -44,7 +44,8 @@ Mikrofon-Thread ─► Hauptschleife (80-ms-Frames)
   Befehl als begonnen; endet er dann mit Stille, ist die Aufnahme fertig. Sprache < 400 ms (`MIN_SPRACHE_MS`) wird
   als Geräusch verworfen.
 - **SatzSplitter**: gibt fertige Sätze so früh wie möglich aus; der **erste** Teil darf schon am Komma/Gedankenstrich
-  enden (ab 25 Zeichen), damit die Sprachausgabe schnell beginnt. Abkürzungen und „am 5. Dezember“ trennen nicht.
+  enden (ab 25 Zeichen), damit die Sprachausgabe schnell beginnt; spätere Sätze ab 90 Zeichen ebenfalls am Komma,
+  damit auf dem CM4 keine Pausen zwischen Sätzen entstehen. Abkürzungen und „am 5. Dezember“ trennen nicht.
 - **Musik**: Bei Wake Word pausiert Handy-Musik (AVRCP), bei `_bereit` geht sie weiter.
 
 ## Gehirn-Schleife (lokal)

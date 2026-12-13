@@ -157,7 +157,8 @@ class App:
                                      data=json.dumps(daten).encode() if daten is not None else None,
                                      headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=2) as r:
+            # Großzügig: Rechnet der Pi gerade Sprache, antwortet der Assistent schon mal träge
+            with urllib.request.urlopen(req, timeout=5) as r:
                 return json.loads(r.read())
         except Exception as e:  # noqa: BLE001
             return {"fehler": f"Assistent nicht erreichbar ({e.__class__.__name__})"}
@@ -457,8 +458,9 @@ def handler_fuer(app: App):
 def starten(cfg: dict, host: str = "0.0.0.0"):
     app = App(cfg)
     port = int(cfg.get("web", {}).get("port", 8080))
-    server = ThreadingHTTPServer((host, port), handler_fuer(app))
-    server.daemon_threads = True
+    from ..steuerung import RuhigerServer
+
+    server = RuhigerServer((host, port), handler_fuer(app))
     threading.Thread(target=app.netz.wachhund, daemon=True, name="wlan-wachhund").start()
     log.info("Webinterface auf http://%s:%d", host, port)
     if not app.passwort_datei.exists():
