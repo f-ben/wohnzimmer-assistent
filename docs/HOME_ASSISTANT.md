@@ -1,0 +1,72 @@
+# Home Assistant
+
+## Anbindung
+
+1. In HA: Profil → Sicherheit → **Langlebiges Zugriffstoken** erstellen → in `.env` als `HA_TOKEN`.
+2. `config.yaml`:
+   ```yaml
+   homeassistant:
+     url: http://192.168.100.51:8123
+     assist_agent: conversation.home_assistant
+     ssl_pruefen: true          # false nur bei https mit selbst signiertem Zertifikat
+   ```
+3. Prüfen: `.venv/bin/python -m assistent --test-ha` (API, Anzahl Geräte, Bereiche, ein Assist-Test).
+
+Ohne `url` und Token sind alle Smart-Home-Werkzeuge ausgeblendet.
+
+## Zwei Wege zu steuern
+
+**`smarthome_befehl` (erste Wahl)** – schickt einen klaren deutschen Satz an HA Assist
+(`/api/conversation/process`). HA kennt Räume (Bereiche), Aliase und Gruppen. Was Assist sehen darf, legst du
+in HA fest: **Einstellungen → Sprachassistenten → Entitäten freigeben**. Ergebnis kommt als
+`action_done` / Fehler zurück; das Modell bestätigt knapp („Erledigt, Licht ist aus.“).
+
+**`smarthome_geraete` + `smarthome_steuern`** – direkte Dienstaufrufe (`light.turn_on` mit `brightness_pct`,
+`color_name` …) für Feinheiten, die Assist nicht kann. Hier gilt die Liste `erlaubte_domains`:
+
+```yaml
+  erlaubte_domains: [light, switch, cover, climate, fan, media_player, scene, script, sensor, binary_sensor]
+```
+
+Nur diese Domains werden aufgelistet und dürfen geschaltet werden (`sensor`, `binary_sensor` nur lesen).
+Absichtlich **nicht** drin: `lock`, `alarm_control_panel`, `automation` – ein Hörfehler soll keine Tür öffnen.
+Erweitern z. B. um `vacuum`, `input_boolean`, `button`.
+
+Zeitversetzt: `aktion_planen` führt `smarthome_befehl`, `smarthome_steuern` oder `lautstaerke_setzen` später aus.
+
+## Einkaufsliste
+
+```yaml
+einkaufsliste:
+  quelle: auto                 # auto = HA, wenn eingerichtet, sonst daten/einkaufsliste.json
+  entity: todo.einkaufsliste   # die To-do-Liste in HA (Name prüfen: Entwicklerwerkzeuge → Zustände)
+```
+
+Nutzt die `todo`-Dienste (`get_items` mit `return_response`, `add_item`, `remove_item`). Damit ist die Liste
+auch in der **HA Companion-App** am Handy und lässt sich im Laden abhaken. Doppelte Artikel werden erkannt,
+Entfernen findet auch ungefähre Namen. Gibt HA einen Fehler zurück, steht der HA-Text im Log
+(z. B. 500 bei falscher Entity).
+
+## „Kann ich jetzt Wäsche waschen?“ (PV-Überschuss)
+
+Zwei Modi:
+
+**`modus: schwelle`** – exakte Portierung des früheren Alexa-Skills (HA-Template):
+
+```yaml
+pv:
+  modus: schwelle
+  ueberschuss_sensor: sensor.zahler_411_kpl_leistung   # Leistung am Netzzähler in W
+  vorzeichen: bezug_positiv                            # + = Bezug, − = Einspeisung
+  wetter_entity: weather.forecast_home_2               # mit Stundenvorhersage
+  schwelle_entity: input_number.waesche_schwelle_watt  # Schwelle in W, in HA änderbar
+```
+
+Logik: Einspeisung ≥ Schwelle → „Ja, gerade werden X Watt eingespeist“ + Warnung, falls in den nächsten zwei
+Stunden Wolken/Regen kommen. Sonst „noch nicht“ mit Zeitpunkt, wann es laut Vorhersage besser wird, oder
+„nein“ (Sonne weg, Wetter schlecht). Der Satz kommt fertig zurück (`antwort`) und wird fast wörtlich vorgelesen.
+
+**`modus: prognose`** – rechnet mit Open-Meteo-Einstrahlung, den Dachflächen (`flaechen`) und dem Lastprofil
+des Geräts (`geraete`: kWh, Laufzeit, Spitzenleistung), wann es heute oder morgen am besten passt.
+
+Eigene Geräte unter `pv.geraete` ergänzen (`text`, `schwelle_w`, `kwh`, `stunden`, `spitze_w`).

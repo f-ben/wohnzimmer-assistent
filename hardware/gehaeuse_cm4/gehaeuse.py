@@ -1,0 +1,342 @@
+"""Kompaktes Gehäuse für den Wohnzimmer-Assistenten (CM4 auf Waveshare CM4-NANO + reSpeaker XVF3800 + Visaton FRS 5 X).
+
+Parametrisch: Maße oben anpassen, dann  python gehaeuse.py  → STL-Dateien in ./stl/
+Benötigt: pip install manifold3d trimesh numpy
+
+Aufbau von unten nach oben:
+  fuss        Bodenplatte mit Schallkegel und 4 Säulen (Lautsprecher strahlt nach unten, 360° Klang)
+  koerper     Rohr mit Schallwand (unten), geschlossener Lautsprecherkammer, Auflage für die Trennplatte,
+              Pi-Bereich mit Lüftungsschlitzen und Kabeldurchführung
+  trennplatte Deckel der Lautsprecherkammer, trägt CM4 + CM4-NANO (55 × 40 mm, Löcher wie das CM4)
+  deckel      Lochgitter oben, nimmt die XVF3800-Platine auf (Ø100), Schallschlitze rundum
+  klemme      3× Klemmfinger, halten die XVF3800-Platine im Deckel
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+from manifold3d import CrossSection, Manifold, OpType
+
+# ------------------------------------------------------------------ Parameter (mm)
+FN_GROSS = 240          # Segmente für große Rundungen
+FN_KLEIN = 48           # Segmente für Löcher
+
+R = 65.5                # Außenradius (Ø131) – kleiner geht nicht: 90°-USB-C-Stecker am XVF3800-Rand
+WAND = 2.4
+RI = R - WAND           # Innenradius 63.1
+SPIEL = 0.3             # Passungsspiel für Steckteile
+
+# Fuß
+FUSS_DICKE = 4.0
+FUSS_R = 61.5           # etwas kleiner als der Körper → "schwebende" Optik
+FUSS_SPALT = 12.0       # Höhe des Schallaustritts zwischen Fuß und Körper
+KEGEL_R = 32.0
+KEGEL_ABSTAND = 3.0     # Kegelspitze unterhalb der Schallwand
+SAEULE_R = 53.5         # Lage der Säulen/Schrauben
+SAEULE_D = 10.0
+M3_DURCH = 3.4
+M3_KERN = 2.6           # Vorbohrung für M3 (gewindeformend in PLA/PETG)
+M3_KOPF_D = 6.5
+M3_KOPF_T = 3.0
+FUESSCHEN_D = 12.5      # Vertiefung für Gummifüße Ø12
+FUESSCHEN_T = 1.0
+
+# Körper
+KOERPER_H = None        # wird unten aus Kammer, Elektronik und Deckel berechnet
+SCHALLWAND = 3.0
+KAMMER_H = 36.0         # Innenhöhe der Lautsprecherkammer (≈ 0,45 l)
+LEISTE = 2.0            # Auflage-Leiste für die Trennplatte (radial)
+TRENN_DICKE = 3.0
+LS_AUSSCHNITT_D = 46.0  # Visaton FRS 5 X Einbauausschnitt
+LS_SCHLITZ_R = (27.0, 36.0)   # radiale Langlöcher für die Lautsprecher-Laschen
+DOM_D = 10.0
+DOM_H = 13.0            # Schraubdome in der Kammer (von unten gemessen)
+LUEFTUNG_Z = None            # kein Lochband im Körper: die Elektronik liegt jetzt auf Höhe des Deckel-Lochbands
+LOCH_D = 2.4                 # Lochdurchmesser im Mantel (waagrecht, druckt ohne Stützen)
+LOCH_RASTER = 4.2
+FASE_UNTEN = 2.0             # Fase an der Unterkante des Körpers
+KABEL_W = 15.0          # Durchführung für das USB-C-Netzkabel (Stecker passt hindurch)
+KABEL_H = 9.0
+KABEL_Z = 47.5          # Mitte
+KABEL_WINKEL = 180.0    # hinten
+
+# CM4 auf Waveshare CM4-NANO: Platine so groß wie das CM4, Löcher wie beim CM4 (48 × 33 mm, M2,5)
+PI_L, PI_B = 55.0, 40.0
+PI_MITTE = (0.0, 0.0)    # mittig: an jeder Kante ≥ 35 mm Platz für Stecker – Buchsenlage egal
+PI_LOCH = [(3.5, 3.5), (51.5, 3.5), (3.5, 36.5), (51.5, 36.5)]
+PI_DOM_D = 6.0
+PI_DOM_H = 5.0
+PI_PLATINE = 1.6
+STAPEL_H = 14.0          # über der CM4-NANO-Platine: CM4, flacher Kühlkörper, Stiftleiste
+LUFT_XVF = 4.0           # Luft zwischen höchstem Punkt und XVF3800-Unterseite
+M25_KERN = 2.2
+KABELLOCH_LS = (38.0, -38.0)  # Durchführung Lautsprecherkabel in der Trennplatte
+KABELLOCH_D = 6.0
+
+# Deckel + XVF3800
+DECKEL_H = 20.0
+DECKEL_PLATTE = 2.0
+FASE_OBEN = 2.5
+XVF_D = 100.0
+XVF_DICKE = 1.6          # Platine (Zeichnung: 1.2) mit Reserve
+XVF_LUFT = 1.0           # Abstand Platine – Gitter
+GITTER_R = 50.0          # Lochfeld (Mikrofone sitzen bei r ≈ 46,7)
+GITTER_LOCH = 2.2
+GITTER_RASTER = 4.0
+ZAPFEN_H = 6.0           # Steckzapfen des Deckels in den Körper
+ZAPFEN_DICKE = 1.8
+DOM_DECKEL_R = 54.5      # Dome zentrieren zugleich die Platine (Innenkante r = 50,5)
+DOM_DECKEL_D = 8.0
+SCHLITZ_Z = (5.0, 14.4)  # Lochband im Deckelrand (öffnet die Platinen-Rückseite mit den Mikrofoneinlässen)
+
+# Körperhöhe so, dass die XVF3800 direkt über dem CM4-Stapel liegt. Der 90°-USB-C-Stecker der XVF3800
+# hängt am Rand nach unten – neben dem Stapel, der in der Mitte sitzt.
+_xvf_unten_im_deckel = DECKEL_H - DECKEL_PLATTE - XVF_LUFT - XVF_DICKE
+KOERPER_H = round(SCHALLWAND + KAMMER_H + TRENN_DICKE + PI_DOM_H + PI_PLATINE + STAPEL_H + LUFT_XVF
+                  - _xvf_unten_im_deckel, 2)
+
+# Klemmfinger
+KLEMME_B, KLEMME_L, KLEMME_T = 12.0, 16.0, 2.5
+
+AUS = Path(__file__).resolve().parent / "stl"
+
+
+
+# ------------------------------------------------------------------ Helfer
+
+def zyl(h, r, r2=None, fn=FN_KLEIN, z=0.0, x=0.0, y=0.0):
+    return Manifold.cylinder(h, r, r if r2 is None else r2, fn).translate((x, y, z))
+
+
+def ring(h, r_aussen, r_innen, fn=FN_GROSS, z=0.0):
+    return zyl(h, r_aussen, fn=fn, z=z) - zyl(h + 0.02, r_innen, fn=fn, z=z - 0.01)
+
+
+def vereinigen(teile):
+    teile = [t for t in teile if not t.is_empty()]
+    return Manifold.batch_boolean(teile, OpType.Add) if len(teile) > 1 else teile[0]
+
+
+def polar(r, winkel):
+    a = math.radians(winkel)
+    return r * math.cos(a), r * math.sin(a)
+
+
+def langloch_vertikal(breite, z0, z1, tiefe):
+    """Senkrechtes Langloch mit runden Enden, radial ausgerichtet (Achse x)."""
+    r = breite / 2
+    a = Manifold.cylinder(tiefe, r, r, FN_KLEIN).rotate((0, 90, 0)).translate((-tiefe / 2, 0, z0 + r))
+    b = Manifold.cylinder(tiefe, r, r, FN_KLEIN).rotate((0, 90, 0)).translate((-tiefe / 2, 0, z1 - r))
+    return Manifold.batch_hull([a, b])
+
+
+def langloch_flach(breite, r0, r1, h, z=0.0):
+    """Waagrechtes Langloch entlang x von r0 bis r1."""
+    a = zyl(h, breite / 2, z=z, x=r0)
+    b = zyl(h, breite / 2, z=z, x=r1)
+    return Manifold.batch_hull([a, b])
+
+
+def lochband(z0, z1, d=LOCH_D, raster=LOCH_RASTER):
+    """Waagrechte Löcher im Sechseckraster rund um den Mantel zwischen z0 und z1."""
+    loch = Manifold.cylinder(WAND * 4, d / 2, d / 2, 16).rotate((0, 90, 0)).translate((R - WAND * 2, 0, 0))
+    zeilen_abstand = raster * 0.866
+    n_zeilen = int((z1 - z0 - d) / zeilen_abstand) + 1
+    n_umfang = int(2 * math.pi * R / raster)
+    teile = []
+    for j in range(n_zeilen):
+        z = z0 + d / 2 + j * zeilen_abstand
+        versatz = 180.0 / n_umfang if j % 2 else 0.0
+        for i in range(n_umfang):
+            teile.append(loch.translate((0, 0, z)).rotate((0, 0, versatz + 360.0 * i / n_umfang)))
+    return vereinigen(teile)
+
+
+def rund_um(form, radius, anzahl, start=0.0, auslassen=None):
+    teile = []
+    for i in range(anzahl):
+        w = start + 360.0 * i / anzahl
+        if auslassen and auslassen(w):
+            continue
+        teile.append(form.translate((radius, 0, 0)).rotate((0, 0, w)))
+    return vereinigen(teile)
+
+
+def profil(punkte, fn=FN_GROSS):
+    return Manifold.revolve(CrossSection([punkte]), fn)
+
+
+# ------------------------------------------------------------------ Teile
+
+def fuss():
+    # Bodenplatte mit unterer Fase
+    platte = profil([(0, 0), (FUSS_R - 1.5, 0), (FUSS_R, 1.5), (FUSS_R, FUSS_DICKE), (0, FUSS_DICKE)])
+    # Schallkegel, leicht konkav (3 Stufen) für weichere Umlenkung
+    kegel = profil([(0, FUSS_DICKE - 0.01), (KEGEL_R, FUSS_DICKE - 0.01), (KEGEL_R * 0.55, FUSS_DICKE + 3.5),
+                    (KEGEL_R * 0.25, FUSS_DICKE + 7.0), (1.0, FUSS_DICKE + FUSS_SPALT - KEGEL_ABSTAND),
+                    (0, FUSS_DICKE + FUSS_SPALT - KEGEL_ABSTAND)])
+    saeulen, loecher = [], []
+    for w in (45, 135, 225, 315):
+        x, y = polar(SAEULE_R, w)
+        saeulen.append(zyl(FUSS_SPALT + 0.01, SAEULE_D / 2, z=FUSS_DICKE - 0.01, x=x, y=y))
+        loecher.append(zyl(FUSS_DICKE + FUSS_SPALT + 2, M3_DURCH / 2, z=-1, x=x, y=y))
+        loecher.append(zyl(M3_KOPF_T + 0.01, M3_KOPF_D / 2, z=-0.01, x=x, y=y))
+    for w in (0, 90, 180, 270):
+        x, y = polar(SAEULE_R, w)
+        loecher.append(zyl(FUESSCHEN_T + 0.01, FUESSCHEN_D / 2, z=-0.01, x=x, y=y))
+    return vereinigen([platte, kegel] + saeulen) - vereinigen(loecher)
+
+
+def koerper():
+    leiste_z = SCHALLWAND + KAMMER_H
+    # Rohr mit Leiste (Fase 45° nach unten → druckbar ohne Stützen)
+    aussen = profil([(0, 0), (R - FASE_UNTEN, 0), (R, FASE_UNTEN), (R, KOERPER_H), (0, KOERPER_H)])
+    innen = profil([
+        (0, SCHALLWAND), (RI, SCHALLWAND), (RI, leiste_z - LEISTE), (RI - LEISTE, leiste_z),
+        (RI - LEISTE, leiste_z + 0.01), (RI, leiste_z + 0.01), (RI, KOERPER_H + 1), (0, KOERPER_H + 1),
+    ])
+    k = aussen - innen
+
+    # Schraubdome für den Fuß (Sackloch von unten, oben geschlossen → Kammer bleibt dicht)
+    dome, weg = [], []
+    for w in (45, 135, 225, 315):
+        x, y = polar(SAEULE_R, w)
+        dome.append(zyl(DOM_H, DOM_D / 2, x=x, y=y))
+        weg.append(zyl(DOM_H - 1.5 + 0.01, M3_KERN / 2, z=-0.01, x=x, y=y))
+    k = vereinigen([k] + dome) - vereinigen(weg)
+
+    # Lautsprecherausschnitt mit Fase auf der Außenseite (unten)
+    ausschnitt = profil([(0, -0.01), (LS_AUSSCHNITT_D / 2 + 2.0, -0.01), (LS_AUSSCHNITT_D / 2, 2.0),
+                         (LS_AUSSCHNITT_D / 2, SCHALLWAND + 0.01), (0, SCHALLWAND + 0.01)], FN_KLEIN * 3)
+    schlitze = [langloch_flach(M3_DURCH, *LS_SCHLITZ_R, SCHALLWAND + 0.02, z=-0.01).rotate((0, 0, w))
+                for w in (0, 180)]
+    k = k - vereinigen([ausschnitt] + schlitze)
+
+    if LUEFTUNG_Z:
+        k = k - lochband(*LUEFTUNG_Z)
+    return k - kabel_ausschnitt()
+
+
+def kabel_ausschnitt():
+    """Kabeldurchführung hinten (Körperkoordinaten). Reicht bis in den Steckzapfen des Deckels –
+    dort wird sie mit ausgeschnitten, die Kerbe legt zugleich die Drehlage des Deckels fest."""
+    r = KABEL_H / 2
+    a = Manifold.cylinder(WAND * 4, r, r, FN_KLEIN).rotate((0, 90, 0)).translate((-WAND * 2, -(KABEL_W / 2 - r), KABEL_Z))
+    b = Manifold.cylinder(WAND * 4, r, r, FN_KLEIN).rotate((0, 90, 0)).translate((-WAND * 2, KABEL_W / 2 - r, KABEL_Z))
+    return Manifold.batch_hull([a, b]).translate((R - WAND / 2, 0, 0)).rotate((0, 0, KABEL_WINKEL))
+
+
+def trennplatte():
+    p = zyl(TRENN_DICKE, RI - SPIEL, fn=FN_GROSS)
+    ox, oy = PI_MITTE[0] - PI_L / 2, PI_MITTE[1] - PI_B / 2
+    dome, weg = [], []
+    for lx, ly in PI_LOCH:
+        dome.append(zyl(PI_DOM_H + 0.01, PI_DOM_D / 2, z=TRENN_DICKE - 0.01, x=ox + lx, y=oy + ly))
+        weg.append(zyl(TRENN_DICKE + PI_DOM_H + 1, M25_KERN / 2, z=0.8, x=ox + lx, y=oy + ly))
+    weg.append(zyl(TRENN_DICKE + 1, KABELLOCH_D / 2, z=-0.5, x=KABELLOCH_LS[0], y=KABELLOCH_LS[1]))
+    return vereinigen([p] + dome) - vereinigen(weg)
+
+
+def deckel_einbaulage():
+    """Deckel in Einbaulage (z=0 = Unterkante auf dem Körper)."""
+    h = DECKEL_H
+    schale = profil([(0, 0), (R, 0), (R, h - FASE_OBEN), (R - FASE_OBEN, h), (0, h)])
+    innen = zyl(h - DECKEL_PLATTE + 0.01, RI, fn=FN_GROSS, z=-0.01)
+    d = schale - innen
+
+    # Steckzapfen nach unten in den Körper, oben mit dem Deckelrand verbunden
+    # (45°-Übergang zur Wand, damit der Deckel kopfüber ohne Stützen druckbar ist)
+    ri_z = RI - SPIEL - ZAPFEN_DICKE
+    d = d + profil([(ri_z, -ZAPFEN_H), (RI - SPIEL, -ZAPFEN_H), (RI - SPIEL, 0.0), (RI + 0.5, 0.0),
+                    (RI + 0.5, RI + 0.5 - ri_z), (ri_z, 0.0)])
+
+    # Lochgitter (Sechseckraster)
+    loecher = []
+    zeilen = int(GITTER_R / (GITTER_RASTER * 0.866)) + 1
+    for j in range(-zeilen, zeilen + 1):
+        y = j * GITTER_RASTER * 0.866
+        versatz = GITTER_RASTER / 2 if j % 2 else 0.0
+        for i in range(-zeilen - 1, zeilen + 2):
+            x = i * GITTER_RASTER + versatz
+            frei_von_nasen = all(math.hypot(x - nx, y - ny) > 3.2 for nx, ny in
+                                 [polar(XVF_D / 2 - 2.5, w) for w in (0, 90, 180, 270)])
+            if math.hypot(x, y) <= GITTER_R and frei_von_nasen:
+                loecher.append(zyl(DECKEL_PLATTE + 1, GITTER_LOCH / 2, fn=16, z=h - DECKEL_PLATTE - 0.5, x=x, y=y))
+    d = d - vereinigen(loecher)
+
+    # Platinenlage: Oberseite der Platine XVF_LUFT unter dem Gitter
+    xvf_oben = h - DECKEL_PLATTE - XVF_LUFT
+    xvf_unten = xvf_oben - XVF_DICKE
+    # Abstandsnasen (4×) zwischen Gitter und Platine, am Platinenrand
+    nasen = [zyl(XVF_LUFT + 0.01, 2.0, x=polar(XVF_D / 2 - 2.5, w)[0], y=polar(XVF_D / 2 - 2.5, w)[1], z=xvf_oben)
+             for w in (0, 90, 180, 270)]
+    # Schraubdome für die Klemmfinger (3×), von der Decke bis zur Platinenunterseite
+    dome, weg = [], []
+    for w in (90, 210, 330):
+        x, y = polar(DOM_DECKEL_R, w)
+        dome.append(zyl(h - DECKEL_PLATTE - xvf_unten + 0.01, DOM_DECKEL_D / 2, z=xvf_unten, x=x, y=y))
+        # Sackloch bis 0,6 mm unter die Oberfläche (Gitterplatte bleibt außen geschlossen)
+        weg.append(zyl(h - 0.6 - xvf_unten, M3_KERN / 2, z=xvf_unten - 0.01, x=x, y=y))
+    d = vereinigen([d] + nasen + dome) - vereinigen(weg)
+
+    # Lochband im Rand (öffnet den Raum unter der Platine nach außen)
+    d = d - lochband(*SCHLITZ_Z)
+    # Kerbe im Steckzapfen für die Kabeldurchführung des Körpers
+    d = d - kabel_ausschnitt().translate((0, 0, -KOERPER_H))
+    return d
+
+
+def deckel():
+    """Druckausrichtung: Gitter nach unten auf dem Druckbett."""
+    return deckel_einbaulage().rotate((180, 0, 0)).translate((0, 0, DECKEL_H))
+
+
+def klemme():
+    k = Manifold.cube((KLEMME_L, KLEMME_B, KLEMME_T))
+    k = k - zyl(KLEMME_T + 1, M3_DURCH / 2, z=-0.5, x=KLEMME_L - 5.0, y=KLEMME_B / 2)
+    # abgerundetes Ende an der Schraubseite
+    return k
+
+
+# ------------------------------------------------------------------ Ausgabe
+
+def als_trimesh(m: Manifold):
+    import trimesh
+
+    mesh = m.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3]
+    f = np.asarray(mesh.tri_verts)
+    return trimesh.Trimesh(vertices=v, faces=f, process=False)
+
+
+TEILE = {
+    "1_fuss": (fuss, 1),
+    "2_koerper": (koerper, 1),
+    "3_trennplatte": (trennplatte, 1),
+    "4_deckel": (deckel, 1),
+    "5_klemme": (klemme, 3),
+}
+
+
+def baugruppe():
+    """Alle Teile in Einbaulage (für Vorschau und Kollisionsprüfung)."""
+    z_k = FUSS_DICKE + FUSS_SPALT
+    return {
+        "fuss": fuss(),
+        "koerper": koerper().translate((0, 0, z_k)),
+        "trennplatte": trennplatte().translate((0, 0, z_k + SCHALLWAND + KAMMER_H)),
+        "deckel": deckel_einbaulage().translate((0, 0, z_k + KOERPER_H)),
+    }
+
+
+if __name__ == "__main__":
+    AUS.mkdir(exist_ok=True)
+    for name, (fn, anzahl) in TEILE.items():
+        m = fn()
+        t = als_trimesh(m)
+        t.export(AUS / f"{name}.stl")
+        bb = m.bounding_box()
+        print(f"{name:15s} {anzahl}x  Status={m.status().name}  Volumen={m.volume() / 1000:7.1f} cm³  "
+              f"Dreiecke={m.num_tri():7d}  Maße={bb[3] - bb[0]:.1f} x {bb[4] - bb[1]:.1f} x {bb[5] - bb[2]:.1f} mm")

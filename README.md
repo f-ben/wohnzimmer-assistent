@@ -1,0 +1,82 @@
+# Wohnzimmer-Assistent
+
+Ein selbstgebauter Sprachassistent fürs Wohnzimmer – Ersatz für Echo Dot oder Google Home, aber **ohne feste
+Befehle**: Man redet normal, ein großes Sprachmodell versteht und antwortet. Er steuert Home Assistant, stellt
+Timer, sucht im Netz, führt eine Einkaufsliste, sagt, ob gerade genug Sonnenstrom für die Waschmaschine da ist,
+und ist nebenbei Bluetooth-Lautsprecher fürs Handy.
+
+Läuft auf einem Raspberry Pi (getestet: **Compute Module 4 mit 1 GB auf Waveshare CM4-NANO**). Das „Gehirn“ ist
+wahlweise **Claude** (Anthropic-API) oder ein **eigener KI-Server** mit OpenAI-kompatibler Schnittstelle
+(z. B. Basalt, llama.cpp, Ollama, vLLM).
+
+```
+Mikrofon ─► Wake Word (openWakeWord, lokal) ─► Aufnahme bis zur Pause (WebRTC-VAD, lokal)
+        ─► Spracherkennung (Groq / OpenAI Whisper, oder lokal faster-whisper)
+        ─► Gehirn: Claude oder eigener Server (Streaming, Werkzeuge, Websuche)
+        ─► Sätze sofort vorlesen (Piper, lokal) ─► USB-Lautsprecher oder Bluetooth-Box
+```
+
+## Was er kann
+
+- **Frei reden** – Fragen, Erklärungen, Rückfragen, kurzes Gesprächsgedächtnis (5 Minuten)
+- **Home Assistant** – Licht, Rollos, Heizung, Szenen … über HA Assist (kennt Räume und Aliase) oder direkt
+- **Timer, Erinnerungen, zeitversetzte Aktionen** („in 10 Minuten Licht aus“)
+- **Wetter** (Open-Meteo, ohne Schlüssel), **Websuche** und **Webseiten lesen**
+- **Einkaufsliste** als To-do-Liste in Home Assistant (damit auch in der Companion-App am Handy)
+- **„Kann ich jetzt Wäsche waschen?“** – PV-Überschuss aus Home Assistant
+- **Notizen** über den Haushalt, die er sich dauerhaft merkt
+- **Bluetooth**: Handy koppeln und Musik zuspielen; Ton wahlweise über USB-Lautsprecher oder eine Bluetooth-Box
+- **Webinterface** – Status, Logs live, Einstellungen, Wake Word und Stimme wählen, WLAN, Bluetooth, Updates
+
+## Schnellstart
+
+```bash
+# auf dem Pi (Raspberry Pi OS 64-bit Lite), Projekt nach ~/wohnzimmer-assistent kopieren
+cd ~/wohnzimmer-assistent
+EINGANG_KARTE=Series AUSGANG_KARTE=J65 ./install.sh   # Kartennamen aus /proc/asound/cards
+nano .env              # GROQ_API_KEY und ANTHROPIC_API_KEY (oder LOKAL_API_KEY) eintragen
+nano config.yaml       # Name, Ort, Wake Word, Gehirn
+.venv/bin/python -m assistent --test-sprache "Hallo"
+.venv/bin/python -m assistent --test-mikro
+sudo systemctl start assistent && journalctl -u assistent -f
+./web_einrichten.sh    # Webinterface → http://<pi>.local:8080
+./pipewire_einrichten.sh   # optional: Bluetooth-Boxen und Handy als Quelle
+```
+
+Ausführlich: [docs/INSTALLATION.md](docs/INSTALLATION.md).
+
+## Dokumentation
+
+| Datei | Inhalt |
+|---|---|
+| [docs/HARDWARE.md](docs/HARDWARE.md) | Teile, getestete Kombination, Mikrofon-Varianten, Kühlung, Gehäuse |
+| [docs/INSTALLATION.md](docs/INSTALLATION.md) | Schritt für Schritt vom leeren Pi bis zum laufenden Dienst |
+| [docs/KONFIGURATION.md](docs/KONFIGURATION.md) | Alle Abschnitte der `config.yaml` und `.env` erklärt |
+| [docs/FUNKTIONEN.md](docs/FUNKTIONEN.md) | Was man sagen kann, alle Werkzeuge des Gehirns |
+| [docs/GEHIRN_UND_WEBSUCHE.md](docs/GEHIRN_UND_WEBSUCHE.md) | Claude vs. lokaler Server, Websuche, Systemprompt, Aussprache |
+| [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) | Anbindung, Assist, erlaubte Domains, Einkaufsliste, Wäsche/PV |
+| [docs/AUDIO_UND_BLUETOOTH.md](docs/AUDIO_UND_BLUETOOTH.md) | ALSA vs. PipeWire, Halbduplex, Bluetooth-Boxen, Handy als Quelle |
+| [docs/WEBINTERFACE.md](docs/WEBINTERFACE.md) | Funktionen, Updates per ZIP, Notfall-Hotspot |
+| [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) | Aufbau des Codes, Abläufe, Threads, Schnittstellen |
+| [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) | Tests, Konventionen, eigenes Werkzeug, Paket bauen |
+| [docs/FEHLERSUCHE.md](docs/FEHLERSUCHE.md) | Bekannte Probleme und ihre Lösung |
+| [docs/SICHERHEIT.md](docs/SICHERHEIT.md) | Schlüssel, Passwörter, Netz, Rechte |
+| [docs/OFFENE_PUNKTE.md](docs/OFFENE_PUNKTE.md) | Ideen und angefangene Themen |
+| [hardware/README.md](hardware/README.md) | 3D-Druck-Gehäuse (CM4 flach und Pi-5-Version) |
+| [CLAUDE.md](CLAUDE.md) | Hinweise für die Weiterentwicklung mit Claude Code |
+
+## Befehle
+
+| Befehl | Zweck |
+|---|---|
+| `.venv/bin/python -m assistent` | Normalbetrieb (läuft als Dienst `assistent`) |
+| `… --text` / `… --text --laut` | Chat im Terminal, ohne Mikrofon (optional mit Sprachausgabe) |
+| `… --test-mikro` | Pegel und Wake-Word-Score live |
+| `… --test-sprache "Text"` | Sprachausgabe testen |
+| `… --geraete` | Audiogeräte auflisten |
+| `… --test-ha` | Home-Assistant-Verbindung, Räume und Assist prüfen |
+| `… --systemprompt` / `… --systemprompt-anlegen` | fertigen Systemprompt zeigen / als `systemprompt.txt` zum Bearbeiten anlegen |
+| `… --debug` | ausführliches Log |
+| `.venv/bin/python -m assistent.web --passwort` | Passwort fürs Webinterface setzen |
+
+Tests (ohne Hardware): `.venv/bin/pip install pytest && .venv/bin/python -m pytest -q`

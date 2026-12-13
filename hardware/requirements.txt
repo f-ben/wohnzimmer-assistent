@@ -1,0 +1,10 @@
+# Nur für die Gehäuse-Skripte (nicht auf dem Pi nötig)
+manifold3d>=3.0
+trimesh>=4.0
+numpy
+scipy
+networkx
+shapely
+# nur für Vorschaubilder (render/bilder.py)
+pillow
+matplotlib

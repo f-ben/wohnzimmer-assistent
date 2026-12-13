@@ -1,0 +1,19 @@
+# Eigene Einstellungen und Geheimnisse – nie ins Repo
+.env
+config.yaml
+config.yaml.vorher
+config.yaml.vor-pipewire
+systemprompt.txt
+# Laufzeitdaten und Modelle (lädt der Pi selbst)
+daten/
+stimmen/
+modelle/
+*.part
+# Python
+.venv/
+.cad/
+__pycache__/
+.pytest_cache/
+# Gebautes
+*.zip
+hardware/*/render/raster

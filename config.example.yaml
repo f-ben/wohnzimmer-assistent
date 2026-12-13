@@ -1,0 +1,140 @@
+# Wohnzimmer-Assistent – Konfiguration
+# Kopie davon ist config.yaml (macht install.sh). Nach Änderungen:  sudo systemctl restart assistent
+
+assistent:
+  # Systemprompt anpassen: kurze Ergänzungen hier in zusatz_regeln, für den ganzen Text
+  #   .venv/bin/python -m assistent --systemprompt-anlegen   → systemprompt.txt bearbeiten
+  zusatz_regeln: ""
+  name: Jarvis                 # So stellt er sich vor (Wake Word separat unten)
+  ort: "Leipzig"               # Für Websuche-Lokalisierung und Antworten
+  region: "Sachsen"
+  land: DE
+  breitengrad: 51.34           # Für das Wetter (Open-Meteo, kostenlos)
+  laengengrad: 12.37
+  zeitzone: Europe/Berlin
+  persoenlichkeit: >
+    Freundlich, locker, mit trockenem Humor. Du duzt alle im Haushalt.
+    Du kommst schnell auf den Punkt.
+
+audio:
+  eingang: default             # install.sh legt 'default' auf die Karten (XVF3800 oder EINGANG_KARTE/AUSGANG_KARTE)
+  ausgang: default
+  eingangskanaele: 2           # XVF3800-Standardfirmware liefert 2 Kanäle
+  kanal: 0                     # XVF3800: 0 = aufbereitetes Sprachsignal. Tascam: 0 = links, 1 = rechts
+  mikro_verstaerkung: 1.0      # Software-Verstärkung des Mikrofons, z. B. 2.0 bei zu leisem Pegel in --test-mikro
+  ausgangskanaele: 1
+  lautstaerke: 70              # 0–100, per Sprache änderbar ("mach lauter")
+  halbduplex: false            # true bei Mikrofonen OHNE Echounterdrückung (z. B. Tascam DR-05X):
+                               # Mikrofon ist taub, solange der Lautsprecher spielt. Unterbrechen per
+                               # Wake Word geht dann nicht, Nachfragen schon.
+  system: alsa                 # alsa | pipewire (pipewire_einrichten.sh setzt pipewire)
+  halbduplex_nachlauf_s: 0.2   # so lange bleibt das Mikro nach dem letzten Ton noch taub
+  halbduplex_nachlauf_bt_s: 0.6  # … wenn der Ton gerade an eine Bluetooth-Box geht (nur pipewire)
+  wachhalten: false            # true bei Bluetooth-Boxen: spielt im Leerlauf Stille, damit die Box wach bleibt
+
+wakeword:
+  modell: hey_jarvis           # Vorinstalliert: hey_jarvis, alexa, hey_mycroft, hey_rhasspy
+                               # oder Pfad zu eigenem Modell: /home/pi/wohnzimmer-assistent/modelle/hey_claude.onnx
+  schwelle: 0.5                # höher = weniger Fehlauslösungen, niedriger = reagiert leichter
+  vad_schwelle: 0.0            # z. B. 0.5 = Wake Word nur bei erkannter Sprache (gegen TV-Fehlauslöser)
+  unterbrechen: true           # Wake Word während einer Antwort bricht sie ab
+
+aufnahme:
+  max_sekunden: 15
+  stille_ende_ms: 800          # so lange Pause = Frage zu Ende
+  start_timeout_s: 5           # nach dem Wake Word so lange auf Sprache warten
+  nachfrage_s: 5               # nach der Antwort so lange ohne Wake Word weiterreden (0 = aus)
+  nachfrage_modus: aus         # aus = nach jeder Antwort Schluss, immer Wake Word
+                               # aktion = weiter zuhören, außer nach einem ausgeführten Befehl
+                               # frage = nur nach Rückfragen · immer = nach jeder Antwort · aus = nie
+  vad_aggressivitaet: 2        # 0–3, höher = filtert Geräusche stärker
+
+stt:
+  anbieter: groq               # groq (schnell, sehr günstig) | openai | lokal (faster-whisper, offline, langsam)
+  modell: ""                   # leer = Standard: whisper-large-v3-turbo (groq) / gpt-4o-mini-transcribe (openai)
+  prompt: "Jarvis, Claude, Wohnzimmer"   # Wörter/Namen, die oft vorkommen – verbessert die Erkennung
+  lokal_modell: small
+
+gehirn: claude                 # claude | lokal  (lokal = eigener OpenAI-kompatibler Server)
+
+lokal:                         # nur für gehirn: lokal
+  url: ""                      # z. B. http://192.168.100.20:8080/v1  (Schlüssel in .env: LOKAL_API_KEY)
+  modell: ""                   # Modellname wie beim Server, z. B. Qwen4-35B-A3B
+  max_tokens: 800
+  timeout_s: 90
+  extra:                       # wird jeder Anfrage beigefügt
+    reasoning_effort: none     # Denken aus → schnelle Antworten (Basalt, viele Server)
+
+claude:
+  modell: claude-haiku-5-5     # schnell & günstig. Klüger: claude-sonnet-5-5
+  max_tokens: 1024
+  verlauf_minuten: 5           # so lange erinnert er sich an den Gesprächsverlauf
+  max_runden: 10
+  websuche: true
+  websuche_version: web_search_20250305
+  websuche_max: 3              # max. Suchen pro Frage (je 1 Cent)
+
+tts:
+  stimme: de_DE-thorsten-medium   # Alternativen: de_DE-thorsten-high, de_DE-kerstin-low, de_DE-ramona-low
+  tempo: 1.05                  # >1 schneller
+  aussprache:                  # vor dem Vorlesen ersetzen – deutsches Wort oder Lautschrift
+    Showbiz: Showgeschäft
+    # Toyota: Tojota
+    # Williams: Williems
+
+leds:
+  aktiv: true
+  helligkeit: 60
+
+# Websuche für das lokale Gehirn (gehirn: lokal). Claude nutzt seine eigene Suche.
+websuche:
+  anbieter: duckduckgo         # duckduckgo (ohne Schlüssel) | searxng (eigener Server) | aus
+                               # mehrere = Reserve, z. B. "searxng, duckduckgo"
+  vorab: true                  # Fragen zu Personen, Daten, Zahlen: immer erst suchen, Treffer mitschicken
+  searxng_url: ""              # z. B. http://192.168.100.20:8888 – dort format json erlauben
+  max_ergebnisse: 5
+  region: de-de
+  seite_max_zeichen: 6000      # so viel Text liest webseite_lesen höchstens
+
+# Bluetooth-Lautsprecher fürs Handy – einrichten mit ./pipewire_einrichten.sh
+bluetooth:
+  empfaenger: false            # setzt pipewire_einrichten.sh auf true
+  name: Wohnzimmer-Assistent   # so erscheint das Gerät am Handy
+  kopplung_s: 120              # "Alexa, Bluetooth koppeln" macht es so lange sichtbar
+  musik_pausieren: true        # Musik vom Handy pausiert, solange der Assistent zuhört/spricht
+
+# Webinterface – einrichten mit ./web_einrichten.sh, dann http://<name-des-pi>.local:8080
+web:
+  port: 8080
+  hotspot: true                # ohne WLAN nach hotspot_nach_s eigenes WLAN zum Einrichten öffnen
+  hotspot_nach_s: 180
+  hotspot_ssid: Assistent-Einrichtung
+  hotspot_passwort: assistent-einrichten   # mind. 8 Zeichen – bitte ändern
+
+# Einkaufsliste – in Home Assistant liegt sie als To-do-Liste und ist so auch in der Companion-App am Handy
+einkaufsliste:
+  quelle: auto                 # auto = Home Assistant, wenn eingerichtet, sonst lokal (daten/einkaufsliste.json)
+  entity: todo.shopping_list   # Entity der To-do-Liste in Home Assistant
+
+# "Kann ich jetzt Wäsche waschen?" – braucht Home Assistant (unten)
+pv:
+  modus: schwelle              # schwelle = wie der Alexa-Skill (Schwelle + HA-Wetter) | prognose = Sonnenprognose
+  ueberschuss_sensor: ""       # Leistung am Netzzähler in W, z. B. sensor.zahler_411_kpl_leistung
+  vorzeichen: bezug_positiv    # bezug_positiv: + = Netzbezug, − = Einspeisung | einspeisung_positiv: umgekehrt
+  pv_sensor: ""                # optional: aktuelle PV-Leistung (SolarEdge), macht die Prognose genauer
+  speicher_sensor: ""          # optional: Ladestand des Speichers in %
+  wetter_entity: ""            # schwelle: Wetter-Entity mit Stundenvorhersage, z. B. weather.forecast_home_2
+  schwelle_entity: ""          # schwelle: input_number der Waschmaschine, z. B. input_number.waesche_schwelle_watt
+  mittel_minuten: 10           # prognose: Mittelwert über so viele Minuten
+  flaechen:                    # Dachflächen für die Sonnenprognose (ausrichtung 0 = Süd, -90 = Ost, 90 = West)
+    - {kwp: 17, neigung: 30, ausrichtung: 0}
+  geraete:                     # Verbrauch je Durchgang – eigene Geräte einfach ergänzen
+    waschmaschine: {text: die Waschmaschine, schwelle_w: 1500, kwh: 1.0, stunden: 2.0, spitze_w: 2000}
+    trockner: {text: den Trockner, schwelle_w: 800, kwh: 1.5, stunden: 2.5, spitze_w: 700}
+    spuelmaschine: {text: die Spülmaschine, schwelle_w: 1500, kwh: 1.0, stunden: 3.0, spitze_w: 2000}
+
+homeassistant:
+  url: ""                      # z. B. http://homeassistant.local:8123  (Token in .env: HA_TOKEN)
+  assist_agent: conversation.home_assistant   # HAs eingebaute Sprachsteuerung (lokal, kennt Räume und Aliase)
+  ssl_pruefen: true            # false nur bei https mit selbst signiertem Zertifikat
+  erlaubte_domains: [light, switch, cover, climate, fan, media_player, scene, script, sensor, binary_sensor]

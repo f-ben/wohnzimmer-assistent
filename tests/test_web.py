@@ -1,0 +1,419 @@
+"""Webinterface: echter HTTP-Server mit nachgebauten Systembefehlen."""
+from __future__ import annotations
+
+import io
+import json
+import threading
+import urllib.error
+import urllib.request
+import zipfile
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import sys
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from assistent.config import STANDARD, _mischen  # noqa: E402
+from assistent.web import aktualisieren
+from assistent.web.netz import HOTSPOT, Netz, _felder
+from assistent.web.server import App, env_lesen, handler_fuer, passwort_hash, passwort_pruefen
+
+
+class FakeSystem:
+    """Spielt systemctl, journalctl, nmcli … nach."""
+
+    def __init__(self):
+        self.aufrufe = []
+        self.verbunden = True
+        self.aktiv = [("Zuhause", "802-11-wireless", "wlan0")]
+        self.verbinden_klappt = True
+        self.profile = ["Zuhause"]
+
+    def __call__(self, befehl, timeout=20):
+        self.aufrufe.append(befehl)
+        b = befehl[2:] if befehl[:2] == ["sudo", "-n"] else befehl
+        if b[0].endswith("systemctl"):
+            return 0, "active\n" if b[1] == "is-active" else ""
+        if b[0] in ("hostname", "vcgencmd"):
+            return 0, "192.168.100.50\n" if b[0] == "hostname" else "throttled=0x0\n"
+        if b[0].endswith("journalctl"):
+            return 0, "2026-12-13T10:00:00 claude python[1]: 10:00:00 INFO assistent: Du: Hallo\n"
+        if b[0].endswith("nmcli"):
+            return self._nmcli(b[1:])
+        if b[0].endswith("iw"):
+            return 0, ""
+        return 1, "unbekannt"
+
+    def _nmcli(self, a):
+        if a[:4] == ["-t", "-f", "STATE", "general"]:
+            return 0, "connected\n" if self.verbunden else "disconnected\n"
+        if a[:3] == ["-t", "-f", "NAME,TYPE,DEVICE"]:
+            return 0, "".join(f"{n}:{t}:{d}\n" for n, t, d in self.aktiv) + "lo:loopback:lo\n"
+        if a[:3] == ["-t", "-f", "NAME"]:
+            return 0, "".join(p + "\n" for p in self.profile)
+        if a[:3] == ["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY"]:
+            return 0, "*:Zuhause:78:WPA2\n :Nachbar\\:5G:40:WPA2\n :Zuhause:30:WPA2\n ::20:\n :Café:55:\n"
+        if a[:3] == ["device", "wifi", "connect"]:
+            if self.verbinden_klappt:
+                self.aktiv = [(a[3], "802-11-wireless", "wlan0")]
+                self.profile.append(a[3])
+                return 0, "Gerät wurde erfolgreich aktiviert"
+            self.verbunden = False
+            self.profile.append(a[3])          # NetworkManager legt das Profil trotzdem an
+            return 10, "Error: Connection activation failed: Secrets were required, but not provided."
+        if a[:2] == ["connection", "up"]:
+            self.aktiv = [(a[2], "802-11-wireless", "wlan0")]
+            self.verbunden = True
+            return 0, ""
+        if a[:2] == ["connection", "delete"]:
+            self.profile.remove(a[2])
+            return 0, ""
+        if a[:3] == ["device", "wifi", "hotspot"]:
+            self.aktiv = [(HOTSPOT, "802-11-wireless", "wlan0")]
+            return 0, ""
+        if a[:2] == ["connection", "down"]:
+            self.aktiv = [x for x in self.aktiv if x[0] != a[2]]
+            return 0, ""
+        return 0, ""
+
+
+class FakeBt:
+    name = "Wohnzimmer-Assistent"
+
+    def __init__(self):
+        self.aktionen = []
+
+    def verfuegbar(self):
+        return True
+
+    def geraete(self):
+        return [{"mac": "AA:BB:CC:DD:EE:01", "name": "Handy", "gekoppelt": True, "vertraut": True, "verbunden": True}]
+
+    def restzeit_s(self):
+        return 0
+
+    def kopplung_starten(self):
+        self.aktionen.append("kopplung")
+        return {"sichtbar_als": self.name, "sekunden": 120}
+
+    def kopplung_beenden(self):
+        return {}
+
+    def trennen(self, mac=None):
+        self.aktionen.append(("trennen", mac))
+        return {"getrennt": [mac]}
+
+    def entfernen(self, mac):
+        return {"entfernt": mac}
+
+
+@pytest.fixture
+def web(tmp_path):
+    (tmp_path / "daten").mkdir()
+    (tmp_path / "daten" / "web_passwort").write_text(passwort_hash("geheim123"))
+    (tmp_path / "config.yaml").write_text("assistent:\n  name: Alexa\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("GROQ_API_KEY=gsk_abcdefghijkl1234\nHA_TOKEN=\n", encoding="utf-8")
+    cfg = _mischen(STANDARD, {"assistent": {"name": "Alexa"}, "steuerung": {"port": 1}})
+    fake = FakeSystem()
+    app = App(cfg, basis=tmp_path, run=fake, bt=FakeBt())
+    app.netz._schlafen = lambda s: None
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_fuer(app))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield Client(f"http://127.0.0.1:{server.server_port}"), app, fake, tmp_path
+    server.shutdown()
+
+
+class Client:
+    def __init__(self, basis):
+        self.basis = basis
+        self.cookie = ""
+
+    def __call__(self, pfad, daten=None, roh=None, kopf=True):
+        req = urllib.request.Request(self.basis + pfad)
+        if kopf:
+            req.add_header("X-Assistent", "1")
+        if self.cookie:
+            req.add_header("Cookie", self.cookie)
+        if roh is not None:
+            req.data = roh
+            req.add_header("Content-Type", "application/zip")
+        elif daten is not None:
+            req.data = json.dumps(daten).encode()
+            req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                antwort, code, kopfzeilen = r.read(), r.status, r.headers
+        except urllib.error.HTTPError as e:
+            antwort, code, kopfzeilen = e.read(), e.code, e.headers
+        if kopfzeilen.get("Set-Cookie"):
+            self.cookie = kopfzeilen["Set-Cookie"].split(";")[0]
+        try:
+            return code, json.loads(antwort)
+        except ValueError:
+            return code, antwort.decode()
+
+    def anmelden(self, pw="geheim123"):
+        return self("/api/anmelden", {"passwort": pw})
+
+
+def test_passwort_hash():
+    h = passwort_hash("abc12345")
+    assert passwort_pruefen("abc12345", h) and not passwort_pruefen("falsch", h) and not passwort_pruefen("x", "kaputt")
+
+
+def test_seite_und_anmeldung(web):
+    c, app, _, _ = web
+    code, seite = c("/")
+    assert code == 200 and "<title>Assistent</title>" in seite
+    assert c("/api/status")[0] == 401
+    assert c("/api/anmelden", {"passwort": "geheim123"}, kopf=False)[0] == 403   # ohne Schutz-Header
+    assert c.anmelden("falsch")[0] == 401
+    code, j = c.anmelden()
+    assert code == 200 and c.cookie.startswith("sitzung=")
+    code, j = c("/api/status")
+    assert code == 200 and j["system"]["dienst"] == "active" and j["name"] == "Alexa"
+    assert "fehler" in j["assistent"]              # Assistent läuft im Test nicht
+    c("/api/abmelden", {})
+    assert c("/api/status")[0] == 401
+
+
+def test_post_ohne_schutzheader_verboten(web):
+    c, *_ = web
+    c.anmelden()
+    assert c("/api/dienst", {"aktion": "restart"}, kopf=False)[0] == 403
+
+
+def test_config_speichern_prueft_und_sichert(web):
+    c, _, _, basis = web
+    c.anmelden()
+    assert c("/api/config")[1]["text"].startswith("assistent:")
+    code, j = c("/api/config", {"text": "assistent:\n  name: A\nassistent:\n  name: B\n"})
+    assert "doppelt" in j["fehler"]
+    code, j = c("/api/config", {"text": "assistent: [kaputt"})
+    assert "Fehler in der Datei" in j["fehler"]
+    assert (basis / "config.yaml").read_text().startswith("assistent:\n  name: Alexa")
+    code, j = c("/api/config", {"text": "assistent:\n  name: Jarvis\n"})
+    assert j["ok"] and (basis / "config.yaml").read_text() == "assistent:\n  name: Jarvis\n"
+    assert (basis / "config.yaml.vorher").read_text().startswith("assistent:\n  name: Alexa")
+
+
+def test_env_maskiert_und_setzen(web):
+    c, _, _, basis = web
+    c.anmelden()
+    liste = {s["name"]: s for s in c("/api/env")[1]["schluessel"]}
+    assert liste["GROQ_API_KEY"]["gesetzt"] and liste["GROQ_API_KEY"]["vorschau"] == "••••••1234"
+    assert "gsk_" not in json.dumps(liste)
+    assert not liste["HA_TOKEN"]["gesetzt"] and not liste["ANTHROPIC_API_KEY"]["gesetzt"]
+    assert c("/api/env", {"name": "HA_TOKEN", "wert": "abc\nBOESE=1"})[0] == 400
+    assert c("/api/env", {"name": "ha token", "wert": "x"})[0] == 400
+    assert c("/api/env", {"name": "HA_TOKEN", "wert": "neu-token"})[1]["ok"]
+    assert env_lesen(basis / ".env") == {"GROQ_API_KEY": "gsk_abcdefghijkl1234", "HA_TOKEN": "neu-token"}
+    assert oct((basis / ".env").stat().st_mode & 0o777) == "0o600"
+
+
+def test_dienst_und_logs(web):
+    c, _, fake, _ = web
+    c.anmelden()
+    assert c("/api/dienst", {"aktion": "restart"})[1]["ok"]
+    assert ["sudo", "-n", "/usr/bin/systemctl", "restart", "assistent"] in fake.aufrufe
+    assert not c("/api/dienst", {"aktion": "disable"})[1]["ok"]
+    assert "Du: Hallo" in c("/api/logs?zeilen=50")[1]["text"]
+
+
+def test_wlan_netze_und_verbinden(web):
+    c, app, fake, _ = web
+    c.anmelden()
+    netze = c("/api/wlan/netze")[1]["netze"]
+    assert [n["ssid"] for n in netze] == ["Zuhause", "Café", "Nachbar:5G"]   # verbunden zuerst, doppelte zusammengefasst
+    assert netze[0]["aktiv"] and netze[0]["signal"] == 78 and netze[1]["sicherung"] == "offen"
+    assert "8 bis 63" in c("/api/wlan", {"ssid": "Neu", "passwort": "kurz"})[1]["fehler"]
+    c("/api/wlan", {"ssid": "Neu", "passwort": "langespasswort"})
+    _warten(lambda: app.netz.vorgang["status"] != "läuft")
+    assert app.netz.vorgang["status"] == "ok" and c("/api/wlan")[1]["wlan"] == "Neu"
+
+
+def test_wlan_falsches_passwort_geht_zurueck(web):
+    c, app, fake, _ = web
+    c.anmelden()
+    fake.verbinden_klappt = False
+    c("/api/wlan", {"ssid": "Neu", "passwort": "falschespasswort"})
+    _warten(lambda: app.netz.vorgang["status"] != "läuft")
+    v = app.netz.vorgang
+    assert v["status"] == "fehler" and "zurück zu Zuhause" in v["meldung"] and "Secrets" in v["meldung"]
+    assert fake.aktiv[0][0] == "Zuhause" and "Neu" not in fake.profile   # kaputtes Profil gelöscht
+
+
+def test_bluetooth_api(web):
+    c, app, *_ = web
+    c.anmelden()
+    j = c("/api/bt")[1]
+    assert j["verfuegbar"] and j["geraete"][0]["name"] == "Handy"
+    assert c("/api/bt", {"aktion": "kopplung"})[1]["sekunden"] == 120
+    c("/api/bt", {"aktion": "trennen", "mac": "AA:BB:CC:DD:EE:01"})
+    assert app.bt.aktionen == ["kopplung", ("trennen", "AA:BB:CC:DD:EE:01")]
+
+
+def _warten(bedingung, s=5.0):
+    import time
+    ende = time.monotonic() + s
+    while time.monotonic() < ende and not bedingung():
+        time.sleep(0.02)
+
+
+# ---------------------------------------------------------------- Hotspot-Wachhund
+
+def test_wachhund_hotspot_nach_wartezeit(tmp_path):
+    fake = FakeSystem()
+    netz = Netz({"hotspot": True, "hotspot_nach_s": 180, "hotspot_ssid": "Setup", "hotspot_passwort": "einrichten"},
+                fake, schlafen=lambda s: None)
+    st = {}
+    netz.wachhund_schritt(st, 0)
+    assert st["offline_seit"] is None
+    fake.verbunden, fake.aktiv = False, []
+    netz.wachhund_schritt(st, 10)
+    netz.wachhund_schritt(st, 100)
+    assert not any("hotspot" in b for b in fake.aufrufe if isinstance(b, list))
+    netz.wachhund_schritt(st, 200)
+    assert netz.hotspot_aktiv() and st["hotspot_seit"] == 200
+    befehl = next(b for b in fake.aufrufe if "hotspot" in b)
+    assert befehl[-4:] == ["ssid", "Setup", "password", "einrichten"]
+    # Nach 10 min ohne Clients: probeweise aus; WLAN wieder da → bleibt aus
+    fake.verbunden = True
+    netz.wachhund_schritt(st, 200 + 601)
+    assert not netz.hotspot_aktiv() and "hotspot_seit" not in st
+
+
+def test_wachhund_kurzes_passwort_kein_hotspot():
+    fake = FakeSystem()
+    netz = Netz({"hotspot": True, "hotspot_nach_s": 0, "hotspot_passwort": "kurz"}, fake, schlafen=lambda s: None)
+    fake.verbunden, fake.aktiv = False, []
+    netz.wachhund_schritt({}, 1)
+    assert not netz.hotspot_aktiv()
+
+
+def test_nmcli_felder():
+    assert _felder("*:Netz\\:mit\\:Doppelpunkt:70:WPA2") == ["*", "Netz:mit:Doppelpunkt", "70", "WPA2"]
+
+
+# ---------------------------------------------------------------- Update
+
+def _zip(dateien: dict[str, bytes]) -> bytes:
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w") as z:
+        for name, inhalt in dateien.items():
+            z.writestr(name, inhalt)
+    return puffer.getvalue()
+
+
+def test_update_schuetzt_eigene_dateien(tmp_path):
+    (tmp_path / "config.yaml").write_text("meins")
+    (tmp_path / "daten").mkdir()
+    (tmp_path / "daten" / "notizen.json").write_text("[1]")
+    (tmp_path / "requirements.txt").write_text("numpy\n")
+    pip = []
+    paket = _zip({
+        "wohnzimmer-assistent/assistent/__main__.py": b"print('neu')",
+        "wohnzimmer-assistent/assistent/neu.py": b"x = 1",
+        "wohnzimmer-assistent/config.yaml": b"ueberschrieben",
+        "wohnzimmer-assistent/daten/notizen.json": b"[]",
+        "wohnzimmer-assistent/../../ausserhalb.txt": b"boese",
+        "wohnzimmer-assistent/install.sh": b"#!/bin/sh",
+        "wohnzimmer-assistent/requirements.txt": b"numpy\nddgs\n",
+        "anderes/datei.txt": b"?",
+    })
+    e = aktualisieren.einspielen(paket, tmp_path, run=lambda b, t: (pip.append(b), (0, "ok"))[1])
+    assert (tmp_path / "assistent" / "neu.py").read_text() == "x = 1"
+    assert (tmp_path / "config.yaml").read_text() == "meins"
+    assert (tmp_path / "daten" / "notizen.json").read_text() == "[1]"
+    assert not (tmp_path.parent / "ausserhalb.txt").exists()
+    assert (tmp_path / "install.sh").stat().st_mode & 0o100
+    assert e["pip"]["ok"] and pip and pip[0][-1].endswith("requirements.txt")
+    assert {"config.yaml", "daten/notizen.json"} <= set(e["uebersprungen"])
+
+
+def test_update_lehnt_fremde_zip_ab(tmp_path):
+    assert "nicht das Paket" in aktualisieren.einspielen(_zip({"x/y.py": b""}), tmp_path)["fehler"]
+    assert "keine ZIP" in aktualisieren.einspielen(b"kein zip", tmp_path)["fehler"]
+
+
+def test_update_ueber_web(web):
+    c, app, fake, basis = web
+    c.anmelden()
+    import assistent.web.server as srv
+
+    beendet = []
+    alt = srv.os._exit
+    srv.os._exit = lambda code: beendet.append(code)
+    try:
+        code, j = c("/api/update", roh=_zip({"wohnzimmer-assistent/assistent/__main__.py": b"#",
+                                             "wohnzimmer-assistent/README.md": b"neu"}))
+        assert code == 200 and j["dateien"] == 2 and (basis / "README.md").read_text() == "neu"
+        assert ["sudo", "-n", "/usr/bin/systemctl", "restart", "assistent"] in fake.aufrufe
+        _warten(lambda: beendet, 3)
+        assert beendet == [0]
+    finally:
+        srv.os._exit = alt
+
+
+# ---------------------------------------------------------------- Steuer-Schnittstelle des Assistenten
+
+def test_steuerung_zustand_und_sagen():
+    from assistent.steuerung import steuerung_starten
+
+    class FakeStimme:
+        def __init__(self):
+            self.gesagt = []
+
+        def beschaeftigt(self):
+            return False
+
+        def sagen(self, t):
+            self.gesagt.append(t)
+
+    class A:
+        zustand = "bereit"
+        pegel_db = -42.3
+        score_verlauf = [0.1, np.float32(0.83), 0.2]   # openWakeWord liefert numpy-Werte
+        letzte_frage, letzte_antwort, letzte_zeit = "Wie spät?", "Halb elf.", 1.0
+        cfg = _mischen(STANDARD, {})
+        stimme = FakeStimme()
+
+    server = steuerung_starten(A, 0)
+    port = server.server_port
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/zustand") as r:
+        z = json.loads(r.read())
+    assert z["zustand"] == "bereit" and z["wake_score"] == 0.83 and z["pegel_db"] == -42.3
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/sagen", data=json.dumps({"text": "Test"}).encode())
+    with urllib.request.urlopen(req) as r:
+        assert json.loads(r.read())["ok"]
+    assert A.stimme.gesagt == ["Test"]
+    server.shutdown()
+    assert server.server_address[0] == "127.0.0.1"
+
+
+def test_dienstdateien_vorhanden():
+    basis = Path(__file__).resolve().parent.parent
+    for datei in ("assistent-web.service", "web_einrichten.sh", "bt_empfaenger.sh"):
+        assert (basis / datei).exists(), datei
+
+
+def test_ausgabe_api(web, tmp_path):
+    c, app, *_ = web
+    c.anmelden()
+    assert c("/api/ausgabe")[1] == {"pipewire": False}
+    assert "PipeWire" in c("/api/ausgabe", {"name": "x"})[1]["fehler"]
+    from assistent.audioweg import Audioweg
+    from test_audioweg import KUECHE, FakeWelt
+
+    cfg = _mischen(STANDARD, {"audio": {"system": "pipewire"}})
+    cfg["daten_ordner"] = tmp_path
+    welt = FakeWelt()
+    app.audioweg = Audioweg(cfg, welt, schlafen=lambda s: None)
+    j = c("/api/ausgabe")[1]
+    assert j["pipewire"] and "Küchenbox" in [a["titel"] for a in j["ausgaben"]]
+    assert c("/api/ausgabe", {"mac": KUECHE})[1]["ausgabe"] == "Küchenbox"
+    assert c("/api/ausgabe", {"aktion": "suchen"})[1]["gefunden"][0]["name"] == "Neue Box"

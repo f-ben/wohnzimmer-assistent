@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistent</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --karte: #ffffff; --text: #1d1c1a; --leise: #6b6760; --linie: #e3dfd7;
+    --akzent: #2f6f5e; --akzent-hell: #e4f0ec; --warn: #b5522b; --warn-hell: #f7e6de; --gelb: #b8860b;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151614; --karte: #1f211e; --text: #ecebe7; --leise: #9a978f; --linie: #30332e;
+            --akzent: #6fc2a6; --akzent-hell: #1f3a32; --warn: #e48a62; --warn-hell: #3d2419; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--linie); }
+  .kopf { max-width: 1100px; margin: 0 auto; padding: 14px 18px 0; display: flex; align-items: center; gap: 10px; }
+  .kopf h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .punkt { width: 10px; height: 10px; border-radius: 50%; background: var(--leise); flex: none; }
+  .punkt.an { background: var(--akzent); box-shadow: 0 0 0 4px var(--akzent-hell); }
+  .punkt.aus { background: var(--warn); box-shadow: 0 0 0 4px var(--warn-hell); }
+  .kopf .rechts { margin-left: auto; }
+  nav { max-width: 1100px; margin: 0 auto; display: flex; gap: 2px; overflow-x: auto; padding: 8px 12px 0; scrollbar-width: none; }
+  nav button { background: none; border: 0; color: var(--leise); padding: 8px 12px 10px; font: inherit; cursor: pointer;
+               border-bottom: 2px solid transparent; white-space: nowrap; }
+  nav button.aktiv { color: var(--text); border-bottom-color: var(--akzent); font-weight: 600; }
+  main { max-width: 1100px; margin: 0 auto; padding: 18px; }
+  section { display: none; } section.aktiv { display: block; }
+  .raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+  .raster > .karte { margin-bottom: 0; }
+  .karte { background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px; }
+  .karte h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--leise); margin: 0 0 12px; font-weight: 600; }
+  .werte { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; }
+  .werte dt { color: var(--leise); white-space: nowrap; }
+  .werte dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .zustand { font-size: 22px; font-weight: 650; margin-bottom: 10px; }
+  .balken { position: relative; height: 10px; background: var(--linie); border-radius: 5px; overflow: hidden; margin: 6px 0 2px; }
+  .balken > i { position: absolute; inset: 0 auto 0 0; background: var(--akzent); width: 0; transition: width .15s; }
+  .balken > b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--warn); }
+  .klein { font-size: 13px; color: var(--leise); }
+  .zitat { border-left: 3px solid var(--linie); padding: 2px 0 2px 10px; margin: 8px 0; }
+  .zitat:empty { display: none; }
+  .balken > b[hidden] { display: none; }
+  button.knopf, .knopf { background: var(--akzent); color: #fff; border: 0; border-radius: 10px; padding: 9px 14px; font: inherit;
+                         font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .knopf.zweit { background: var(--akzent-hell); color: var(--akzent); }
+  .knopf.gefahr { background: var(--warn-hell); color: var(--warn); }
+  .knopf:disabled { opacity: .5; cursor: default; }
+  .reihe { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text], input[type=password], textarea, select {
+    width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--linie); border-radius: 10px; padding: 9px 11px; font: inherit; }
+  textarea { font: 13px/1.5 var(--mono); min-height: 55vh; resize: vertical; tab-size: 2; white-space: pre; overflow-x: auto; }
+  pre.log { font: 12px/1.5 var(--mono); background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius);
+            padding: 12px; height: 65vh; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  .log .w { color: var(--gelb); } .log .e { color: var(--warn); } .log .du { color: var(--akzent); font-weight: 600; }
+  .liste { list-style: none; padding: 0; margin: 0; }
+  .liste li { display: flex; align-items: center; gap: 8px 10px; padding: 10px 0; border-top: 1px solid var(--linie); flex-wrap: wrap; }
+  .liste .knopf { padding: 6px 11px; font-size: 14px; }
+  .liste li:first-child { border-top: 0; }
+  .liste .name { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .marke { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--linie); color: var(--leise); }
+  .marke.gut { background: var(--akzent-hell); color: var(--akzent); }
+  .meldung { padding: 10px 12px; border-radius: 10px; margin: 10px 0 0; display: none; white-space: pre-wrap; }
+  .meldung.ok { display: block; background: var(--akzent-hell); color: var(--akzent); }
+  .meldung.fehler { display: block; background: var(--warn-hell); color: var(--warn); }
+  #anmeldung { max-width: 360px; margin: 12vh auto; }
+  .signal { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+  .signal i { width: 4px; background: var(--linie); border-radius: 1px; }
+  .signal i.an { background: var(--akzent); }
+  table.env { width: 100%; border-collapse: collapse; }
+  table.env td { padding: 8px 6px; border-top: 1px solid var(--linie); vertical-align: middle; }
+  table.env td:first-child { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+  table.env td:last-child { width: 1%; }
+  .spreiz { display: flex; justify-content: space-between; gap: 10px; }
+  input[type=range] { accent-color: var(--akzent); }
+  .laden { margin-top: 12px; }
+  .laden .reihe { justify-content: space-between; margin-top: 4px; }
+  .laden .ladetext { font-variant-numeric: tabular-nums; }
+  .knopf.klein { padding: 4px 10px; font-size: 13px; }
+  details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div id="anmeldung" class="karte" hidden>
+  <h2>Anmelden</h2>
+  <form id="anmeldeform">
+    <input type="password" id="passwort" placeholder="Passwort" autocomplete="current-password" autofocus>
+    <div class="reihe" style="margin-top:12px"><button class="knopf" type="submit">Anmelden</button></div>
+    <div class="meldung" id="anmeldemeldung"></div>
+  </form>
+</div>
+
+<div id="app" hidden>
+<header>
+  <div class="kopf">
+    <span class="punkt" id="dienstpunkt"></span>
+    <h1 id="titel">Assistent</h1>
+    <span class="klein" id="diensttext"></span>
+    <span class="rechts"><button class="knopf zweit" id="abmelden">Abmelden</button></span>
+  </div>
+  <nav id="reiter">
+    <button data-ziel="uebersicht" class="aktiv">Übersicht</button>
+    <button data-ziel="logs">Logs</button>
+    <button data-ziel="einstellungen">Einstellungen</button>
+    <button data-ziel="wlan">WLAN</button>
+    <button data-ziel="bluetooth">Bluetooth</button>
+    <button data-ziel="system">System</button>
+  </nav>
+</header>
+
+<main>
+  <!-- Übersicht -->
+  <section id="uebersicht" class="aktiv">
+    <div class="raster">
+      <div class="karte">
+        <h2>Assistent</h2>
+        <div class="zustand" id="zustand">–</div>
+        <div class="klein">Mikrofon-Pegel <span id="pegeltext"></span></div>
+        <div class="balken"><i id="pegel"></i></div>
+        <div class="klein" style="margin-top:10px">Wake-Word-Score <span id="scoretext"></span></div>
+        <div class="balken"><i id="score"></i><b id="schwelle" hidden></b></div>
+        <div class="klein" style="margin-top:4px">Der rote Strich ist die Schwelle. Sprich das Wake Word und schau, wie weit der Balken geht.</div>
+      </div>
+      <div class="karte">
+        <h2>Zuletzt</h2>
+        <div class="klein" id="letztezeit">Noch nichts gefragt.</div>
+        <div class="zitat" id="letztefrage"></div>
+        <div class="zitat klein" id="letzteantwort"></div>
+        <form id="sagenform" class="reihe" style="margin-top:12px">
+          <input type="text" id="sagentext" placeholder="Probesatz …" style="flex:1;min-width:0">
+          <button class="knopf zweit" type="submit">Sprechen</button>
+        </form>
+      </div>
+      <div class="karte">
+        <h2>Pi</h2>
+        <dl class="werte" id="systemwerte"></dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- Logs -->
+  <section id="logs">
+    <div class="reihe" style="margin-bottom:10px">
+      <button class="knopf zweit" id="logpause">Anhalten</button>
+      <button class="knopf zweit" id="logneu">Letzte 500 laden</button>
+      <label class="klein"><input type="checkbox" id="lognurwichtig"> nur Gespräche und Fehler</label>
+    </div>
+    <pre class="log" id="logtext"></pre>
+  </section>
+
+  <!-- Einstellungen -->
+  <section id="einstellungen">
+    <div class="raster" style="margin-bottom:14px">
+      <div class="karte">
+        <h2>Wake Word</h2>
+        <select id="wwwahl"></select>
+        <label class="klein" for="wwschwelle" style="display:block;margin-top:12px">Empfindlichkeit (Schwelle): <b id="wwschwellewert"></b></label>
+        <input type="range" id="wwschwelle" min="0.3" max="0.95" step="0.05" style="width:100%">
+        <div class="klein spreiz"><span>reagiert leichter</span><span>weniger Fehlauslösungen</span></div>
+        <div class="reihe" style="margin-top:12px"><button class="knopf" id="wwuebernehmen">Übernehmen</button></div>
+        <div class="laden" id="laden-wakeword" hidden>
+          <div class="balken"><i></i></div>
+          <div class="reihe klein"><span class="ladetext"></span><button class="knopf zweit klein ladestopp">Abbrechen</button></div>
+        </div>
+        <details style="margin-top:12px"><summary class="klein">Eigenes Modell hochladen (z. B. hey_claude.onnx)</summary>
+          <div class="reihe" style="margin-top:8px"><input type="file" id="wwdatei" accept=".onnx">
+            <button class="knopf zweit" id="wwhochladen">Hochladen</button></div>
+        </details>
+        <div class="meldung" id="wwmeldung"></div>
+      </div>
+      <div class="karte">
+        <h2>Stimme</h2>
+        <select id="stimmewahl"></select>
+        <div class="klein" id="stimmeinfo" style="margin-top:6px"></div>
+        <div class="reihe" style="margin-top:12px">
+          <button class="knopf" id="stimmeuebernehmen">Übernehmen</button>
+          <button class="knopf zweit" id="stimmeprobe">Probe hören</button>
+        </div>
+        <audio id="stimmeaudio" hidden></audio>
+        <div class="laden" id="laden-stimme" hidden>
+          <div class="balken"><i></i></div>
+          <div class="reihe klein"><span class="ladetext"></span><button class="knopf zweit klein ladestopp">Abbrechen</button></div>
+        </div>
+        <div class="meldung" id="stimmemeldung"></div>
+      </div>
+    </div>
+    <div class="karte">
+      <h2>config.yaml</h2>
+      <textarea id="configtext" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="reihe" style="margin-top:10px">
+        <button class="knopf" id="configspeichern">Speichern</button>
+        <button class="knopf zweit" id="configneustart">Speichern und Assistent neu starten</button>
+        <button class="knopf zweit" id="configneu">Neu laden</button>
+        <button class="knopf gefahr" id="dienstschalter">Assistent stoppen</button>
+      </div>
+      <div class="klein" style="margin-top:6px">Vor dem Speichern wird geprüft, ob der Assistent die Datei laden kann. Die vorige Fassung liegt als config.yaml.vorher daneben.</div>
+      <div class="meldung" id="configmeldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Schlüssel (.env)</h2>
+      <table class="env" id="envtabelle"></table>
+      <div class="meldung" id="envmeldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Systemprompt</h2>
+      <button class="knopf zweit" id="promptzeigen">Fertigen Systemprompt anzeigen</button>
+      <pre class="log" id="prompttext" style="height:auto;max-height:60vh;margin-top:10px" hidden></pre>
+    </div>
+  </section>
+
+  <!-- WLAN -->
+  <section id="wlan">
+    <div class="karte">
+      <h2>Verbindung</h2>
+      <dl class="werte" id="wlanwerte"></dl>
+      <div class="meldung" id="wlanmeldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Netze</h2>
+      <div class="reihe" style="margin-bottom:6px"><button class="knopf zweit" id="wlansuchen">Suchen</button></div>
+      <ul class="liste" id="wlanliste"><li class="klein">Noch nicht gesucht.</li></ul>
+      <form id="wlanform" hidden style="margin-top:12px">
+        <div class="klein" style="margin-bottom:6px">Mit <b id="wlanziel"></b> verbinden. Klappt es nicht, geht der Pi zurück ins bisherige Netz.</div>
+        <input type="password" id="wlanpasswort" placeholder="WLAN-Passwort (leer bei offenem Netz)" autocomplete="off">
+        <div class="reihe" style="margin-top:10px"><button class="knopf" type="submit">Verbinden</button>
+          <button class="knopf zweit" type="button" id="wlanabbruch">Abbrechen</button></div>
+      </form>
+    </div>
+    <div class="karte">
+      <h2>Notfall-Hotspot</h2>
+      <div class="klein">Findet der Pi kein bekanntes WLAN, öffnet er nach einigen Minuten ein eigenes Netz (<span id="hotspotname"></span>). Damit verbinden und <b>http://10.42.0.1:8080</b> öffnen.</div>
+      <div class="reihe" style="margin-top:10px">
+        <button class="knopf zweit" id="hotspotan">Hotspot jetzt starten</button>
+        <button class="knopf zweit" id="hotspotaus">Hotspot beenden</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bluetooth -->
+  <section id="bluetooth">
+    <div class="karte" id="ausgabekarte" hidden>
+      <h2>Ausgabe – worüber Ton und Musik laufen</h2>
+      <ul class="liste" id="ausgabeliste"></ul>
+      <div class="reihe" style="margin-top:10px">
+        <button class="knopf zweit" id="boxsuchen">Neue Box suchen</button>
+        <span class="klein">Box vorher in den Kopplungsmodus bringen (meist Bluetooth-Taste lange drücken).</span>
+      </div>
+      <ul class="liste" id="boxliste" style="margin-top:6px"></ul>
+      <div class="meldung" id="ausgabemeldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Handy koppeln (Musik zuspielen)</h2>
+      <div id="bthinweis" class="klein"></div>
+      <div class="reihe" style="margin-top:10px">
+        <button class="knopf" id="btkoppeln">Kopplung starten</button>
+        <span class="klein" id="btcountdown"></span>
+      </div>
+      <div class="meldung" id="btmeldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Geräte</h2>
+      <ul class="liste" id="btliste"><li class="klein">Lade …</li></ul>
+    </div>
+  </section>
+
+  <!-- System -->
+  <section id="system">
+    <div class="karte">
+      <h2>Assistent</h2>
+      <div class="reihe">
+        <button class="knopf zweit" data-dienst="restart">Neu starten</button>
+        <button class="knopf zweit" data-dienst="stop">Stoppen</button>
+        <button class="knopf zweit" data-dienst="start">Starten</button>
+      </div>
+      <div class="meldung" id="dienstmeldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Update einspielen</h2>
+      <div class="klein">Die wohnzimmer-assistent.zip von Claude hier hochladen – statt scp und unzip. config.yaml, .env, Notizen, Stimmen und systemprompt.txt bleiben unangetastet.</div>
+      <div class="reihe" style="margin-top:10px">
+        <input type="file" id="updatedatei" accept=".zip,application/zip">
+        <button class="knopf" id="updatestart">Einspielen</button>
+      </div>
+      <div class="meldung" id="updatemeldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Pi</h2>
+      <button class="knopf gefahr" id="pineustart">Pi neu starten</button>
+      <div class="meldung" id="pimeldung"></div>
+    </div>
+  </section>
+</main>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, eig = {}, ...kinder) => { const e = document.createElement(tag); Object.assign(e, eig); e.append(...kinder); return e; };
+
+async function api(pfad, daten, optionen = {}) {
+  const init = { method: daten === undefined ? "GET" : "POST", headers: { "X-Assistent": "1" }, credentials: "same-origin" };
+  if (daten instanceof Blob) { init.body = daten; init.headers["Content-Type"] = "application/zip"; }
+  else if (daten !== undefined) { init.body = JSON.stringify(daten); init.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(pfad, Object.assign(init, optionen));
+  let j = {}; try { j = await r.json(); } catch (_) {}
+  if (r.status === 401 && pfad !== "/api/anmelden") { zeigeAnmeldung(); throw new Error("abgemeldet"); }
+  if (!r.ok && !j.fehler) j.fehler = "Fehler " + r.status;
+  return j;
+}
+function meldung(id, j, okText) {
+  const m = $(id);
+  m.className = "meldung " + (j && j.fehler ? "fehler" : "ok");
+  m.textContent = j && j.fehler ? j.fehler : (okText || (j && j.hinweis) || "Erledigt.");
+}
+
+/* ---------- Anmeldung ---------- */
+function zeigeAnmeldung() { $("app").hidden = true; $("anmeldung").hidden = false; stoppeLogs(); }
+$("anmeldeform").onsubmit = async (e) => {
+  e.preventDefault();
+  const j = await api("/api/anmelden", { passwort: $("passwort").value });
+  if (j.fehler) return meldung("anmeldemeldung", j);
+  $("passwort").value = ""; start();
+};
+$("abmelden").onclick = async () => { await api("/api/abmelden", {}); zeigeAnmeldung(); };
+
+/* ---------- Reiter ---------- */
+let reiter = "uebersicht";
+document.querySelectorAll("#reiter button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("#reiter button").forEach((x) => x.classList.toggle("aktiv", x === b));
+  document.querySelectorAll("main section").forEach((s) => s.classList.toggle("aktiv", s.id === b.dataset.ziel));
+  reiter = b.dataset.ziel;
+  if (reiter === "logs") starteLogs(); else stoppeLogs();
+  if (reiter === "einstellungen") { ladeConfig(); ladeEnv(); ladeModelle(); }
+  if (reiter === "wlan") ladeWlan();
+  if (reiter === "bluetooth") { ladeAusgabe(); ladeBt(); }
+});
+
+/* ---------- Übersicht ---------- */
+const ZUSTAND = { bereit: "Wartet aufs Wake Word", zuhoeren: "Hört zu …", arbeiten: "Denkt nach / spricht" };
+function dauer(s) { if (s == null) return "–"; const t = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (t ? t + " T " : "") + h + " h " + m + " min"; }
+async function ladeStatus() {
+  const j = await api("/api/status");
+  const s = j.system || {};
+  $("titel").textContent = j.name || "Assistent";
+  const an = s.dienst === "active";
+  dienstLaeuft = an;
+  $("dienstschalter").textContent = an ? "Assistent stoppen" : "Assistent starten";
+  $("dienstschalter").className = "knopf " + (an ? "gefahr" : "zweit");
+  $("dienstpunkt").className = "punkt " + (an ? "an" : "aus");
+  $("diensttext").textContent = an ? "läuft" : "Dienst: " + (s.dienst || "?");
+  const zeilen = [
+    ["Rechner", s.rechner], ["Adresse", (s.ip || []).join(", ")],
+    ["Temperatur", s.temperatur_c != null ? s.temperatur_c + " °C" : "–"],
+    ["Last", (s.last || []).join(" · ") + (s.kerne ? ` (${s.kerne} Kerne)` : "")],
+    ["RAM frei", s.ram_frei_mb != null ? s.ram_frei_mb + " von " + s.ram_mb + " MB" : "–"],
+    ["Swap frei", s.swap_mb ? s.swap_frei_mb + " von " + s.swap_mb + " MB" : "–"],
+    ["Speicher frei", s.platte_frei_gb + " von " + s.platte_gb + " GB"],
+    ["Läuft seit", dauer(s.laufzeit_s)],
+  ];
+  if (s.gedrosselt && s.gedrosselt !== "0x0") zeilen.push(["Drosselung", s.gedrosselt + " (Netzteil?)"]);
+  $("systemwerte").replaceChildren(...zeilen.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v ?? "–" })]));
+}
+async function ladeAssistent() {
+  const a = await api("/api/assistent");
+  if (a.fehler) { $("zustand").textContent = "Nicht erreichbar"; $("pegel").style.width = "0"; $("score").style.width = "0";
+                  $("schwelle").hidden = true; $("pegeltext").textContent = $("scoretext").textContent = ""; return; }
+  $("zustand").textContent = ZUSTAND[a.zustand] || a.zustand;
+  const pegel = Math.max(0, Math.min(1, (a.pegel_db + 70) / 70));
+  $("pegel").style.width = (pegel * 100) + "%"; $("pegeltext").textContent = Math.round(a.pegel_db) + " dB";
+  $("score").style.width = (a.wake_score * 100) + "%"; $("scoretext").textContent = a.wake_score.toFixed(2);
+  $("schwelle").style.left = (a.wake_schwelle * 100) + "%"; $("schwelle").hidden = false;
+  if (a.letzte_frage) {
+    $("letztezeit").textContent = new Date(a.letzte_zeit * 1000).toLocaleString("de-DE");
+    $("letztefrage").textContent = "Du: " + a.letzte_frage;
+    $("letzteantwort").textContent = a.letzte_antwort ? a.name + ": " + a.letzte_antwort : "";
+  }
+}
+$("sagenform").onsubmit = async (e) => { e.preventDefault(); const t = $("sagentext").value.trim(); if (t) await api("/api/sagen", { text: t }); };
+
+/* ---------- Logs ---------- */
+let quelle = null, logPause = false;
+function logZeile(text) {
+  if ($("lognurwichtig").checked && !/(Du:| ERROR | WARNING |: (Alexa|Jarvis|[A-ZÄÖÜ]\w+): )/.test(text)) return;
+  const z = el("div", { textContent: text });
+  if (/ ERROR /.test(text)) z.className = "e"; else if (/ WARNING /.test(text)) z.className = "w"; else if (/ Du: /.test(text)) z.className = "du";
+  const box = $("logtext"), unten = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  box.append(z);
+  while (box.childNodes.length > 3000) box.firstChild.remove();
+  if (unten) box.scrollTop = box.scrollHeight;
+}
+async function ladeLogs() { const j = await api("/api/logs?zeilen=500"); $("logtext").replaceChildren(); (j.text || "").split("\n").forEach((z) => z && logZeile(z)); }
+function starteLogs() {
+  if (quelle) return;
+  ladeLogs().then(() => {
+    quelle = new EventSource("/api/logs/live");
+    quelle.onmessage = (e) => { if (!logPause) logZeile(e.data); };
+  });
+}
+function stoppeLogs() { if (quelle) { quelle.close(); quelle = null; } }
+$("logpause").onclick = () => { logPause = !logPause; $("logpause").textContent = logPause ? "Weiter" : "Anhalten"; };
+$("logneu").onclick = ladeLogs;
+
+/* ---------- Einstellungen ---------- */
+let dienstLaeuft = true;
+$("dienstschalter").onclick = async () => {
+  const aktion = dienstLaeuft ? "stop" : "start";
+  if (aktion === "stop" && !confirm("Assistent stoppen? Er hört dann nicht mehr zu, bis du ihn wieder startest oder der Pi neu startet.")) return;
+  $("dienstschalter").disabled = true;
+  const j = await api("/api/dienst", { aktion });
+  meldung("configmeldung", j.ok ? { hinweis: aktion === "stop" ? "Assistent gestoppt." : "Assistent startet (dauert etwa 30 Sekunden)." }
+                                : { fehler: j.ausgabe || j.fehler });
+  await ladeStatus().catch(() => {});
+  $("dienstschalter").disabled = false;
+};
+async function ladeConfig() { const j = await api("/api/config"); $("configtext").value = j.text || ""; }
+async function speichereConfig(neustart) {
+  const j = await api("/api/config", { text: $("configtext").value });
+  if (!j.fehler && neustart) { const d = await api("/api/dienst", { aktion: "restart" }); j.hinweis = d.ok ? "Gespeichert, Assistent startet neu." : "Gespeichert, aber Neustart fehlgeschlagen: " + d.ausgabe; }
+  meldung("configmeldung", j);
+}
+$("configspeichern").onclick = () => speichereConfig(false);
+$("configneustart").onclick = () => speichereConfig(true);
+$("configneu").onclick = ladeConfig;
+$("configtext").addEventListener("keydown", (e) => {
+  if (e.key === "Tab") { e.preventDefault(); const t = e.target, a = t.selectionStart; t.setRangeText("  ", a, t.selectionEnd, "end"); }
+});
+async function ladeEnv() {
+  const j = await api("/api/env");
+  $("envtabelle").replaceChildren(...(j.schluessel || []).map((s) => {
+    const eingabe = el("input", { type: "password", placeholder: s.gesetzt ? s.vorschau : "leer", autocomplete: "off" });
+    const knopf = el("button", { className: "knopf zweit", textContent: "Setzen" });
+    knopf.onclick = async () => { if (!eingabe.value) return; meldung("envmeldung", await api("/api/env", { name: s.name, wert: eingabe.value })); ladeEnv(); };
+    return el("tr", {}, el("td", { textContent: s.name }), el("td", {}, eingabe), el("td", {}, knopf));
+  }));
+}
+$("promptzeigen").onclick = async () => { $("prompttext").hidden = false; $("prompttext").textContent = "Lade …"; const j = await api("/api/systemprompt"); $("prompttext").textContent = j.text || j.fehler; };
+
+/* ---------- Wake Word und Stimme ---------- */
+let modelle = null, ladeUhr = null;
+const mb = (b) => (b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace(".", ",");
+async function ladeModelle() {
+  modelle = await api("/api/modelle");
+  if (modelle.fehler) return;
+  const ww = modelle.wakeword, st = modelle.stimme;
+  const vorher = { ww: $("wwwahl").value, st: $("stimmewahl").value };   // Auswahl beim Neuladen behalten
+  $("wwwahl").replaceChildren(...ww.liste.map((x) => el("option", { value: x.id, selected: x.id === ww.aktiv,
+    textContent: x.titel + (x.id === ww.aktiv ? " – aktiv" : x.installiert ? "" : " – wird heruntergeladen") })));
+  $("wwschwelle").value = ww.schwelle; $("wwschwellewert").textContent = Number(ww.schwelle).toFixed(2);
+  $("stimmewahl").replaceChildren(...st.liste.map((x) => el("option", { value: x.id, selected: x.id === st.aktiv,
+    textContent: `${x.titel}${x.id === st.aktiv ? " – aktiv" : x.installiert ? " – geladen" : x.mb ? ` – ${x.mb} MB` : ""}` })));
+  if (ww.liste.some((x) => x.id === vorher.ww)) $("wwwahl").value = vorher.ww;
+  if (st.liste.some((x) => x.id === vorher.st)) $("stimmewahl").value = vorher.st;
+  zeigeStimme(); zeigeWw();
+  if (modelle.laden && modelle.laden.art && !modelle.laden.fertig) verfolgeLaden();
+}
+function gewaehlt(art) { const l = modelle[art].liste, id = $(art === "stimme" ? "stimmewahl" : "wwwahl").value; return l.find((x) => x.id === id) || {}; }
+function zeigeWw() {
+  const x = gewaehlt("wakeword"), gleich = x.id === modelle.wakeword.aktiv && Number($("wwschwelle").value) === modelle.wakeword.schwelle;
+  $("wwuebernehmen").textContent = x.installiert ? "Übernehmen" : "Laden und übernehmen";
+  $("wwuebernehmen").disabled = gleich;
+}
+function zeigeStimme() {
+  const x = gewaehlt("stimme");
+  $("stimmeuebernehmen").textContent = x.installiert ? "Übernehmen" : "Laden und übernehmen";
+  $("stimmeuebernehmen").disabled = x.id === modelle.stimme.aktiv;
+  $("stimmeprobe").disabled = !x.installiert;
+  $("stimmeinfo").textContent = [x.installiert ? "Auf dem Pi vorhanden." : `Wird heruntergeladen${x.mb ? ` (etwa ${x.mb} MB)` : ""}.`,
+    x.sprecher > 1 ? `Mehrere Sprecher – genutzt wird der erste.` : "",
+    modelle.stimme.online ? "" : "Stimmenkatalog gerade nicht erreichbar – nur bekannte deutsche Stimmen."].filter(Boolean).join(" ");
+}
+$("wwwahl").onchange = zeigeWw;
+$("wwschwelle").oninput = () => { $("wwschwellewert").textContent = Number($("wwschwelle").value).toFixed(2); zeigeWw(); };
+$("stimmewahl").onchange = zeigeStimme;
+async function uebernehmen(art) {
+  const x = gewaehlt(art), knopf = $(art === "stimme" ? "stimmeuebernehmen" : "wwuebernehmen");
+  const mid = art === "stimme" ? "stimmemeldung" : "wwmeldung";
+  const daten = { art, id: x.id, aktion: x.installiert ? "anwenden" : "laden", anwenden: true };
+  if (art === "wakeword") daten.schwelle = $("wwschwelle").value;
+  knopf.disabled = true; $(mid).className = "meldung";
+  const j = await api("/api/modelle", daten);
+  if (j.fehler) { meldung(mid, j); knopf.disabled = false; return; }
+  if (daten.aktion === "laden") return verfolgeLaden();
+  meldung(mid, j); ladeModelle(); ladeConfig(); setTimeout(() => ladeStatus().catch(() => {}), 3000);
+}
+$("wwuebernehmen").onclick = () => uebernehmen("wakeword");
+$("stimmeuebernehmen").onclick = () => uebernehmen("stimme");
+document.querySelectorAll(".ladestopp").forEach((b) => b.onclick = () => api("/api/modelle", { aktion: "abbrechen" }));
+function verfolgeLaden() {
+  clearInterval(ladeUhr);
+  const schritt = async () => {
+    let f; try { f = await api("/api/modelle/fortschritt"); } catch (_) { return; }
+    if (!f.art) return clearInterval(ladeUhr);
+    const box = $("laden-" + f.art), mid = f.art === "stimme" ? "stimmemeldung" : "wwmeldung";
+    box.hidden = false;
+    const anteil = f.gesamt ? Math.min(100, Math.round(100 * f.geladen / f.gesamt)) : 0;
+    box.querySelector(".balken i").style.width = anteil + "%";
+    box.querySelector(".ladetext").textContent = f.gesamt ? `${mb(f.geladen)} von ${mb(f.gesamt)} MB · ${anteil} %` : "Verbinde …";
+    if (f.fertig) {
+      clearInterval(ladeUhr); box.hidden = true;
+      meldung(mid, f.fehler ? f : { hinweis: f.hinweis });
+      ladeModelle(); ladeConfig(); setTimeout(() => ladeStatus().catch(() => {}), 3000);
+    }
+  };
+  schritt(); ladeUhr = setInterval(schritt, 500);
+}
+$("stimmeprobe").onclick = () => {
+  const x = gewaehlt("stimme"), a = $("stimmeaudio");
+  $("stimmeprobe").disabled = true; meldung("stimmemeldung", { hinweis: "Erzeuge Probe … (ein paar Sekunden)" });
+  a.onplaying = () => { $("stimmemeldung").className = "meldung"; };
+  a.onended = a.onerror = async (e) => {
+    $("stimmeprobe").disabled = false;
+    if (e && e.type === "error") meldung("stimmemeldung", await api(a.src.replace(location.origin, "")).catch(() => ({ fehler: "Probe ging nicht." })));
+  };
+  a.src = `/api/modelle/probe?stimme=${encodeURIComponent(x.id)}&t=${Date.now()}`;
+  a.play().catch(() => {});
+};
+$("wwhochladen").onclick = async () => {
+  const f = $("wwdatei").files[0];
+  if (!f) return meldung("wwmeldung", { fehler: "Erst die .onnx-Datei auswählen." });
+  const j = await api("/api/modelle/hochladen?name=" + encodeURIComponent(f.name), f);
+  meldung("wwmeldung", j);
+  if (!j.fehler) { await ladeModelle(); $("wwwahl").value = j.id; zeigeWw(); }
+};
+
+/* ---------- WLAN ---------- */
+function signal(n) { const s = el("span", { className: "signal" }); [25, 50, 70, 85].forEach((g, i) => s.append(el("i", { className: n >= g ? "an" : "", style: `height:${4 + i * 3}px` }))); return s; }
+let wlanZiel = "", wlanWarten = null;
+async function ladeWlan() {
+  const j = await api("/api/wlan");
+  $("hotspotname").textContent = j.hotspot_ssid || "";
+  const zeilen = [["Status", j.verbunden ? "verbunden" : "keine Verbindung"], ["WLAN", j.wlan || "–"],
+                  ["Signal", j.signal != null ? j.signal + " %" : "–"], ["Hotspot", j.hotspot ? "an" : "aus"]];
+  (j.aktiv || []).filter((a) => !a.typ.includes("wireless")).forEach((a) => zeilen.push([a.typ, a.name]));
+  $("wlanwerte").replaceChildren(...zeilen.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]));
+  const v = j.vorgang || {};
+  if (v.status === "läuft") { meldung("wlanmeldung", { hinweis: v.meldung }); planeWlan(); }
+  else if (v.status === "ok") meldung("wlanmeldung", { hinweis: v.meldung });
+  else if (v.status === "fehler") meldung("wlanmeldung", { fehler: v.meldung });
+}
+function planeWlan() { clearTimeout(wlanWarten); wlanWarten = setTimeout(() => ladeWlan().catch(() => planeWlan()), 2500); }
+$("wlansuchen").onclick = async () => {
+  $("wlanliste").replaceChildren(el("li", { className: "klein", textContent: "Suche …" }));
+  const j = await api("/api/wlan/netze");
+  const netze = j.netze || [];
+  $("wlanliste").replaceChildren(...(netze.length ? netze.map((n) => {
+    const li = el("li", {}, signal(n.signal), el("span", { className: "name", textContent: n.ssid }),
+                  el("span", { className: "marke" + (n.aktiv ? " gut" : ""), textContent: n.aktiv ? "verbunden" : n.sicherung }));
+    if (!n.aktiv) { const k = el("button", { className: "knopf zweit", textContent: "Verbinden" });
+      k.onclick = () => { wlanZiel = n.ssid; $("wlanziel").textContent = n.ssid; $("wlanform").hidden = false; $("wlanpasswort").focus(); }; li.append(k); }
+    return li;
+  }) : [el("li", { className: "klein", textContent: "Keine Netze gefunden." })]));
+};
+$("wlanabbruch").onclick = () => { $("wlanform").hidden = true; };
+$("wlanform").onsubmit = async (e) => {
+  e.preventDefault();
+  const j = await api("/api/wlan", { ssid: wlanZiel, passwort: $("wlanpasswort").value });
+  $("wlanpasswort").value = ""; $("wlanform").hidden = true;
+  if (j.fehler) return meldung("wlanmeldung", j);
+  meldung("wlanmeldung", { hinweis: "Verbinde mit " + wlanZiel + " … Wechselt der Pi das Netz, ist diese Seite kurz weg." });
+  planeWlan();
+};
+$("hotspotan").onclick = async () => { if (confirm("Hotspot starten? Das normale WLAN wird dafür getrennt.")) meldung("wlanmeldung", await api("/api/wlan/hotspot", { an: true }), "Hotspot läuft."); };
+$("hotspotaus").onclick = async () => meldung("wlanmeldung", await api("/api/wlan/hotspot", { an: false }), "Hotspot beendet.");
+
+/* ---------- Bluetooth ---------- */
+let btUhr = null;
+async function ladeAusgabe() {
+  const j = await api("/api/ausgabe");
+  $("ausgabekarte").hidden = !j.pipewire;
+  if (!j.pipewire) return;
+  const liste = j.ausgaben || [];
+  $("ausgabeliste").replaceChildren(...(liste.length ? liste.map((a) => {
+    const art = a.typ === "bluetooth" ? "Bluetooth-Box" : /hdmi/i.test(a.name || "") ? "HDMI" : /\.usb-/.test(a.name || "") ? "USB" : "eingebaut";
+    const status = a.aktiv ? "spielt" : a.verbunden ? "bereit" : "nicht verbunden";
+    const li = el("li", {}, el("span", { className: "name", textContent: a.titel }),
+                  el("span", { className: "marke" + (a.aktiv ? " gut" : ""), textContent: `${art} · ${status}` }));
+    if (!a.aktiv) {
+      const k = el("button", { className: "knopf zweit", textContent: "Hierüber spielen" });
+      k.onclick = async () => {
+        k.disabled = true; k.textContent = a.verbunden ? "Schalte um …" : "Verbinde …";
+        meldung("ausgabemeldung", await api("/api/ausgabe", a.typ === "bluetooth" ? { mac: a.mac } : { name: a.name }),
+                "Ton läuft jetzt über " + a.titel + ".");
+        ladeAusgabe();
+      };
+      li.append(k);
+    }
+    return li;
+  }) : [el("li", { className: "klein", textContent: "Keine Ausgabe gefunden – läuft PipeWire?" })]));
+}
+$("boxsuchen").onclick = async () => {
+  $("boxsuchen").disabled = true;
+  $("boxliste").replaceChildren(el("li", { className: "klein", textContent: "Suche etwa 12 Sekunden …" }));
+  try {
+    const j = await api("/api/ausgabe", { aktion: "suchen" });
+    const g = j.gefunden || [];
+    $("boxliste").replaceChildren(...(g.length ? g.map((b) => {
+      const k = el("button", { className: "knopf", textContent: "Koppeln und spielen" });
+      k.onclick = async () => { k.disabled = true; k.textContent = "Kopple …";
+        meldung("ausgabemeldung", await api("/api/ausgabe", { aktion: "koppeln", mac: b.mac }), "Gekoppelt – Ton läuft jetzt über " + b.name + ".");
+        $("boxliste").replaceChildren(); ladeAusgabe(); ladeBt(); };
+      return el("li", {}, el("span", { className: "name", textContent: b.name }), k);
+    }) : [el("li", { className: "klein", textContent: "Keine Box gefunden. Ist sie im Kopplungsmodus?" })]));
+  } finally { $("boxsuchen").disabled = false; }
+};
+async function ladeBt() {
+  const j = await api("/api/bt");
+  $("bthinweis").textContent = !j.verfuegbar ? "Bluetooth ist nicht verfügbar (kein Adapter oder Dienst aus)."
+    : !j.empfaenger ? "Der Empfänger ist noch nicht eingerichtet: auf dem Pi ./pipewire_einrichten.sh ausführen."
+    : `Erscheint am Handy als „${j.name}“. Kopplung starten, dann am Handy in den Bluetooth-Einstellungen auswählen. Per Sprache: „${$("titel").textContent}, Bluetooth koppeln“.`;
+  $("btkoppeln").disabled = !j.verfuegbar;
+  zeigeCountdown(j.kopplung_s);
+  const g = (j.geraete || []).filter((x) => x.gekoppelt || x.verbunden);
+  $("btliste").replaceChildren(...(g.length ? g.map((x) => {
+    const trennen = el("button", { className: "knopf zweit", textContent: "Trennen", hidden: !x.verbunden });
+    trennen.onclick = async () => { await api("/api/bt", { aktion: "trennen", mac: x.mac }); ladeBt(); };
+    const weg = el("button", { className: "knopf gefahr", textContent: "Entfernen" });
+    weg.onclick = async () => { if (confirm(x.name + " entfernen? Danach muss es neu gekoppelt werden.")) { await api("/api/bt", { aktion: "entfernen", mac: x.mac }); ladeBt(); } };
+    return el("li", {}, el("span", { className: "name", textContent: x.name }),
+              el("span", { className: "marke" + (x.verbunden ? " gut" : ""),
+                           textContent: ({ box: "Box · ", handy: "Handy · " }[x.rolle] || "") + (x.verbunden ? "verbunden" : "gekoppelt") }), trennen, weg);
+  }) : [el("li", { className: "klein", textContent: "Noch kein Gerät gekoppelt." })]));
+}
+function zeigeCountdown(s) {
+  clearInterval(btUhr);
+  const zeigen = () => { $("btcountdown").textContent = s > 0 ? `sichtbar, noch ${s} s` : ""; $("btkoppeln").textContent = s > 0 ? "Kopplung beenden" : "Kopplung starten"; };
+  zeigen();
+  if (s > 0) btUhr = setInterval(() => { s--; zeigen(); if (s <= 0) { clearInterval(btUhr); ladeBt(); } else if (s % 5 === 0 && reiter === "bluetooth") ladeBtListe(); }, 1000);
+}
+async function ladeBtListe() { try { const j = await api("/api/bt"); if (j.geraete) ladeBt(); } catch (_) {} }
+$("btkoppeln").onclick = async () => {
+  const beenden = $("btkoppeln").textContent === "Kopplung beenden";
+  const j = await api("/api/bt", { aktion: beenden ? "kopplung_beenden" : "kopplung" });
+  meldung("btmeldung", j, beenden ? "Kopplung beendet." : `Jetzt am Handy „${j.sichtbar_als}“ auswählen.`);
+  zeigeCountdown(beenden ? 0 : j.sekunden || 0);
+};
+
+/* ---------- System ---------- */
+document.querySelectorAll("[data-dienst]").forEach((b) => b.onclick = async () => {
+  const j = await api("/api/dienst", { aktion: b.dataset.dienst });
+  meldung("dienstmeldung", j.ok ? { hinweis: "Erledigt." } : { fehler: j.ausgabe || j.fehler });
+  setTimeout(ladeStatus, 1500);
+});
+$("updatestart").onclick = async () => {
+  const f = $("updatedatei").files[0];
+  if (!f) return meldung("updatemeldung", { fehler: "Erst die ZIP-Datei auswählen." });
+  $("updatestart").disabled = true; meldung("updatemeldung", { hinweis: "Spiele ein … (bei neuen Paketen kann das ein paar Minuten dauern)" });
+  try {
+    const j = await api("/api/update", f);
+    if (j.fehler) { meldung("updatemeldung", j); $("updatestart").disabled = false; return; }
+    let t = `${j.dateien} Dateien aktualisiert.`;
+    if (j.pip) t += j.pip.ok ? " Neue Pakete installiert." : " Paketinstallation fehlgeschlagen:\n" + j.pip.ausgabe;
+    meldung("updatemeldung", { hinweis: t + "\n" + j.hinweis });
+    setTimeout(() => location.reload(), 8000);
+  } catch (e) { meldung("updatemeldung", { fehler: String(e) }); $("updatestart").disabled = false; }
+};
+$("pineustart").onclick = async () => {
+  if (!confirm("Den Pi wirklich neu starten? Das dauert etwa eine Minute.")) return;
+  meldung("pimeldung", await api("/api/system/neustart", {}), "Pi startet neu …");
+};
+
+/* ---------- Start ---------- */
+let uhren = [];
+async function start() {
+  try { await ladeStatus(); } catch (_) { return; }
+  $("anmeldung").hidden = true; $("app").hidden = false;
+  uhren.forEach(clearInterval);
+  uhren = [setInterval(() => !document.hidden && ladeStatus().catch(() => {}), 5000),
+           setInterval(() => !document.hidden && reiter === "uebersicht" && ladeAssistent().catch(() => {}), 400)];
+  ladeAssistent().catch(() => {});
+}
+start();
+</script>
+</body>
+</html>
