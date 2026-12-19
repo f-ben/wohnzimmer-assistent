@@ -43,7 +43,7 @@ wieder und blockiert den Start nicht, wenn das NAS aus ist.
 | „Nochmal von vorn“ | laufender Titel von vorn |
 | „Pause“, „weiter“, „Stopp“ | wie gesagt; auch ein bloßes „Alexa, Stopp“ (halt, Ruhe, hör auf) hält die Musik an. „Alexa … nichts“ oder „danke“ lässt sie weiterlaufen |
 | „Musik aus“, „halt die Musik an“ | geht immer an die eigene Musik, nicht an Home Assistant (außer ein anderes Gerät ist genannt) |
-| „Lauter“, „leiser“, „Musik auf 30 Prozent“ | Musiklautstärke (läuft Musik, meint „lauter“ die Musik) |
+| „Lauter“, „leiser“, „Musik auf 30 Prozent“, „Lautstärke 50 %“ | Musiklautstärke: Läuft Musik, gilt jede Lautstärke-Angabe der Musik; die Stimme nur mit „Stimme leiser“ |
 | „Misch die Lieder“ | die kommenden Titel neu mischen |
 | „Was läuft gerade?“ | Titel, Künstler, Album |
 | „Mach die Musik in 30 Minuten aus“ | geplante Aktion (Einschlaf-Timer) |

@@ -23,7 +23,7 @@ Wake Word.
 | `wetter` | „Wie wird das Wetter morgen?“ | Open-Meteo, Koordinaten aus der Konfiguration |
 | `wechselkurs` | „Wie viel Euro sind 60 US-Dollar?“ | Referenzkurs der Europäischen Zentralbank, ohne Schlüssel |
 | `notiz_merken`, `notiz_loeschen` | „Merk dir, dass Oma am 12. Mai Geburtstag hat“ | landet dauerhaft im Systemprompt |
-| `lautstaerke_setzen` | „Lauter“, „Lautstärke 40“ | Stimme; läuft Musik, meint „lauter“ die Musik |
+| `lautstaerke_setzen` | „Lauter“, „Lautstärke 40“ | Stimme; läuft Musik, gilt es der Musik (`fuer: stimme` erzwingt die Stimme) |
 | `musik_abspielen` | „Spiel Queen“, „Spiel das Album Planet Punk“, „Spiel irgendwas“ | Musik vom NAS, siehe [MUSIK.md](MUSIK.md) |
 | `musik_steuern` | „Nächstes Lied“, „Das letzte Lied nochmal“, „Pause“, „Lauter“, „Was läuft gerade?“ | Steuern nur mit Bestätigungston; planbar („Musik in 30 Minuten aus“) |
 | `einkaufsliste_hinzufuegen/_entfernen/_anzeigen/_leeren` | „Setz Milch und Eier auf die Einkaufsliste“, „Was steht drauf?“ | HA-To-do-Liste oder lokal |

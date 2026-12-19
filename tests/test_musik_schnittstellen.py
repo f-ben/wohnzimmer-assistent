@@ -341,3 +341,39 @@ def test_systemprompt_musik_nicht_an_home_assistant(tmp_path):
     from assistent.gehirn import MUSIK_HINWEIS
 
     assert '"musik_steuern", nie "smarthome_befehl"' in MUSIK_HINWEIS and "einzelnes \"Stopp\"" in MUSIK_HINWEIS
+
+
+# ---------------------------------------------------------------- Fälle aus dem Log vom 19.12.2026
+
+class LautsprecherAttrappe:
+    lautstaerke = 70
+
+
+def test_lautstaerke_bei_laufender_musik_gilt_der_musik(tmp_path):
+    """Log: „stell die Lautstärke auf 50%“ → lautstaerke_setzen änderte nur die Stimme, die Musik blieb bei 100 %."""
+    w = _werkzeuge_mit_musik(tmp_path)
+    w.lautsprecher = LautsprecherAttrappe()
+    w.ausfuehren("musik_abspielen", {"suche": "Queen"})
+    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 50}) == "Musik auf 50 Prozent."
+    assert w._musik.lautstaerke == 50 and w.lautsprecher.lautstaerke == 70
+    # ausdrücklich die Stimme
+    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 30, "fuer": "stimme"}) == "Lautstärke der Stimme jetzt 30 Prozent."
+    assert w.lautsprecher.lautstaerke == 30
+    # ohne Musik wie früher die Stimme
+    w.ausfuehren("musik_steuern", {"aktion": "stopp"})
+    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 40}) == "Lautstärke der Stimme jetzt 40 Prozent."
+    assert "Lautstärke der Stimme: 40 Prozent." in w.kontext()
+
+
+def test_lautstaerke_ohne_musik_einrichtung(tmp_path):
+    w = Werkzeuge(_cfg(tmp_path), ansage=lambda t: None, lautsprecher=LautsprecherAttrappe())
+    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 20, "fuer": "musik"}) == "Lautstärke der Stimme jetzt 20 Prozent."
+    assert w._musik is None
+
+
+def test_suche_auto_heisst_zufall(tmp_path):
+    """Log: „starte Musik“ → musik_abspielen(suche="auto", art="auto") spielte den Ordner „Auto“."""
+    w = _werkzeuge_mit_musik(tmp_path)
+    assert w.ausfuehren("musik_abspielen", {"suche": "auto", "art": "auto"}).startswith("Spiele Zufallsmusik")
+    assert w.ausfuehren("musik_abspielen", {"suche": "alles", "art": "alles"}).startswith("Spiele Zufallsmusik")
+    assert w.ausfuehren("musik_abspielen", {"suche": "Queen", "art": "auto"}).startswith("Spiele Musik von Queen")

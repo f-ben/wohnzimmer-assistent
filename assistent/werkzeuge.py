@@ -201,10 +201,15 @@ class Werkzeuge:
             },
             {
                 "name": "lautstaerke_setzen",
-                "description": "Setzt die Lautstärke des Geräts in Prozent (0-100).",
+                "description": "Setzt die Lautstärke in Prozent (0-100). Läuft gerade Musik, gilt sie für die Musik; "
+                               "nur mit fuer='stimme' für deine Stimme.",
                 "input_schema": {
                     "type": "object",
-                    "properties": {"prozent": {"type": "integer"}},
+                    "properties": {
+                        "prozent": {"type": "integer"},
+                        "fuer": {"type": "string", "enum": ["auto", "musik", "stimme"],
+                                 "description": "auto = Musik, wenn sie läuft, sonst die Stimme"},
+                    },
                     "required": ["prozent"],
                 },
             },
@@ -1016,7 +1021,11 @@ class Werkzeuge:
         return True
 
     def _w_musik_abspielen(self, suche: str = "", art: str = "auto", mischen: bool = False) -> str:
-        return self.musik.abspielen(str(suche or ""), str(art or "auto"), bool(mischen))
+        suche, art = str(suche or "").strip(), str(art or "auto").strip().lower()
+        # „starte Musik“ kam als suche="auto", art="auto" an – und fand den Ordner „Auto“ statt Zufallsmusik
+        if art in ("auto", "alles") and suche.lower() in ("auto", "alles", "zufall", "irgendwas", "egal"):
+            suche, art = "", "alles"
+        return self.musik.abspielen(suche, art, bool(mischen))
 
     def _w_musik_steuern(self, aktion: str, wert: int | None = None) -> str:
         return self.musik.steuern(str(aktion or ""), None if wert is None else int(wert))
@@ -1075,11 +1084,18 @@ class Werkzeuge:
 
     # Lautstärke --------------------------------------------------------
 
-    def _w_lautstaerke_setzen(self, prozent: int) -> str:
+    def _w_lautstaerke_setzen(self, prozent: int, fuer: str = "auto") -> str:
+        # Läuft Musik, meint „Lautstärke auf 50 %“ die Musik (die KI nahm sonst dieses Werkzeug statt musik_steuern
+        # und änderte nur die Stimme, 19.12.2026)
+        fuer = str(fuer or "auto").lower()
+        musik_laeuft = self._musik is not None and self._musik.aktueller() is not None
+        if fuer == "musik" or (fuer != "stimme" and musik_laeuft):
+            if musik_laeuft or self.musik_moeglich():
+                return self.musik.steuern("lautstaerke", int(prozent))
         if not self.lautsprecher:
             return "Lautstärke nicht verfügbar."
         self.lautsprecher.lautstaerke = max(0, min(100, int(prozent)))
-        return f"Lautstärke jetzt {self.lautsprecher.lautstaerke} Prozent."
+        return f"Lautstärke der Stimme jetzt {self.lautsprecher.lautstaerke} Prozent."
 
     # Home Assistant ----------------------------------------------------
 
@@ -1181,7 +1197,7 @@ class Werkzeuge:
         jetzt = datetime.now(self.zone)
         zeilen = [f"Jetzt ist {datum_text(jetzt)}."]
         if self.lautsprecher:
-            zeilen.append(f"Lautstärke: {self.lautsprecher.lautstaerke} Prozent.")
+            zeilen.append(f"Lautstärke der Stimme: {self.lautsprecher.lautstaerke} Prozent.")
         musik = self._musik.kontext() if self._musik is not None else ""
         if musik:
             zeilen.append(musik)
