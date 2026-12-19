@@ -91,6 +91,16 @@ def test_filter_verschluckt_fette_tool_call_marke():
     assert _filtern("Toolbox ist ein Wort.")[0] == "Toolbox ist ein Wort."
 
 
+def test_filter_wartet_wenn_ein_stueck_nur_klammer_oder_sterne_ist():
+    # Regression (Pi, 19.12.2026): „[“ kam als eigenes Stück – „[Antworte jetzt auf die Frage …“ stand in der App
+    assert _filtern("Die Adresse: x.html\n", "[", "Ant", "worte jetzt auf die Frage.")[0] == "Die Adresse: x.html\n"
+    assert _filtern("Ok\n", "**", "Ergebnis", "\n", "Hallo")[0] == "Ok\nHallo"
+    assert _filtern("Ok\n", "*", "*tool", "_call**\n", "Hallo")[0] == "Ok\nHallo"
+    # normale Zeilen mit Stern oder Klammer am Anfang bleiben
+    assert _filtern("Zutaten:\n", "**", "Mehl**", " und Zucker")[0] == "Zutaten:\n**Mehl** und Zucker"
+    assert _filtern("[", "Name] fehlt")[0] == "[Name] fehlt"
+
+
 def test_filter_verschluckt_ueberschrift_ergebnis():
     # SmolLM3 nach einer Websuche (19.12.2026): „### Ergebnis“ als erste Zeile der Antwort
     raus, _ = _filtern("### Ergeb", "nis\n", "Heute gibt es Neues über Otto Waalkes.")
@@ -533,3 +543,41 @@ def test_artikel_aus_verschiedenen_antworten():
     assert artikel_aus_text('Siehe [1]: ["Mehl", "Zucker"]') == ["Mehl", "Zucker"]
     assert artikel_aus_text("['Mehl', 'Eier']") == ["Mehl", "Eier"]
     assert artikel_aus_text("Zutaten:\n- **Butter**\n1. Mehl") == ["Butter", "Mehl"]
+
+
+def test_platzhalter_in_der_antwort_werden_zu_echten_treffern(cfg, monkeypatch):
+    # Regression aus dem Log (SmolLM3, 19.12.2026): „findest du hier: [verlinke die URL]“, „Hier ist der Auszug:
+    # [auszug vom Rezept]“ – obwohl die Websuche die Adressen geliefert hatte
+    from assistent.gehirn import platzhalter_fuellen
+
+    treffer = [{"titel": "Schnell & einfach: Erbeerboden und Tortenboden für Obstkuchen",
+                "url": "https://www.chefkoch.de/rezepte/1/Tortenboden.html", "auszug": "Ein einfacher Boden."},
+               {"titel": "Klassischer Erdbeerboden mit Biskuit", "url": "https://www.einfachbacken.de/biskuit",
+                "auszug": "Biskuit aus 4 Eiern und 100 g Zucker."},
+               {"titel": "Erdbeerkuchen mit Tortenguss", "url": "https://www.lecker.de/tortenguss", "auszug": ""}]
+    verlauf = [{"role": "tool", "content": json.dumps({"treffer": treffer})}]
+    text = ("Ein einfaches Rezept für einen Tortenboden findest du hier: [verlinke die URL]. Auch der klassische "
+            "Erdbeerboden mit Biskuit ist gut. Hier ist der Auszug: [auszug vom Rezept]. Die Version mit Tortenguss "
+            "findest du in diesem Beitrag: [verlinke die URL].")
+    assert platzhalter_fuellen(text, verlauf) == (
+        "Ein einfaches Rezept für einen Tortenboden findest du hier: https://www.chefkoch.de/rezepte/1/Tortenboden.html."
+        " Auch der klassische Erdbeerboden mit Biskuit ist gut. Hier ist der Auszug: Biskuit aus 4 Eiern und 100 g "
+        "Zucker. Die Version mit Tortenguss findest du in diesem Beitrag: https://www.lecker.de/tortenguss.")
+    # Markdown-Links und andere Klammern bleiben, ohne Treffer fällt der Platzhalter samt Doppelpunkt weg
+    assert platzhalter_fuellen("Siehe [Rezept](https://x.de) und [Name].", verlauf) == \
+        "Siehe [Rezept](https://x.de) und [Name]."
+    assert platzhalter_fuellen("Das Rezept findest du hier: [Link].", []) == "Das Rezept findest du hier."
+
+
+def test_platzhalter_im_ganzen_ablauf(cfg, monkeypatch):
+    api = Attrappe([_aufrufe(("websuche", {"anfrage": "Erdbeerboden Rezept"})),
+                    _text("Ein Rezept für Erdbeerboden findest du hier: [Link zum Rezept].")])
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "duckduckgo"
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    monkeypatch.setattr(w, "_w_websuche", lambda **_: {"treffer": [
+        {"titel": "Erdbeerboden", "url": "https://www.chefkoch.de/erdbeerboden", "auszug": "Boden"}]})
+    g = GehirnLokal(cfg, w)
+    antwort = g.fragen("Such mir ein Rezept für Erdbeerboden raus", lambda t: None)
+    assert antwort == "Ein Rezept für Erdbeerboden findest du hier: https://www.chefkoch.de/erdbeerboden."
+    assert g.runden[-1][-1]["content"] == antwort          # auch im Verlauf

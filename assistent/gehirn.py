@@ -598,6 +598,10 @@ class AufrufFilter:
                 if not ende and kern.strip() and (any(e.startswith(kern) for e in _ECHOS)
                                                   or _ECHO_ZEILE_TEIL.fullmatch(kern)):
                     break   # könnte noch "Ergebnis von" werden
+                if not ende and not kern:
+                    # bisher nur „[“, „**“, „#“: erst das Wort abwarten. Kam „[“ als eigenes Stück, rutschte
+                    # „[Antworte jetzt auf die Frage …“ sonst durch (SmolLM3 auf dem Pi, 19.12.2026)
+                    break
                 if _ROH_ANFANG.match(self.puffer):
                     self.roh = True
                     continue
@@ -863,6 +867,70 @@ def links_einsetzen(argumente: dict, verlauf: list[dict]) -> tuple[dict, str | N
                                                     "und es ist keiner bekannt. Lies zuerst die Seite oder frag nach "
                                                     "der Adresse."}, ensure_ascii=False)
     return dict(argumente, artikel=rest), None
+
+
+# „[verlinke die URL]“, „[Link zum Rezept]“, „[auszug vom Rezept]“ – kein Markdown-Link „[Titel](https://…)“
+_KLAMMER = re.compile(r"\[([^\[\]\n]{2,60})\](?!\()")
+_AUSZUG_PLATZHALTER = re.compile(r"auszug|zusammenfassung|beschreibung|zutaten|text", re.IGNORECASE)
+_WORT = re.compile(r"\w{4,}")
+
+
+def _treffer_aus(nachrichten: list[dict]) -> list[dict]:
+    """Treffer der Websuchen (titel, url, auszug) und gelesene Seiten (url) dieser Runde, in der Reihenfolge."""
+    liste = []
+    for m in nachrichten:
+        if m.get("role") != "tool":
+            continue
+        try:
+            daten = json.loads(str(m.get("content") or ""))
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(daten, dict):
+            continue
+        for t in daten.get("treffer") or ([daten] if daten.get("url") else []):
+            if isinstance(t, dict) and isinstance(t.get("url"), str) and ist_link(t["url"]):
+                liste.append({"titel": str(t.get("titel") or ""), "url": t["url"], "auszug": str(t.get("auszug") or "")})
+    return liste
+
+
+def platzhalter_fuellen(text: str, nachrichten: list[dict]) -> str:
+    """Kleine Modelle schreiben Platzhalter statt der Adresse aus den Suchtreffern („Ein Rezept findest du hier:
+    [verlinke die URL]“, SmolLM3 19.12.2026). Link-Platzhalter bekommen die Adresse des Treffers, dessen Titel am
+    besten zum Satz davor passt (sonst den nächsten noch nicht genannten), Auszug-Platzhalter dessen Auszug. Ohne
+    passenden Treffer fällt der Platzhalter weg."""
+    if "[" not in text:
+        return text
+    treffer = _treffer_aus(nachrichten)
+    benutzt: set[str] = {t["url"] for t in treffer if t["url"] in text}
+
+    def passender(satz: str) -> dict | None:
+        woerter = {w.lower() for w in _WORT.findall(satz)}
+        wertung = [(len(woerter & {w.lower() for w in _WORT.findall(t["titel"] + " " + t["auszug"][:200])}),
+                    t["url"] not in benutzt, -i, t) for i, t in enumerate(treffer)]
+        return max(wertung, key=lambda x: x[:3])[3] if wertung else None
+
+    def ersetzen(m: re.Match) -> str:
+        inhalt = m.group(1)
+        link = bool(_LINK_PLATZHALTER.search(inhalt) or re.search(r"verlink", inhalt, re.IGNORECASE))
+        auszug = not link and bool(_AUSZUG_PLATZHALTER.search(inhalt))
+        if (not link and not auszug) or _URL.search(inhalt):
+            return m.group(0)                      # etwas anderes in Klammern – so lassen
+        satz = re.split(r"(?<=[.!?])\s", text[:m.start()])[-1]
+        t = passender(satz)
+        if t is None:
+            return ""
+        if link:
+            benutzt.add(t["url"])
+            return t["url"]
+        a = t["auszug"].strip()
+        return a.rstrip(".!?…") if text[m.end():m.end() + 1] in (".", "!", "?") else a   # kein „Zucker..“
+
+    neu = _KLAMMER.sub(ersetzen, text)
+    if neu != text:
+        neu = re.sub(r"\s*:\s*(?=[.!?]|$)", "", neu)     # „findest du hier: .“ nach weggefallenem Platzhalter
+        neu = re.sub(r"[ \t]{2,}", " ", neu)
+        log.info("Platzhalter in der Antwort ersetzt: %r", neu[:300])
+    return neu
 
 
 def _letzter_link(nachrichten: list[dict]) -> str | None:
@@ -1609,11 +1677,17 @@ class GehirnLokal(GehirnBasis):
                     runde.append({"role": "assistant", "content": self._bilder_satz()})
                     break
 
+            antwort = "".join(gesamt)
+            gefuellt = platzhalter_fuellen(antwort, runde)   # die App zeigt am Ende diese Fassung statt der Stücke
+            if gefuellt != antwort:
+                for m in runde:                               # auch im Verlauf: „Link zum Rezept?“ findet ihn dann
+                    if m["role"] == "assistant" and isinstance(m.get("content"), str):
+                        m["content"] = platzhalter_fuellen(m["content"], runde)
             if runde[-1]["role"] == "assistant":
                 runde[0] = {"role": "user", "content": text}  # Kontext und Suchtreffer nicht mitschleppen
                 self.runden.append(runde)
             self.letzte_aktivitaet = time.monotonic()
-            return "".join(gesamt)
+            return gefuellt
 
     def _vorab_kurs(self, text: str) -> str:
         """Währungsfragen: Kurs gleich mitschicken, dann reicht ein Modellaufruf."""
