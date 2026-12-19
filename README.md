@@ -59,11 +59,12 @@ Die Android-App (Unterhaltung, Musik, Befehle, Einkaufsliste) spricht direkt mit
 
 ## Das Gehäuse zum Selbstdrucken
 
-Flaches, rundes 3D-Druck-Gehäuse für Compute Module 4, Mikrofon-Array (XVF3800) und Lautsprecher. Dateien,
-Maße und Anleitung: [hardware/README.md](hardware/README.md).
+Runde 3D-Druck-Gehäuse für Mikrofon-Array (XVF3800) und Lautsprecher, wahlweise **flach mit Compute Module 4**
+(links) oder **höher mit Raspberry Pi 5** (rechts). Dateien, Maße und Anleitung: [hardware/README.md](hardware/README.md).
 
 <p align="center">
-  <img src="hardware/gehaeuse_cm4/bilder/3_explosion.png" alt="Explosionszeichnung des Gehäuses: Fuß mit Schallkegel, Körper, Lautsprecher, Trennplatte, CM4 mit CM4-NANO, XVF3800, Deckel mit Lochgitter" width="55%">
+  <img src="hardware/gehaeuse_cm4/bilder/3_explosion.png" alt="Explosionszeichnung Gehäuse mit CM4: Fuß mit Schallkegel, Körper, Lautsprecher, Trennplatte, CM4 mit CM4-NANO, XVF3800, Deckel mit Lochgitter" width="45%">
+  <img src="hardware/gehaeuse_pi5/bilder/3_explosion.png" alt="Explosionszeichnung Gehäuse mit Raspberry Pi 5: Fuß mit Schallkegel, gelochter Körper, Lautsprecher, Trennplatte, Raspberry Pi 5, XVF3800, Deckel mit Lochgitter" width="45%">
 </p>
 
 ## Schnellstart
