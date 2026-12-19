@@ -211,11 +211,13 @@ class Werkzeuge:
             },
         ]
         artikel_liste = {"type": "array", "items": {"type": "string"},
-                         "description": "Einzelne Artikel, z. B. [\"Milch\", \"2 Packungen Butter\"]"}
+                         "description": "Einzelne Artikel oder Links, z. B. [\"Milch\", \"2 Packungen Butter\"]"}
         d += [
             {
                 "name": "einkaufsliste_hinzufuegen",
-                "description": "Setzt Artikel auf die Einkaufsliste. Mehrere Artikel einzeln aufzählen.",
+                # Nemotron lehnte „setz den Link auf die Einkaufsliste“ ab: „nur für physische Artikel“ (19.12.2026)
+                "description": "Setzt Artikel auf die Einkaufsliste. Mehrere Artikel einzeln aufzählen. Auch Links "
+                               "(URL, Adresse), etwa zum Rezept, dürfen als eigener Eintrag drauf.",
                 "input_schema": {"type": "object", "properties": {"artikel": artikel_liste},
                                  "required": ["artikel"]},
             },
@@ -312,20 +314,22 @@ class Werkzeuge:
             d += [
                 {
                     "name": "musik_abspielen",
-                    "description": "Spielt Musik aus der eigenen Sammlung auf dem NAS ('spiel Queen', 'spiel das "
-                                   "Album Planet Punk', 'spiel Bohemian Rhapsody', 'spiel die Playlist Party', "
-                                   "'spiel irgendwas'). Ersetzt, was gerade läuft.",
+                    # Ohne Beispielnamen: SmolLM3 schrieb „spiel die Playlist Party“ aus der Beschreibung ab und
+                    # suchte dann diese Playlist, die es nicht gibt (19.12.2026)
+                    "description": "Spielt Musik aus der eigenen Sammlung: einen Künstler, ein Album, einen Titel oder "
+                                   "eine Playlist, die der Nutzer nennt. Nennt er nichts Bestimmtes, art 'alles' "
+                                   "(Zufall). Ersetzt, was gerade läuft.",
                     "input_schema": {
                         "type": "object",
                         "properties": {
-                            "suche": {"type": "string", "description": "Künstler, Album, Titel oder Playlist, "
-                                      "ohne Füllwörter, z. B. 'Die Ärzte' oder 'Planet Punk'. Leer bei art 'alles'."},
+                            "suche": {"type": "string", "description": "Genau der Name aus dem Satz des Nutzers, "
+                                      "ohne Füllwörter. Leer bei art 'alles'."},
                             "art": {"type": "string", "enum": ["auto", "titel", "album", "kuenstler", "liste", "alles"],
                                     "description": "Was gesucht ist; 'auto', wenn unklar. 'alles' = Zufall aus "
                                                    "der ganzen Sammlung."},
                             "mischen": {"type": "boolean", "description": "Zufällige Reihenfolge (Album, Liste)"},
                         },
-                        "required": ["suche"],
+                        "required": [],             # leer = Zufall (art 'alles')
                     },
                 },
                 {
@@ -1042,7 +1046,16 @@ class Werkzeuge:
         return self._einkauf
 
     def _w_einkaufsliste_hinzufuegen(self, artikel: list[str] | str) -> dict:
-        return self.einkaufsliste().hinzufuegen([artikel] if isinstance(artikel, str) else artikel)
+        e = self.einkaufsliste().hinzufuegen([artikel] if isinstance(artikel, str) else artikel)
+        schon = list(dict.fromkeys(e.get("stand_schon_drauf") or []))   # „Zucker“ viermal genannt: einmal melden
+        e["stand_schon_drauf"] = schon
+        # SmolLM3 las „stand_schon_drauf“ als Fehler: „wurden nicht auf die Liste gesetzt“ (19.12.2026)
+        if schon and not e.get("hinzugefuegt"):
+            e["hinweis"] = "Alles stand schon auf der Einkaufsliste. Das ist kein Fehler – sag einfach, dass es schon draufsteht."
+        elif schon:
+            e["hinweis"] = (f"{len(e['hinzugefuegt'])} neu auf der Liste, der Rest stand schon drauf. Das ist kein "
+                            "Fehler.")
+        return e
 
     def _w_einkaufsliste_entfernen(self, artikel: list[str] | str) -> dict:
         return self.einkaufsliste().entfernen([artikel] if isinstance(artikel, str) else artikel)

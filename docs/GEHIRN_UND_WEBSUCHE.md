@@ -40,14 +40,34 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
 
 - **Werkzeuge als Text** (`werkzeuge: auto`): Einmal beim Start (beim Aufwärmen, bei Basalt rund 2 s) schickt es
   dieselbe kurze Anfrage mit und ohne Werkzeugliste. Rechnet der Server beide Male gleich viele Tokens, gibt er die Werkzeuge gar nicht ans Modell
-  (z. B. llama.cpp ohne `--jinja`, Unsloth Studio mit SmolLM3). Dann stehen sie im Systemprompt, und Aufrufe werden
+  (z. B. llama.cpp ohne `--jinja`, Unsloth Studio mit SmolLM3). Dann probiert es, ob der Server die Werkzeuge über
+  ein Feld der **Modellvorlage** annimmt (`chat_template_kwargs`, Feld aus `vorlage_felder`, Standard `xml_tools`
+  wie bei SmolLM3): Wird die Anfrage damit länger, gehen sie künftig so ans Modell (`werkzeuge: vorlage`) – im
+  Wortlaut, auf den das Modell trainiert ist. Sonst stehen sie im Systemprompt. In beiden Fällen werden Aufrufe
   aus dem Text gelesen. Auch sonst erkennt es Aufrufe im Text: `<tool_call>{…}</tool_call>` (auch `< tool_call >`),
-  nacktes JSON und `name{schluessel: wert}`. Nichts davon wird vorgelesen, ebenso wenig nachgeplapperte Hinweise
+  nacktes JSON, JSON hinter fremden Marken (`<tools> {…}`, `<timer_stellen> {…}`), einfache Anführungszeichen und
+  `name{schluessel: wert}`. Jeder solche Aufruf wird gegen das Schema des Werkzeugs geprüft (unbekannte Felder weg,
+  Typen angeglichen); passt er nicht, wird er nicht ausgeführt. Nichts davon wird vorgelesen, ebenso wenig nachgeplapperte Hinweise
   wie „[Stand jetzt …]“ oder „Ergebnis von websuche“. Gleiche Aufrufe in einer Antwort laufen nur einmal (höchstens 6).
+- **Ein Werkzeug pro Runde** (nur Kompaktmodus): Schreibt ein kleines Modell mehrere Aufrufe in eine Antwort, läuft
+  nur der erste; danach sieht es das Ergebnis und entscheidet neu. Aufrufe, die in dieser Frage schon liefen, werden
+  übersprungen; wiederholt es nur noch Altes, wird es einmal gebeten zu antworten, sonst ist Schluss. SmolLM3 schrieb
+  bei „Musik aus, such ein Rezept für Apfelkuchen und setz alles auf die Einkaufsliste“ 19 Aufrufe auf einmal – das
+  Rezept suchte es nie, die Liste füllte es mit Erfundenem. Mehrstufige Aufgaben bleiben für so kleine Modelle schwer;
+  so bekommen sie wenigstens nach jedem Schritt das Ergebnis zu sehen. Große Modelle rufen weiter mehrere Werkzeuge in
+  einer Runde auf.
+- **Denkphase** (`denken: auto`): Bei kleinen Modellen (Kompaktmodus) aus – `enable_thinking: false` und `/no_think`.
+  Für einen Sprachassistenten kostet das Denken vor allem Zeit; SmolLM3 traf ohne es die Werkzeuge besser.
 - **Kompaktmodus** (`kompakt: auto`): Modelle bis 8 Mrd. Parameter (laut Modellname: `SmolLM3-3B`, `…-E4B`,
   `Qwen2.5-1.5B`) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen. Mit dem vollen
   Prompt übernahm SmolLM3 Beispielsätze und rief bei „Licht im Büro aus“ 24-mal „Heizung im Flur auf 18 Grad“ auf.
   Eine eigene `systemprompt.txt` gilt im Kompaktmodus nicht, `zusatz_regeln` schon.
+  **Bei Aufträgen** (zur Frage passen Werkzeuge außer der Websuche, oder ein Pflicht-Auftrag wie „Such im Internet“)
+  bekommt das Modell nur einen Minimalprompt – „Du bist ein Sprachassistent im Wohnzimmer. Antworte kurz auf
+  Deutsch.“ – und die Frage ohne „[Stand jetzt …]“ (dann gelten auch `zusatz_regeln` nicht). Gemessen mit SmolLM3
+  am 19.12.2026, je 3 Versuche mit Licht an/aus, Licht 50 %, Musik und Nachrichtensuche: mit dem Kompakt-Prompt
+  2 von 12 sofortigen Werkzeugaufrufen, ohne den Zusatz 7, mit dem Minimalprompt 12 von 12 – und dabei Befehle, die
+  Home Assistant versteht („Dimme das Licht im Büro auf 50 Prozent“ statt „Licht im Büro 50%“).
 - **Denkmodelle**: Kommt eine leere Antwort (alle Tokens fürs Denken verbraucht), fragt es einmal ohne Denkphase
   nach (`chat_template_kwargs: {enable_thinking: false}`, `/no_think`, vierfaches Token-Budget). Hilft das, bleibt
   es für dieses Modell dabei.
@@ -57,8 +77,21 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   bekommt eine Erinnerung. Klappt es auch dann nicht, macht das Gehirn den Aufruf selbst (Notweg): den Satz an
   Home Assistant Assist, eine Websuche mit dem Thema aus dem Satz, eine Bildersuche, Musik („Spiel The Prodigy“ →
   `musik_abspielen` mit „The Prodigy“, „Spiel Musik“ → Zufall, „nächstes Lied“/„Musik aus“ → `musik_steuern`) oder,
-  für die Einkaufsliste, eine zweite Anfrage nur nach einer JSON-Liste der Artikel. Ohne Notweg sagt es ehrlich, dass es nicht geklappt hat.
+  für die Einkaufsliste, eine zweite Anfrage nur nach einer JSON-Liste der Artikel. Steht im Satz „Link“, „URL“
+  oder „Adresse“, kommt der zuletzt genannte Link dazu (auch aus der Frage davor; von Werkzeugen zählt nur die
+  gelesene Seite, nicht die Suchtreffer) – vergisst das Modell ihn in der Liste, hängt das Gehirn ihn an. Ohne Notweg sagt es ehrlich, dass es nicht geklappt hat.
   Rückfragen („Welches Licht?“) gehen sofort durch.
+- **Allgemeine Werkzeugwahl** (nur Kompaktmodus): Antwortet das Modell ohne Werkzeugaufruf, obwohl zur Frage passende
+  Werkzeuge gehören (Gruppen wie beim Kompaktmodus, die Websuche zählt nicht), wird der Text zurückgehalten und das
+  Modell einmal nur nach JSON gefragt: `{"werkzeug": …, "argumente": {…}}` oder `{"werkzeug": null}`. Das Ergebnis
+  wird gegen die echten Werkzeuge geprüft: Erfundene Namen oder Argumente (SmolLM3: `licht_befehl` mit
+  `{"büro": "50"}`) und fehlende Pflichtfelder werden verworfen, Typen angeglichen. Passt es, wird das Werkzeug
+  ausgeführt; war keins nötig, geht die Antwort durch; war es unbrauchbar, sagt der Assistent ehrlich, dass es nicht
+  geklappt hat. Die Frage enthält nur den ersten Satz jeder Beschreibung ohne Beispiele; ein Text-Argument,
+  das wörtlich in der Beschreibung steht und nicht zum Gesagten passt, gilt als abgeschrieben und wird verworfen
+  (SmolLM3 machte aus „licht büro 50%“ sonst „Schalte das Licht im Wohnzimmer aus“). Dasselbe dient als Notweg
+  für Aufträge ohne eigenen Notweg (z. B. Musik). So braucht es keine
+  Satzmuster für einzelne Modelle.
 - **Richtungsprüfung**: Schickt das Modell bei „Licht im Büro aus“ den Befehl „… an“ (einmal bei LFM 2.5
   passiert), geht der gesagte Satz an Home Assistant. Gilt nur für Sätze mit einer einzigen Aktion.
 
@@ -69,7 +102,7 @@ Prüfstand mit echten Modellen (Dezember 2026) – einfache Frage, Websuche mit 
 |---|---|
 | Qwen4-35B (Basalt) | alles ohne Erinnerung oder Notweg; Werkzeuge nativ, voller Prompt, erstes Wort nach rund 1 s |
 | Nemotron-3.5-Bolt-E4B | alles; Werkzeuge nativ, Kompaktmodus |
-| SmolLM3-3B | alles; Werkzeuge als Text, Kompaktmodus; Licht teils erst über den Notweg; Mengen landen mit auf der Liste |
+| SmolLM3-3B | Werkzeuge nur über die Modellvorlage und ohne Denkphase (Messung 19.12.2026 auf Jan, je 3 Versuche mit Licht, Musik, Timer und einer Wissensfrage: 23 von 24 richtig ohne, 18 von 24 mit Denkphase – mit ihr hielt es „wer ist Angelina Jolie“ für einen Musikwunsch). Über den alten Textweg rief es kaum etwas auf und erfand Namen, Argumente, Rezepte und URLs. Seit `werkzeuge: vorlage` und `denken: auto` noch nicht im Alltag nachgemessen |
 | LFM2.5-24B-A2B | alles; denkt sehr lange (zweiter Versuch mit mehr Tokens), vertauschte einmal an/aus (Richtungsprüfung) |
 | Qwen2.5-1.5B | alles, Suche und Einkaufsliste aber meist erst über den Notweg; in der App erfindet es Bild-Links und verwechselt mal das Tier im Text (die Bilder selbst stimmen) |
 

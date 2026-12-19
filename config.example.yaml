@@ -68,9 +68,11 @@ lokal:                         # nur für gehirn: lokal
   timeout_s: 90
   extra:                       # wird jeder Anfrage beigefügt
     reasoning_effort: none     # Denken aus → schnelle Antworten (Basalt, viele Server)
-  # werkzeuge: auto            # auto | nativ | text – auto erkennt Server, die die Werkzeugliste ignorieren
+  # werkzeuge: auto            # auto | nativ | vorlage | text – auto prüft beim Start: "tools", sonst ein Feld der
+  # vorlage_felder: [xml_tools] #   Modellvorlage (vorlage_felder, SmolLM3: xml_tools), sonst Text im Systemprompt
   # kompakt: auto              # auto | true | false – kleine Modelle (bis kompakt_bis_b Mrd. Parameter laut
   # kompakt_bis_b: 8           #   Modellname, z. B. SmolLM3-3B) bekommen einen kurzen Prompt und weniger Werkzeuge
+  # denken: auto               # auto | an | aus – Denkphase; auto: bei kleinen Modellen (Kompaktmodus) aus
 
 claude:
   modell: claude-sonnet-5-5     # schnell & günstig. Klüger: claude-sonnet-5-5

@@ -79,9 +79,13 @@ STANDARD: dict = {
         "verlauf_minuten": 5,
         "max_runden": 10,
         "extra": {},             # zusätzliche Felder für jede Anfrage, z. B. reasoning_effort
-        "werkzeuge": "auto",     # auto | nativ | text (text: Server ignoriert "tools", z. B. llama.cpp ohne --jinja)
+        # auto | nativ | vorlage | text – wie die Werkzeuge ans Modell gehen. auto prüft beim Start: erst "tools",
+        # dann ein Feld der Modellvorlage (vorlage_felder), sonst als Text im Systemprompt
+        "werkzeuge": "auto",
+        "vorlage_felder": ["xml_tools"],   # vorlage: so heißt das Werkzeug-Feld in der Vorlage (SmolLM3: xml_tools)
         "kompakt": "auto",       # auto | true | false – kurzer Systemprompt, nur passende Werkzeuge (kleine Modelle)
         "kompakt_bis_b": 8,      # auto: Kompaktmodus bis zu so vielen Mrd. Parametern (laut Modellname, z. B. "3B")
+        "denken": "auto",        # auto | an | aus – Denkphase; auto: bei kleinen Modellen (Kompaktmodus) aus
     },
     "claude": {
         "modell": "claude-haiku-5-5",

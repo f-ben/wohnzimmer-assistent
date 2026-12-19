@@ -49,11 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -61,7 +57,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.wohnzimmer.assistent.R
-import de.wohnzimmer.assistent.daten.EinkaufLogik
 import de.wohnzimmer.assistent.daten.EinkaufZustand
 
 @Composable
@@ -206,18 +201,7 @@ private fun EineZeile(text: String, modifier: Modifier, fontSize: TextUnit, colo
     val scroll = rememberScrollState()
     val rand = with(LocalDensity.current) { 22.dp.toPx() }
     // Links (z. B. ein Rezept) sind anklickbar und öffnen den Browser; der Rest der Zeile hakt weiter ab (Punkt 15)
-    val linkFarbe = MaterialTheme.colorScheme.primary
-    val inhalt = remember(text, linkFarbe) {
-        buildAnnotatedString {
-            append(text)
-            EinkaufLogik.links(text).forEach { l ->
-                addLink(
-                    LinkAnnotation.Url(l.adresse, TextLinkStyles(SpanStyle(color = linkFarbe, textDecoration = TextDecoration.Underline))),
-                    l.bereich.first, l.bereich.last + 1,
-                )
-            }
-        }
-    }
+    val inhalt = mitLinks(text, MaterialTheme.colorScheme.primary)
     Text(
         inhalt, fontSize = fontSize, color = color, textDecoration = textDecoration, maxLines = 1, softWrap = false,
         modifier = modifier

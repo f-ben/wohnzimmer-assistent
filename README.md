@@ -53,8 +53,10 @@ wenn man sie wirklich verwendet.
 Das Gehirn des Assistenten ist für **lokale KI** gebaut: ein Sprachmodell, das im eigenen Heimnetz läuft, z. B. auf
 einem PC oder kleinen Server. Vorzugsweise sind das **kleine lokale Modelle** wie **NVIDIA Nemotron** oder
 **SmolLM** – sie brauchen wenig Hardware und antworten schnell. Damit auch kleine Modelle die Werkzeuge (Licht,
-Timer, Einkaufsliste, Musik …) zuverlässig bedienen, gibt es einen Kompaktmodus und einen Ersatzweg „Werkzeuge als
-Text“; ab etwa 3 Mrd. Parametern klappt das gut (siehe [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md#andere-und-kleine-modelle)).
+Timer, Einkaufsliste, Musik …) bedienen, gibt es einen Kompaktmodus, einen Ersatzweg „Werkzeuge als Text“ und eine
+allgemeine Werkzeugwahl, die erfundene Aufrufe abfängt. Der Assistent erkennt beim Start selbst,
+wie das Modell Werkzeuge bekommen muss (z. B. über die eigene Vorlage bei SmolLM3), und schaltet bei kleinen Modellen
+die Denkphase aus (siehe [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md#andere-und-kleine-modelle)).
 
 Eingestellt wird nur die Serveradresse, das Modell und ggf. ein Schlüssel, im Webinterface unter
 Einstellungen → KI-Agent. Wer lieber einen Cloud-Dienst nutzt, wählt dort stattdessen Claude, OpenAI oder einen

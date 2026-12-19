@@ -85,7 +85,9 @@ Umstellen geht bequem im Webinterface (lädt fehlende Modelle mit Fortschrittsba
 | `max_tokens`, `timeout_s` | 800, 90 | |
 | `verlauf_minuten`, `max_runden` | 5, 10 | Gesprächsgedächtnis |
 | `extra` | {} | wird jeder Anfrage beigefügt, z. B. `reasoning_effort: none` |
-| `werkzeuge` | auto | `auto`: beim ersten Mal prüfen, ob der Server die Werkzeugliste nutzt; `nativ`: immer als `tools`; `text`: Werkzeuge im Systemprompt, Aufrufe als `<tool_call>` im Text (für Server, die `tools` ignorieren) |
+| `werkzeuge` | auto | `auto`: beim ersten Mal prüfen, ob der Server die Werkzeugliste als `tools` nutzt, sonst über ein Feld der Modellvorlage (`vorlage_felder`), sonst als Text; `nativ`: immer als `tools`; `vorlage`: über `chat_template_kwargs.<vorlage_felder[0]>`, Aufrufe kommen als Text; `text`: Werkzeuge im Systemprompt, Aufrufe als `<tool_call>` im Text |
+| `vorlage_felder` | [xml_tools] | Felder der Modellvorlage, über die Werkzeuge gehen können (SmolLM3: `xml_tools`); nur für `werkzeuge: auto`/`vorlage` |
+| `denken` | auto | Denkphase: `aus` schickt `enable_thinking: false` und `/no_think`, `an` lässt sie, wie der Server sie vorgibt; `auto` = aus bei kleinen Modellen (Kompaktmodus), sonst wie bisher |
 | `kompakt` | auto | `auto`: kleine Modelle (bis `kompakt_bis_b` Mrd. Parameter laut Modellname) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen; `true`/`false` erzwingt es |
 | `kompakt_bis_b` | 8 | Grenze für `kompakt: auto` |
 

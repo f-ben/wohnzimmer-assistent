@@ -169,3 +169,33 @@ def test_ha_meldet_erfolg_loescht_aber_nicht(caplog):
     e = Einkaufsliste(HaListe(ha, "todo.einkaufsliste")).entfernen([LINK], genau=True)
     assert e["entfernt"] == [] and e["nicht_entfernt"] == [LINK]     # nicht „erledigt“ behaupten
     assert "steht nach dem Abhaken noch da" in caplog.text
+
+
+def test_gleicher_artikel_mit_menge_steht_schon_drauf(cfg):
+    # Nemotron setzte nach dem Rezept noch einmal "Äpfel", "Mehl" … drauf – neben "Äpfel (säuerlich) (700 g)"
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    _j(w, "einkaufsliste_hinzufuegen", {"artikel": ["Äpfel (säuerlich) (700 g)", "Mehl (150 g)", "Eier (2)",
+                                                     "2 Packungen Butter", "Milch"]})
+    e = _j(w, "einkaufsliste_hinzufuegen", {"artikel": ["Äpfel", "Mehl", "eier", "Butter", "Milch (1 l)",
+                                                         "Kokosmilch", "Zucker"]})
+    assert e["stand_schon_drauf"] == ["Äpfel", "Mehl", "Eier", "Butter", "Milch (1 l)"]
+    assert e["hinzugefuegt"] == ["Kokosmilch", "Zucker"]          # anderes Wort bleibt ein eigener Artikel
+    assert e["anzahl_jetzt"] == 7
+
+
+def test_links_auf_der_einkaufsliste(cfg):
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    rezept = "https://www.mamaskiste.de/rezept-der-saftigste-apfelkuchen/"
+    e = _j(w, "einkaufsliste_hinzufuegen", {"artikel": [rezept, "Äpfel"]})
+    assert e["hinzugefuegt"] == [rezept, "Äpfel"]                  # Link unverändert (nicht „Https://…“)
+    e = _j(w, "einkaufsliste_hinzufuegen", {"artikel": [rezept, "https://www.chefkoch.de/rezepte/1/apfel.html"]})
+    assert e["stand_schon_drauf"] == [rezept] and len(e["hinzugefuegt"]) == 1
+
+
+def test_beschreibung_erlaubt_links(cfg):
+    # Nemotron lehnte ab: „Die Einkaufsliste ist nur für physische Artikel gedacht.“
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    d = next(x for x in w.definitionen() if x["name"] == "einkaufsliste_hinzufuegen")
+    assert "Link" in d["description"] and "URL" in d["description"]
+    assert "Links" in d["input_schema"]["properties"]["artikel"]["description"]
+

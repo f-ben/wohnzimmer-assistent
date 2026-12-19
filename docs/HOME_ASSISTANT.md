@@ -44,7 +44,8 @@ einkaufsliste:
 
 Nutzt die `todo`-Dienste (`get_items` mit `return_response`, `add_item`, `update_item`, `remove_item`). Damit ist
 die Liste auch in der **HA Companion-App** am Handy und lässt sich im Laden abhaken. Doppelte Artikel werden erkannt,
-Entfernen findet auch ungefähre Namen.
+auch mit Mengenangabe („Äpfel“ steht als „Äpfel (säuerlich) (700 g)“ schon drauf). Links (z. B. zum Rezept) dürfen als
+eigener Eintrag auf die Liste. Entfernen findet auch ungefähre Namen.
 
 **Abhaken löscht nicht:** „Streich Milch“, Abhaken in der Handy-App oder im Widget setzt den Eintrag auf
 *erledigt* (`completed`) – wie in der HA-App, dort steht er unter „Erledigt“. „Leere die Einkaufsliste“ hakt alles ab.

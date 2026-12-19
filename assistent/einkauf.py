@@ -17,6 +17,19 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9 ]", "", t)
 
 
+_KLAMMER = re.compile(r"\([^()]*\)")
+_MENGE = re.compile(r"^\s*[\d.,/½¼¾-]+\s*(g|kg|mg|ml|l|el|tl|stück|stk|packung(en)?|päckchen|pck|dosen?|flaschen?|"
+                    r"becher|tassen?|bund|liter|gramm)?\.?\s+(?=\D)", re.IGNORECASE)
+
+
+def _kern(text: str) -> str:
+    """Zum Vergleichen ohne Mengen: "Äpfel (säuerlich) (700 g)" und "2 Packungen Butter" → "aepfel", "butter"."""
+    if re.match(r"(?i)^([a-z][a-z0-9+.-]*://|www\.)", text.strip()):
+        return _norm(text)
+    ohne = _MENGE.sub("", _KLAMMER.sub(" ", text))
+    return " ".join(_norm(ohne).split()) or _norm(text)
+
+
 def _schoen(artikel: str) -> str:
     artikel = " ".join(artikel.split()).strip(" .,;")
     if re.match(r"(?i)^([a-z][a-z0-9+.-]*://|www\.)", artikel):
@@ -157,7 +170,8 @@ class Einkaufsliste:
         for a in (_schoen(x) for x in artikel):
             if not a:
                 continue
-            if finden(a, offen) and _norm(finden(a, offen)) == _norm(a):
+            # gleich bis auf Mengen: "Äpfel" steht als "Äpfel (säuerlich) (700 g)" schon drauf (Nemotron, 19.12.2026)
+            if any(_kern(e) == _kern(a) for e in offen):
                 schon.append(a)
                 continue
             if erledigt is None:

@@ -48,6 +48,12 @@ Die Nummern bleiben fest, auch wenn Punkte erledigt sind.
 - **28.** SmolLM (SmolLM3-3B) nochmal gründlich testen: Es gibt Werkzeugaufrufe manchmal als Text zurück, statt sie
   auszuführen, schaltet dann nicht usw. (Nachtrag zu Punkt 14; dort galt es als geprüft.) Werkzeug für die
   Tests: `python -m assistent.pruefstand` (schaltet wirklich!).
+  Stand 19.12.2026, direkt am Server (Port 1337) getestet mit „licht büro 50“: über `tools` ignoriert SmolLM3 die
+  Werkzeuge und plaudert, `tool_choice: "required"` ignoriert der Server, über `xml_tools` (das Format aus der
+  Modellbeschreibung) kommt zwar `<tool_call>`, aber mit erfundenem Namen und Argumenten (`licht_befehl`,
+  `{"büro": "50"}`). Mit den echten Werkzeugbeschreibungen über `xml_tools` und ohne Denkphase dagegen 23 von 24
+  richtig (mit Denkphase 18). Umgesetzt: `werkzeuge: vorlage` (automatisch erkannt), `denken: auto`, toleranter Leser
+  für Aufrufe im Text. Offen: im Alltag nachmessen (`python -m assistent.pruefstand`).
 
 ## Als Nächstes
 
@@ -86,6 +92,9 @@ Klingeln der Handy-Timer noch nicht auf dem echten Handy geprüft):
   (`timer.klingeldauer_s`, Standard 10 Minuten); im Wohnzimmer stoppt das Wake Word das Piepen.
 - **13.** Android-App, Schnellzugriff-Widget: Überschrift „Schnellzugriff“ entfernt.
 - **15.** (Nachtrag) Android-App: Links in der Einkaufsliste sind in App und Widget anklickbar (Browser).
+- **15.** (Nachtrag 2) Links im Chat der App anklickbar. „Setz den Link/die URL/die Adresse auf die Einkaufsliste“:
+  Werkzeugbeschreibung erlaubt Links (Nemotron lehnte sie als „keine physischen Artikel“ ab), der Notweg nimmt den
+  zuletzt genannten Link mit; gleiche Artikel mit Mengenangabe werden nicht mehr doppelt eingetragen.
 - **22.** Android-App, Einstellungen: Knopf „Log anzeigen“ (Log-API aus Punkt 21, mit Suche und Teilen).
 - **1a.** Musik vom NAS (`\\192.168.100.250\public\Musik`, SMB): abspielen mit mpv, per Sprache steuern („nächstes
   Lied“, „das letzte Lied nochmal“, „lauter“ …), Reiter „Musik“ in der App, Freigabe und Zugangsdaten im Webinterface.

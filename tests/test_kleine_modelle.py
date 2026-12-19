@@ -118,15 +118,22 @@ def test_text_verlauf_ohne_tool_rolle():
 # ---------------------------------------------------------------- Werkzeuge nativ oder als Text
 
 @pytest.mark.werkzeuge_pruefen
-@pytest.mark.parametrize("tokens, modus", [((249, 249), "text"), ((17, 208), "nativ")])
+@pytest.mark.parametrize("tokens, modus", [((249, 249, 249), "text"), ((17, 208), "nativ"),
+                                           ((69, 69, 214), "vorlage")])
 def test_pruefung_ob_der_server_werkzeuge_nutzt(cfg, tokens, modus):
-    # Unsloth Studio mit SmolLM3 rechnete mit und ohne Werkzeugliste 249 Tokens: es gab sie nicht ans Modell
+    # Unsloth Studio mit SmolLM3 rechnete mit und ohne Werkzeugliste 249 Tokens: es gab sie nicht ans Modell.
+    # Jan mit SmolLM3 (19.12.2026): "tools" 69/69, über die Vorlage (chat_template_kwargs.xml_tools) 214 Tokens
     g, api, _, _ = _gehirn(cfg, [_json({"usage": {"prompt_tokens": t}}) for t in tokens] + [_text("Hallo.")])
     g.fragen("Hallo", lambda t: None)
     assert "tools" not in api.anfragen[0] and "tools" in api.anfragen[1]
     assert g._werkzeuge_modus() == modus
-    assert ("tools" in api.anfragen[2]) == (modus == "nativ")
-    assert ("<tools>" in api.anfragen[2]["messages"][0]["content"]) == (modus == "text")
+    frage = api.anfragen[len(tokens)]
+    assert ("tools" in frage) == (modus == "nativ")
+    assert ("<tools>" in frage["messages"][0]["content"]) == (modus == "text")
+    if len(tokens) == 3:   # Vorlage wurde geprüft
+        assert [w["name"] for w in api.anfragen[2]["chat_template_kwargs"]["xml_tools"]] == \
+            [x["function"]["name"] for x in api.anfragen[1]["tools"]]
+    assert ("xml_tools" in (frage.get("chat_template_kwargs") or {})) == (modus == "vorlage")
 
 
 @pytest.mark.werkzeuge_pruefen
@@ -254,6 +261,54 @@ def test_einkaufsliste_notweg_fragt_nur_nach_json_liste(cfg):
     assert w._w_einkaufsliste_anzeigen()["artikel"] == ["Äpfel", "Butter", "Zucker"]
 
 
+@pytest.mark.parametrize("satz", ["Setz den Link bitte auch auf die Einkaufsliste",
+                                  "Setz die URL zum Rezept auf die Einkaufsliste",
+                                  "Schreib die Adresse vom Rezept auf die Einkaufsliste"])
+def test_einkaufsliste_notweg_nimmt_link_aus_der_vorigen_runde(cfg, satz):
+    # Nemotron (19.12.2026): „Ich kann keine URLs als Artikel auf die Einkaufsliste setzen.“ – der Notweg setzte
+    # danach nur die Zutaten noch einmal drauf, ohne den Link aus der Antwort davor
+    rezept = "https://www.mamaskiste.de/rezept-der-saftigste-apfelkuchen/"
+    g, api, w, _ = _gehirn(cfg, [
+        _text("Ich kann leider keinen Link auf die Einkaufsliste setzen."),
+        _text("Die Einkaufsliste ist nur für physische Artikel gedacht."),
+        _antwort('["Äpfel", "Zucker"]'),                       # Link vergessen
+        _text("Der Link steht jetzt auf der Liste."),
+    ])
+    w._w_einkaufsliste_hinzufuegen(["Äpfel (säuerlich) (700 g)", "Zucker (120 g)"])
+    g.runden = [[{"role": "user", "content": "Such ein Rezept für Apfelkuchen"},
+                 {"role": "tool", "tool_call_id": "1", "content": json.dumps(
+                     {"treffer": [{"titel": "Chefkoch", "url": "https://www.chefkoch.de/x"}]})},
+                 {"role": "tool", "tool_call_id": "2", "content": json.dumps({"url": rezept, "titel": "Apfelkuchen"})},
+                 {"role": "assistant", "content": f"Das Rezept: {rezept}. Die Zutaten sind auf der Liste."}]]
+    g.letzte_aktivitaet = __import__("time").monotonic()
+    g.fragen(satz, lambda t: None)
+    assert rezept in api.anfragen[2]["messages"][-1]["content"]
+    assert w._w_einkaufsliste_anzeigen()["artikel"] == ["Äpfel (säuerlich) (700 g)", "Zucker (120 g)", rezept]
+
+
+def test_letzter_link_bevorzugt_gelesene_seite_vor_suchtreffern():
+    from assistent.gehirn import letzter_link
+    assert letzter_link([{"role": "tool", "content": json.dumps({"url": "https://a.de/rezept"})},
+                         {"role": "tool", "content": json.dumps({"treffer": [{"url": "https://b.de"}]})}]) \
+        == "https://a.de/rezept"
+    assert letzter_link([{"role": "assistant", "content": "Siehe https://c.de/x."}]) == "https://c.de/x"
+    assert letzter_link([{"role": "assistant", "content": "kein Link"}, {"role": "tool", "content": "kaputt"}]) is None
+
+
+def test_einkaufsliste_notweg_ohne_link_wunsch_haengt_keinen_an(cfg):
+    g, api, w, _ = _gehirn(cfg, [_text("Erledigt."), _text("Erledigt."), _antwort('["Mehl"]'), _text("Mehl steht drauf.")])
+    g.runden = [[{"role": "user", "content": "Rezept?"}, {"role": "assistant", "content": "https://a.de/rezept"}]]
+    g.letzte_aktivitaet = __import__("time").monotonic()
+    g.fragen("Setz Mehl auf die Einkaufsliste", lambda t: None)
+    assert w._w_einkaufsliste_anzeigen()["artikel"] == ["Mehl"]
+    assert "https://a.de" not in api.anfragen[2]["messages"][-1]["content"]
+
+
+def test_kompaktregel_erlaubt_link():
+    from assistent.gehirn import KOMPAKT_REGELN
+    assert "Link" in KOMPAKT_REGELN["einkaufsliste_hinzufuegen"]
+
+
 def test_ohne_notweg_ehrlich_statt_erfunden(cfg):
     g, api, w, _ = _gehirn(cfg, [_text("Erledigt."), _text("Erledigt."), _antwort("weiß nicht")])
     gesagt = []
@@ -304,8 +359,18 @@ def test_kompakt_fuer_kleine_modelle_kurz_und_passende_werkzeuge(cfg):
     a = api.anfragen[0]
     namen = {t["function"]["name"] for t in a["tools"]}
     assert "smarthome_befehl" in namen and "timer_stellen" not in namen and "bluetooth_koppeln" not in namen
+    # Auftrag: nur der Minimalprompt, ohne „[Stand jetzt …]“ (SmolLM3: 12 von 12 statt 2 von 12, 19.12.2026)
+    assert a["messages"][0]["content"].startswith("Du bist ein Sprachassistent im Wohnzimmer. Antworte kurz auf Deutsch.")
+    assert a["messages"][-1]["content"] == "Licht im Büro an"
+
+
+def test_kompakt_plauderei_behaelt_kurzen_prompt_mit_stand(cfg):
+    g, api, _, _ = _gehirn(cfg, [_text("Gut, danke.")], modell="unsloth/SmolLM3-3B-128K-GGUF", ha=True)
+    g.fragen("Wie geht es dir?", lambda t: None)
+    a = api.anfragen[0]
     system = a["messages"][0]["content"]
     assert "smarthome_befehl" in system and "Etwa 55 Euro" not in system and len(system) < 1500
+    assert "[Stand jetzt" in a["messages"][-1]["content"]
 
 
 def test_grosses_modell_bleibt_wie_bisher(cfg):

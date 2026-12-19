@@ -393,6 +393,12 @@ def test_systemprompt_spiel_musik_ohne_rueckfrage():
 
 # ---------------------------------------------------------------- Kleine Modelle (Nemotron E4B, Log 15:58)
 
+def _json_antwort(obj) -> bytes:
+    """Antwort des Servers auf die Werkzeugwahl (ohne Stream, nur JSON im Text)."""
+    return json.dumps({"choices": [{"message": {"role": "assistant",
+                                                "content": json.dumps(obj, ensure_ascii=False)}}]}).encode()
+
+
 def _kleines_gehirn(tmp_path, antworten):
     from assistent.gehirn import GehirnLokal
     from test_lokal import Attrappe
@@ -419,10 +425,13 @@ def test_kleines_modell_behauptet_abspielen_notweg_spielt(tmp_path):
     from test_lokal import _text
 
     g, api, w = _kleines_gehirn(tmp_path, [_text("ich spiele dir Queen an"), _text("ich spiele dir Queen an"),
+                                           _json_antwort({"werkzeug": "musik_abspielen",
+                                                          "argumente": {"suche": "Queen"}}),
                                            _text("Okay, Queen.")])
     gesagt = []
     g.fragen("Spiel Queen", gesagt.append)
     assert "NICHT erledigt" in api.anfragen[1]["messages"][-1]["content"]
+    assert "Antworte NUR mit JSON" in api.anfragen[2]["messages"][-1]["content"]      # allgemeine Werkzeugwahl
     assert w._musik.mpv.an and w._musik.name == "Queen"
     assert "".join(gesagt).strip() == "Okay, Queen."
 
@@ -432,7 +441,10 @@ def test_kleines_modell_fragt_bei_spiel_musik_nach_notweg_zufall(tmp_path):
     from test_lokal import _text
 
     g, api, w = _kleines_gehirn(tmp_path, [_text("was soll ich dir denn anspielen ich brauche eine Angabe"),
-                                           _text("ich brauche eine Angabe"), _text("Zufallsmusik läuft.")])
+                                           _text("ich brauche eine Angabe"),
+                                           _json_antwort({"werkzeug": "musik_abspielen",
+                                                          "argumente": {"art": "alles"}}),
+                                           _text("Zufallsmusik läuft.")])
     g.fragen("Spiel Musik", lambda t: None)
     assert w._musik.mpv.an and len(w._musik.liste) == 9          # ganze Sammlung, gemischt
 
@@ -449,7 +461,10 @@ def test_kleines_modell_ruft_selbst_auf_kein_notweg(tmp_path):
 def test_kleines_modell_steuern_notweg(tmp_path):
     from test_lokal import _text
 
-    g, api, w = _kleines_gehirn(tmp_path, [_text("Okay."), _text("Okay."), _text("Nächstes Lied.")])
+    g, api, w = _kleines_gehirn(tmp_path, [_text("Okay."), _text("Okay."),
+                                           _json_antwort({"werkzeug": "musik_steuern",
+                                                          "argumente": {"aktion": "naechstes"}}),
+                                           _text("Nächstes Lied.")])
     w.musik.abspielen("Planet Punk", "album")
     g.fragen("Nächstes Lied", lambda t: None)
     assert w._musik.mpv.pos == 1
@@ -478,21 +493,10 @@ def test_musik_saetze_sind_auftraege(satz, auftrag):
     assert gefunden[:1] == ([auftrag] if auftrag else [])
 
 
-@pytest.mark.parametrize("satz, suche", [
-    ("Spiel The Prodigy", "The Prodigy"), ("Spiel mir bitte Musik von The Prodigy", "The Prodigy"),
-    ("spiele das Album Planet Punk", "Planet Punk"), ("Spiel Musik", ""), ("starte Musik", ""),
-])
-def test_musik_suchbegriff_fuer_den_notweg(satz, suche):
-    from assistent.gehirn import musik_suchbegriff
-
-    assert musik_suchbegriff(satz) == suche
-
-
-@pytest.mark.parametrize("satz, aktion", [
-    ("nächstes Lied", "naechstes"), ("das letzte Lied nochmal", "vorheriges"), ("Musik aus", "stopp"),
-    ("Pause", "pause"), ("Musik lauter", "lauter"), ("leiser", "leiser"), ("weiter", "weiter"),
-])
-def test_musik_aktion_fuer_den_notweg(satz, aktion):
-    from assistent.gehirn import musik_aktion
-
-    assert musik_aktion(satz) == aktion
+def test_beschreibung_ohne_beispielnamen(tmp_path):
+    """SmolLM3 schrieb „spiel die Playlist Party“ aus der Beschreibung ab und suchte diese Playlist (Log 16:10)."""
+    w = _werkzeuge_mit_musik(tmp_path)
+    d = json.dumps([x for x in w.definitionen() if x["name"] == "musik_abspielen"], ensure_ascii=False)
+    for name in ("Party", "Queen", "Planet Punk", "Bohemian", "Ärzte"):
+        assert name not in d
+    assert '"required": []' in d                                  # suche darf leer sein (Zufall)
