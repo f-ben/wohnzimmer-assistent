@@ -69,16 +69,16 @@ Umstellen geht bequem im Webinterface (lädt fehlende Modelle mit Fortschrittsba
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `anbieter` | groq | `groq` (schnell, günstig), `openai`, `server` (eigener Rechner), `vosk` (auf dem Pi), `lokal` (faster-whisper – auf dem CM4 zu langsam) |
+| `anbieter` | groq | **lokal:** `server` (eigener Rechner im Heimnetz, Parakeet oder Vosk – empfohlen), `vosk` (auf dem Pi), `lokal` (faster-whisper – auf dem CM4 zu langsam). **Cloud (Alternative):** `groq` (schnell, günstig), `openai` |
 | `server_url`, `server_modell` | leer | nur `server`, siehe [SPRACHERKENNUNG.md](SPRACHERKENNUNG.md) |
 | `modell` | leer | leer = `whisper-large-v3-turbo` (Groq) bzw. `gpt-4o-mini-transcribe` |
 | `prompt` | leer | häufige Namen/Wörter, verbessert die Erkennung |
 
 ## gehirn, lokal, claude, openai
 
-`gehirn: claude`, `gehirn: lokal` oder `gehirn: openai` – umstellbar auch im Webinterface (Einstellungen → KI-Agent, dort auch die Modellwahl). Details und Empfehlungen: [GEHIRN_UND_WEBSUCHE.md](GEHIRN_UND_WEBSUCHE.md).
+`gehirn: lokal` (eigener Server im Heimnetz, empfohlen), `gehirn: claude` oder `gehirn: openai` (Cloud-Alternativen) – umstellbar auch im Webinterface (Einstellungen → KI-Agent, dort auch die Modellwahl). Details und Empfehlungen: [GEHIRN_UND_WEBSUCHE.md](GEHIRN_UND_WEBSUCHE.md).
 
-| lokal | Standard | |
+| lokal (eigener Server, empfohlen) | Standard | |
 |---|---|---|
 | `url` | | z. B. `http://192.168.100.100:8080/v1` |
 | `modell` | | Modellname wie beim Server |
@@ -89,12 +89,12 @@ Umstellen geht bequem im Webinterface (lädt fehlende Modelle mit Fortschrittsba
 | `kompakt` | auto | `auto`: kleine Modelle (bis `kompakt_bis_b` Mrd. Parameter laut Modellname) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen; `true`/`false` erzwingt es |
 | `kompakt_bis_b` | 8 | Grenze für `kompakt: auto` |
 
-| claude | Standard | |
+| claude (Cloud-Alternative) | Standard | |
 |---|---|---|
 | `modell` | claude-haiku-5-5 | klüger: claude-sonnet-5-5 |
 | `websuche`, `websuche_max` | true, 3 | Anthropic-Websuche (kostet pro Suche) |
 
-| openai | Standard | |
+| openai (Cloud-Alternative) | Standard | |
 |---|---|---|
 | `modell` | gpt-4.1-mini | Auswahl im Webinterface (Liste von OpenAI, braucht `OPENAI_API_KEY`). Besser ein schnelles Modell ohne Denkphase |
 | `url` | https://api.openai.com/v1 | nur ändern, wenn ein Zwischenserver davorsitzt |
@@ -102,13 +102,13 @@ Umstellen geht bequem im Webinterface (lädt fehlende Modelle mit Fortschrittsba
 | `verlauf_minuten`, `max_runden` | 5, 10 | Gesprächsgedächtnis |
 | `extra` | {} | wird jeder Anfrage beigefügt, z. B. `reasoning_effort: minimal` bei Denkmodellen |
 
-Die Websuche läuft wie beim eigenen Server über DuckDuckGo oder SearXNG (Abschnitt `websuche`).
+Die Websuche läuft wie beim eigenen Server über SearXNG oder DuckDuckGo (Abschnitt `websuche`).
 
 ## tts (Sprachausgabe)
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `engine` | piper | `piper` (auf dem Pi), `phonon` (auf dem Pi), `server` (Phonon im Heimnetz), `gradium` oder `elevenlabs` (Clouds). Geht die Wahl nicht, spricht Piper |
+| `engine` | piper | **lokal:** `piper` (auf dem Pi), `phonon` (auf dem Pi), `server` (Phonon im Heimnetz). **Cloud (Alternative):** `gradium`, `elevenlabs`. Geht die Wahl nicht, spricht Piper |
 | `elevenlabs_stimme`, `elevenlabs_modell`, `elevenlabs_url` | Rachel, eleven_flash_v2_5, api.elevenlabs.io | braucht `ELEVENLABS_API_KEY` in `.env`. Flash kostet 0,5 Credit je Zeichen, `eleven_multilingual_v2` 1 Credit. Im Gratis-Tarif 10.000 Credits im Monat, nur nicht-kommerziell und mit Namensnennung |
 | `server_url` | leer | nur `server`, z. B. `http://192.168.100.30:8091/v1`, optional `TTS_API_KEY` in `.env`; siehe [SPRACHSERVER.md](SPRACHSERVER.md) |
 | `gradium_stimme`, `gradium_url` | Jule, api.gradium.ai | braucht `GRADIUM_API_KEY` in `.env` |
@@ -128,7 +128,7 @@ Pi selbst um. Das Modell soll Zahlen deshalb als **Ziffern** schreiben (steht so
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `anbieter` | duckduckgo | `duckduckgo`, `searxng`, `aus` oder Reserve-Kette `"searxng, duckduckgo"` |
+| `anbieter` | duckduckgo | `searxng` (eigene Suchmaschine im Heimnetz, empfohlen), `duckduckgo`, `aus` oder Reserve-Kette `"searxng, duckduckgo"` |
 | `vorab` | true | Fakten-Fragen (Personen, Daten, Zahlen, Lotto, Öffnungszeiten …) **immer** erst suchen |
 | `searxng_url` | | z. B. `http://192.168.100.100:8888` – dort `json` als Format erlauben. Auch im Webinterface unter Einstellungen → Websuche |
 | `max_ergebnisse`, `region`, `seite_max_zeichen` | 5, de-de, 6000 | |

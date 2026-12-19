@@ -1,36 +1,24 @@
 # Gehirn, Websuche und Systemprompt
 
-## Claude, OpenAI oder eigener Server
+## Eigener Server (empfohlen), Claude oder OpenAI
 
-| | `gehirn: claude` | `gehirn: openai` | `gehirn: lokal` |
+Das Gehirn läuft am besten **lokal auf einem eigenen Server im Heimnetz** (`gehirn: lokal`). Claude und OpenAI sind
+die Alternativen für den, der Cloud-Dienste nutzen möchte.
+
+| | `gehirn: lokal` (eigener Server) | `gehirn: claude` | `gehirn: openai` |
 |---|---|---|---|
-| Qualität | sehr gut, versteht auch vage Wünsche | gut bis sehr gut, je nach Modell | hängt vom Modell ab |
-| Kosten | pro Anfrage (API), Websuche extra | pro Anfrage (API) | Strom |
-| Websuche | Anthropic-Websuche eingebaut (`claude.websuche`) | eigene: DuckDuckGo oder SearXNG | eigene: DuckDuckGo oder SearXNG |
-| Datenschutz | Text geht zu Anthropic | Text geht zu OpenAI | bleibt im Haus (STT trotzdem bei Groq, falls nicht lokal) |
-| Schlüssel | `ANTHROPIC_API_KEY` | `OPENAI_API_KEY` | ggf. `LOKAL_API_KEY` |
+| Qualität | hängt vom Modell ab | sehr gut, versteht auch vage Wünsche | gut bis sehr gut, je nach Modell |
+| Kosten | Strom | pro Anfrage (API), Websuche extra | pro Anfrage (API) |
+| Websuche | eigene: SearXNG (oder DuckDuckGo) | Anthropic-Websuche eingebaut (`claude.websuche`) | eigene: SearXNG (oder DuckDuckGo) |
+| Datenschutz | bleibt im Haus (mit lokaler Spracherkennung, siehe [SPRACHSERVER.md](SPRACHSERVER.md), vollständig) | Text geht zu Anthropic | Text geht zu OpenAI |
+| Schlüssel | ggf. `LOKAL_API_KEY` | `ANTHROPIC_API_KEY` | `OPENAI_API_KEY` |
 
-**Modell wählen:** Im Webinterface unter Einstellungen → KI-Agent gibt es das Feld „Modell“. Die Liste fragt der
-Pi bei Anthropic bzw. OpenAI ab (braucht den Schlüssel; ohne ihn steht eine kurze Standardliste da), unter
+**Modell wählen:** Im Webinterface unter Einstellungen → KI-Agent gibt es das Feld „Modell“. Beim eigenen Server
+gilt der Name wie beim Server (`GET /v1/models`); bei Claude bzw. OpenAI fragt der
+Pi die Liste bei Anthropic bzw. OpenAI ab (braucht den Schlüssel; ohne ihn steht eine kurze Standardliste da), unter
 „Anderes Modell …“ geht auch ein eigener Name. Ohne eigene Wahl gelten `claude-haiku-5-5` bzw. `gpt-4.1-mini`.
 
-### OpenAI (Cloud)
-
-```yaml
-gehirn: openai
-openai:
-  modell: gpt-4.1-mini
-  max_tokens: 800
-```
-
-Der Pi spricht die offizielle Schnittstelle `https://api.openai.com/v1/chat/completions` (Streaming und
-Werkzeuge wie beim eigenen Server). Unterschiede: Die Antwortlänge geht als `max_completion_tokens` raus (Denkmodelle
-lehnen `max_tokens` ab), und es wird nicht vorab aufgewärmt. **Für Sprache ein schnelles Modell ohne Denkphase
-nehmen:** Denkmodelle (o-Reihe, gpt-5 …) überlegen erst still, das dauert; ihr Nachdenken zählt zudem in `max_tokens`
-mit, bei zu kleinem Wert kommt keine Antwort. Mit `openai.extra: {reasoning_effort: minimal}` lässt sich das
-abmildern (nicht jedes Modell nimmt das Feld an).
-
-### Eigener Server (OpenAI-kompatibel)
+### Eigener Server (OpenAI-kompatibel, empfohlen)
 
 ```yaml
 gehirn: lokal
@@ -100,12 +88,30 @@ Im Log pro Anfrage: `Lokal (2.8s, erstes Wort nach 2.6s, stop, 0 Werkzeugaufrufe
 **Server im LAN absichern:** Lauscht er auf `0.0.0.0`, entweder einen API-Key verlangen (dann `LOKAL_API_KEY`)
 oder per Firewall nur den Pi zulassen.
 
+### OpenAI (Cloud, Alternative)
+
+```yaml
+gehirn: openai
+openai:
+  modell: gpt-4.1-mini
+  max_tokens: 800
+```
+
+Der Pi spricht die offizielle Schnittstelle `https://api.openai.com/v1/chat/completions` (Streaming und
+Werkzeuge wie beim eigenen Server). Unterschiede: Die Antwortlänge geht als `max_completion_tokens` raus (Denkmodelle
+lehnen `max_tokens` ab), und es wird nicht vorab aufgewärmt. **Für Sprache ein schnelles Modell ohne Denkphase
+nehmen:** Denkmodelle (o-Reihe, gpt-5 …) überlegen erst still, das dauert; ihr Nachdenken zählt zudem in `max_tokens`
+mit, bei zu kleinem Wert kommt keine Antwort. Mit `openai.extra: {reasoning_effort: minimal}` lässt sich das
+abmildern (nicht jedes Modell nimmt das Feld an).
+
 ## Websuche (eigener Server und OpenAI)
 
+Am besten läuft sie über **SearXNG im Heimnetz**: keine Cloud, keine Drosselung, Anfragen bleiben im Haus.
+
+- `searxng` (empfohlen): eigene Metasuchmaschine im Heimnetz, zuverlässiger. **Auf dem Server, nicht auf dem Pi** (RAM).
 - `duckduckgo` über das Paket `ddgs`: ohne Schlüssel, probiert mehrere Backends nacheinander
   (auto → brave, mojeek, yahoo, startpage, duckduckgo). Wird gelegentlich gedrosselt („No results found“).
-- `searxng`: eigene Metasuchmaschine, zuverlässiger. **Auf dem Server, nicht auf dem Pi** (RAM).
-- Reserve-Kette: `anbieter: "searxng, duckduckgo"`.
+- Reserve-Kette: `anbieter: "searxng, duckduckgo"` – zuerst die eigene Suchmaschine, nur bei Ausfall DuckDuckGo.
 - Im Log steht nach jeder Suche, wer geliefert hat, z. B.
   `Websuche: 5 Treffer von searxng (duckduckgo; google cse)` oder
   `Websuche: 5 Treffer von duckduckgo (ddgs-Backend auto)`.

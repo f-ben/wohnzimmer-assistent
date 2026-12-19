@@ -1,13 +1,14 @@
 # Wohnzimmer-Assistent
 
 Ein selbstgebauter Sprachassistent fürs Wohnzimmer – Ersatz für Echo Dot oder Google Home, aber **ohne feste
-Befehle**: Man redet normal, ein großes Sprachmodell versteht und antwortet. Er steuert Home Assistant, stellt
+Befehle**: Man redet normal, ein kleines Sprachmodell versteht und antwortet. Er steuert Home Assistant, stellt
 Timer, sucht im Netz, führt eine Einkaufsliste, sagt, ob gerade genug Sonnenstrom für die Waschmaschine da ist,
 und ist nebenbei Bluetooth-Lautsprecher fürs Handy.
 
-Läuft auf einem Raspberry Pi (getestet: **Compute Module 4 mit 1 GB auf Waveshare CM4-NANO**). Das „Gehirn“ ist
-wahlweise **Claude** (Anthropic-API) oder ein **eigener KI-Server** mit OpenAI-kompatibler Schnittstelle
-(z. B. Basalt, llama.cpp, Ollama, vLLM).
+Läuft auf einem Raspberry Pi (getestet: **Compute Module 4 mit 1 GB auf Waveshare CM4-NANO**). Der Schwerpunkt
+liegt auf dem **eigenen Netzwerk**: Das „Gehirn“, die Spracherkennung, die Sprachausgabe und die Websuche laufen
+auf einem **eigenen Server im Heimnetz** (OpenAI-kompatible Schnittstelle, z. B. Basalt, llama.cpp, Ollama, vLLM;
+SearXNG als Suchmaschine). Cloud-Dienste wie Groq oder Claude sind nur die *Alternative*, falls man sie möchte.
 
 ## Warum es dieses Projekt gibt: Smarthome ohne Cloud
 
@@ -16,15 +17,36 @@ zu Amazon, Google oder Apple, ohne Internet und Konto geht nichts, und was morge
 ein Konzern. Der Wohnzimmer-Assistent dreht das um: **Das Zuhause wird zu Hause gesteuert – unabhängig von
 Cloud-Diensten.**
 
-- **Alles im eigenen Netzwerk:** Wake Word, Spracherkennung, das KI-Gehirn und die Sprachausgabe laufen lokal –
-  auf dem Pi selbst oder auf einem Server im Heimnetz (siehe [Sprachserver](docs/SPRACHSERVER.md) und
-  [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md)).
+- **Alles im eigenen Netzwerk:** Wake Word, Spracherkennung, das KI-Gehirn, die Sprachausgabe und die Websuche
+  laufen lokal – auf dem Pi selbst oder auf einem Server im Heimnetz (siehe [Sprachserver](docs/SPRACHSERVER.md)
+  und [Gehirn und Websuche](docs/GEHIRN_UND_WEBSUCHE.md)).
 - **Keine Drittanbieter nötig:** kein Konto, kein Abo, keine Aufnahmen und Gespräche auf fremden Servern.
-  Cloud-Dienste (z. B. Groq, Claude) gibt es nur als *optionale* Alternative, falls man das möchte.
+  Cloud-Dienste gibt es nur als *optionale* Alternative.
 - **Das ist der Kern, nicht ein Extra:** Kein anderer gängiger Sprachassistent bietet das. Genau dafür wurde das
   Projekt gebaut.
 - **Offen und anpassbar:** freie Sprache statt fester Befehle, Home Assistant als Zentrale, alles per
   Webinterface oder Handy-App einstellbar.
+
+### Lokal zuerst: die Bausteine
+
+Bei jedem Baustein steht die lokale Möglichkeit an erster Stelle, die Cloud-Dienste sind die Alternative:
+
+| Baustein | Lokal im eigenen Netz (empfohlen) | Alternative (Cloud) |
+|---|---|---|
+| **Gehirn** | **lokal (eigener Server)** – jedes OpenAI-kompatible Modell im Heimnetz (`gehirn: lokal`) | Claude (`claude`), OpenAI (`openai`), Anbieter wie tensorx oder OpenRouter über die OpenAI-Schnittstelle |
+| **Spracherkennung** | **eigener Server** im Heimnetz (`stt.anbieter: server`): **Parakeet** (erkennt am besten, etwa 2 GB RAM) oder **Vosk** (klein, etwa 300 MB); auch Vosk oder Whisper direkt auf dem Pi | Groq, OpenAI Whisper |
+| **Sprachausgabe** | **Piper auf dem Pi** oder Phonon (auf dem Pi oder als Server im Heimnetz, `tts.engine: server`) | ElevenLabs, Gradium |
+| **Websuche** | **SearXNG** im Heimnetz (`websuche.anbieter: searxng`) | DuckDuckGo, Websuche von Claude |
+| **Wake Word, Aufnahme** | openWakeWord und WebRTC-VAD, immer lokal | – |
+| **Smarthome** | Home Assistant im Heimnetz | – |
+
+**Parakeet und Vosk** laufen zusammen mit Phonon (Sprachausgabe) und SearXNG auf einem Debian-Server oder in einer
+Proxmox-VM; dafür reichen 4 GB RAM und 4 Kerne (siehe [Sprachserver](docs/SPRACHSERVER.md)). Parakeet erkennt freie
+Fragen, Namen, Satzzeichen und das Wake Word deutlich besser, Vosk braucht weniger Speicher. Text und Aufnahmen
+bleiben im Heimnetz.
+
+Die Auswahl ist im Webinterface unter Einstellungen einstellbar; die Schlüssel für Cloud-Dienste braucht man nur,
+wenn man sie wirklich verwendet.
 
 ### Für lokale KI-Modelle gedacht
 
@@ -34,15 +56,15 @@ einem PC oder kleinen Server. Vorzugsweise sind das **kleine lokale Modelle** wi
 Timer, Einkaufsliste, Musik …) zuverlässig bedienen, gibt es einen Kompaktmodus und einen Ersatzweg „Werkzeuge als
 Text“; ab etwa 3 Mrd. Parametern klappt das gut (siehe [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md#andere-und-kleine-modelle)).
 
-Alternativ lässt sich **jedes OpenAI-kompatible Modell** verwenden, auch von Anbietern wie tensorx oder OpenRouter –
-eingestellt wird nur die Serveradresse, das Modell und ggf. ein Schlüssel, im Webinterface unter
-Einstellungen → KI-Agent.
+Eingestellt wird nur die Serveradresse, das Modell und ggf. ein Schlüssel, im Webinterface unter
+Einstellungen → KI-Agent. Wer lieber einen Cloud-Dienst nutzt, wählt dort stattdessen Claude, OpenAI oder einen
+anderen OpenAI-kompatiblen Anbieter.
 
 ```
 Mikrofon ─► Wake Word (openWakeWord, lokal) ─► Aufnahme bis zur Pause (WebRTC-VAD, lokal)
-        ─► Spracherkennung (Groq / OpenAI Whisper, oder lokal faster-whisper)
-        ─► Gehirn: Claude oder eigener Server (Streaming, Werkzeuge, Websuche)
-        ─► Sätze sofort vorlesen (Piper, lokal) ─► USB-Lautsprecher oder Bluetooth-Box
+        ─► Spracherkennung (eigener Server im Heimnetz: Parakeet oder Vosk; alternativ Groq / OpenAI)
+        ─► Gehirn: lokaler Server im Heimnetz (Streaming, Werkzeuge, Websuche über SearXNG; alternativ Claude)
+        ─► Sätze sofort vorlesen (Piper oder Phonon, lokal) ─► USB-Lautsprecher oder Bluetooth-Box
 ```
 
 ## Was er kann
@@ -50,7 +72,7 @@ Mikrofon ─► Wake Word (openWakeWord, lokal) ─► Aufnahme bis zur Pause (W
 - **Frei reden** – Fragen, Erklärungen, Rückfragen, kurzes Gesprächsgedächtnis (5 Minuten)
 - **Home Assistant** – Licht, Rollos, Heizung, Szenen … über HA Assist (kennt Räume und Aliase) oder direkt
 - **Timer, Erinnerungen, zeitversetzte Aktionen** („in 10 Minuten Licht aus“)
-- **Währungen umrechnen** (Europäische Zentralbank), **Wetter** (Open-Meteo, ohne Schlüssel), **Websuche** und **Webseiten lesen**
+- **Währungen umrechnen** (Europäische Zentralbank), **Wetter** (Open-Meteo, ohne Schlüssel), **Websuche** (eigenes SearXNG im Heimnetz) und **Webseiten lesen**
 - **Einkaufsliste** als To-do-Liste in Home Assistant (damit auch in der Companion-App am Handy)
 - **„Kann ich jetzt Wäsche waschen?“** – PV-Überschuss aus Home Assistant
 - **Notizen** über den Haushalt, die er sich dauerhaft merkt
@@ -87,14 +109,14 @@ Runde 3D-Druck-Gehäuse für Mikrofon-Array (XVF3800) und Lautsprecher, wahlweis
 bash oneclickinstall.sh   # führt alle Installationsskripte aus und zeigt am Ende die Adresse des Webinterfaces
 ```
 
-Danach im Browser anmelden und API-Schlüssel/Einstellungen eintragen. Oder Schritt für Schritt:
+Danach im Browser anmelden und die Adressen der Server im Heimnetz (Gehirn, Spracherkennung, SearXNG) eintragen. Oder Schritt für Schritt:
 
 ```bash
 # auf dem Pi (Raspberry Pi OS 64-bit Lite), Projekt nach ~/wohnzimmer-assistent kopieren
 cd ~/wohnzimmer-assistent
 EINGANG_KARTE=Series AUSGANG_KARTE=J65 ./install.sh   # Kartennamen aus /proc/asound/cards
-nano .env              # GROQ_API_KEY und ANTHROPIC_API_KEY (oder LOKAL_API_KEY) eintragen
-nano config.yaml       # Name, Ort, Wake Word, Gehirn
+nano .env              # nur falls nötig: LOKAL_API_KEY (eigener Server); Cloud-Schlüssel (GROQ_API_KEY, ANTHROPIC_API_KEY) nur für die Alternativen
+nano config.yaml       # Name, Ort, Wake Word, Gehirn (lokal), Server für Spracherkennung/-ausgabe, SearXNG
 .venv/bin/python -m assistent --test-sprache "Hallo"
 .venv/bin/python -m assistent --test-mikro
 sudo systemctl start assistent && journalctl -u assistent -f
@@ -112,11 +134,11 @@ Ausführlich: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 | [docs/INSTALLATION.md](docs/INSTALLATION.md) | Schritt für Schritt vom leeren Pi bis zum laufenden Dienst |
 | [docs/KONFIGURATION.md](docs/KONFIGURATION.md) | Alle Abschnitte der `config.yaml` und `.env` erklärt |
 | [docs/FUNKTIONEN.md](docs/FUNKTIONEN.md) | Was man sagen kann, alle Werkzeuge des Gehirns |
-| [docs/GEHIRN_UND_WEBSUCHE.md](docs/GEHIRN_UND_WEBSUCHE.md) | Claude vs. lokaler Server, Websuche, Systemprompt, Aussprache |
+| [docs/GEHIRN_UND_WEBSUCHE.md](docs/GEHIRN_UND_WEBSUCHE.md) | Lokaler Server (empfohlen) vs. Claude, Websuche mit SearXNG, Systemprompt, Aussprache |
 | [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) | Anbindung, Assist, erlaubte Domains, Einkaufsliste, Wäsche/PV |
 | [docs/MUSIK.md](docs/MUSIK.md) | Musik vom NAS: einrichten, Sprachbefehle, App, Fehlersuche |
 | [docs/AUDIO_UND_BLUETOOTH.md](docs/AUDIO_UND_BLUETOOTH.md) | ALSA vs. PipeWire, Halbduplex, Bluetooth-Boxen, Handy als Quelle |
-| [docs/SPRACHSERVER.md](docs/SPRACHSERVER.md) | Phonon und Parakeet auf einem Debian-Server im Heimnetz |
+| [docs/SPRACHSERVER.md](docs/SPRACHSERVER.md) | Spracherkennung, Sprachausgabe (Phonon, Parakeet, Vosk) und SearXNG auf einem Server im Heimnetz |
 | [docs/WEBINTERFACE.md](docs/WEBINTERFACE.md) | Funktionen, Updates per ZIP, Notfall-Hotspot |
 | [docs/API.md](docs/API.md) | HTTP-Schnittstellen: Handy-App und eigene Skripte, Verwaltung, intern |
 | [docs/ANDROID_APP.md](docs/ANDROID_APP.md) | Android-App: Plan, Stand, Koppeln, bauen und installieren |
