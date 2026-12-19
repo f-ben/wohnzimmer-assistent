@@ -129,12 +129,19 @@
   .chatkopf h2 { margin: 0; }
   .chatkopf .knopf { margin-left: auto; }
   #chatverlauf { height: 46vh; min-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
-                 padding: 10px; background: var(--bg); border: 1px solid var(--linie); border-radius: 10px; }
+                 padding: 10px 10px 10px 16px; background: var(--bg); border: 1px solid var(--linie); border-radius: 10px;
+                 position: relative; }
+  /* Gedächtnisbalken: was der Assistent noch weiß (wie in der App) */
+  #chatgedaechtnis { position: absolute; left: 6px; width: 3px; border-radius: 2px; background: var(--akzent); opacity: .55; }
+  #chatgedaechtnis[hidden] { display: none; }
+  .blase a { color: var(--akzent); text-decoration: underline; }
+  .blase.du a { color: #fff; }
   .blase { max-width: 80%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .blase.du { align-self: flex-end; background: var(--akzent); color: #fff; border-bottom-right-radius: 4px; }
   .blase.er { align-self: flex-start; background: var(--karte); border: 1px solid var(--linie); border-bottom-left-radius: 4px; }
   .blase.fehler { background: var(--warn-hell); color: var(--warn); border-color: transparent; }
   .blase.tippt .text:empty::after { content: "…"; color: var(--leise); }
+  .blase .text:empty + .chatbilder { margin-top: 0; }
   .chatbilder { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; margin-top: 8px; }
   .chatbilder img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
   #chatleer { margin: auto; text-align: center; max-width: 420px; }
@@ -233,7 +240,7 @@
         <h2>Unterhaltung</h2>
         <button class="knopf zweit klein" id="chatneu" type="button">Neue Unterhaltung</button>
       </div>
-      <div id="chatverlauf"><div class="klein" id="chatleer">Frag etwas – wie in der Handy-App.<br>Zum Beispiel „Wie wird das Wetter morgen?“ oder „Stell einen Timer auf 12 Minuten“.</div></div>
+      <div id="chatverlauf"><div id="chatgedaechtnis" hidden></div><div class="klein" id="chatleer">Frag etwas – wie in der Handy-App.<br>Zum Beispiel „Wie wird das Wetter morgen?“ oder „Stell einen Timer auf 12 Minuten“.</div></div>
       <form id="chatform" class="reihe">
         <input type="text" id="chattext" placeholder="Frag etwas …" maxlength="1000" autocomplete="off">
         <label class="klein"><input type="checkbox" id="chatlaut"> im Wohnzimmer vorlesen</label>
@@ -363,13 +370,20 @@
       </details>
       <div class="meldung" id="musikmeldung"></div>
     </div>
-    <div id="reglerwebsuche"></div>
-    <div id="reglerkarten"></div>
-    <div class="karte">
-      <h2>Systemprompt</h2>
-      <button class="knopf zweit" id="promptzeigen">Fertigen Systemprompt anzeigen</button>
-      <pre class="log" id="prompttext" style="height:auto;max-height:60vh;margin-top:10px" hidden></pre>
-    </div>
+    <div id="reglerwebsuche"></div>
+
+    <div id="reglerkarten"></div>
+
+    <div class="karte">
+
+      <h2>Systemprompt</h2>
+
+      <button class="knopf zweit" id="promptzeigen">Fertigen Systemprompt anzeigen</button>
+
+      <pre class="log" id="prompttext" style="height:auto;max-height:60vh;margin-top:10px" hidden></pre>
+
+    </div>
+
     <div class="meldung" id="reglermeldung"></div>
   </section>
 
@@ -615,11 +629,66 @@ $("sagenform").onsubmit = async (e) => { e.preventDefault(); const t = $("sagent
 
 /* ---------- Unterhaltung (derselbe Verlauf wie in der Handy-App) ---------- */
 let chatLauf = null;
+/* Reine Logik (ohne DOM) – tests/test_web.py prüft sie mit node, wie die App (EinkaufLogik.links, UnterhaltungLogik). */
+// CHAT-LOGIK-ANFANG
+const CHAT_LINK = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi, CHAT_SATZZEICHEN = ".,;:!?)]}'\"";
+/** Links im Text wie in der App: http(s)://… und www.…, ohne Satzzeichen dahinter (eine „)“ nur, wenn sie eine „(“ im Link schließt). */
+function chatLinks(text) {
+  const teile = []; let pos = 0, m;
+  CHAT_LINK.lastIndex = 0;
+  while ((m = CHAT_LINK.exec(text))) {
+    let roh = m[0];
+    const offen = (t) => t.split("(").length - t.split(")").length;   // > 0: im Link geht eine Klammer auf, die noch zu ist
+    while (roh.length > 1 && CHAT_SATZZEICHEN.includes(roh.at(-1)) && !(roh.at(-1) === ")" && offen(roh.slice(0, -1)) > 0)) roh = roh.slice(0, -1);
+    const adresse = /^www\./i.test(roh) ? "https://" + roh : roh;
+    if (adresse.split("://")[1].length < 4) continue;
+    if (m.index > pos) teile.push({ text: text.slice(pos, m.index) });
+    teile.push({ text: roh, link: adresse });
+    pos = m.index + roh.length;
+  }
+  if (pos < text.length) teile.push({ text: text.slice(pos) });
+  return teile;
+}
+/** Gedächtnisbalken: Index der ältesten Runde, die der Assistent noch kennt (null: nichts). Nur fertige Runden zählen –
+    Fehler und abgebrochene Antworten hat er nie gespeichert. runden: [{ok}], wie UnterhaltungLogik.gedaechtnisAb. */
+function chatGedaechtnisAb(runden, anzahl, bis, jetzt) {
+  if (anzahl <= 0 || jetzt >= bis) return null;
+  let ab = null;
+  for (let i = runden.length - 1; i >= 0 && anzahl > 0; i--) if (runden[i].ok) { ab = i; anzahl--; }
+  return ab;
+}
+// CHAT-LOGIK-ENDE
+const chat = { runden: [], gedRunden: 0, gedBis: 0, uhr: null };
+function chatText(span, text) {
+  span.replaceChildren(...chatLinks(text).map((t) => t.link
+    ? el("a", { href: t.link, textContent: t.text, target: "_blank", rel: "noopener noreferrer" }) : t.text));
+}
 function chatBlase(wer, text) {
   $("chatleer").hidden = true;
-  const b = el("div", { className: "blase " + wer }, el("span", { className: "text", textContent: text }));
-  $("chatverlauf").append(b); $("chatverlauf").scrollTop = $("chatverlauf").scrollHeight;
+  const span = el("span", { className: "text" });
+  chatText(span, text);
+  const b = el("div", { className: "blase " + wer }, span);
+  $("chatverlauf").append(b); chatUnten();
   return b;
+}
+function chatUnten() { $("chatverlauf").scrollTop = $("chatverlauf").scrollHeight; chatBalken(); }
+/** Dünner Balken links neben allem, was der Assistent noch im Gedächtnis hat – läuft mit der Zeit ab (wie in der App). */
+function chatBalken() {
+  const balken = $("chatgedaechtnis"), jetzt = Date.now();
+  const ab = chatGedaechtnisAb(chat.runden, chat.gedRunden, chat.gedBis, jetzt);
+  const letzte = $("chatverlauf").lastElementChild;
+  if (ab === null || !letzte || letzte === balken) { balken.hidden = true; return; }
+  const oben = chat.runden[ab].du.offsetTop, unten = letzte.offsetTop + letzte.offsetHeight;
+  Object.assign(balken.style, { top: oben + "px", height: (unten - oben) + "px" });
+  const min = Math.ceil((chat.gedBis - jetzt) / 60000), n = chat.runden.length - ab;
+  balken.title = `Das weiß der Assistent noch: ${n} ${n === 1 ? "Runde" : "Runden"}, vergisst es in ${min} min`;
+  balken.hidden = false;
+}
+function chatGedaechtnis(g) {
+  chat.gedRunden = (g && g.runden) || 0; chat.gedBis = Date.now() + ((g && g.rest_s) || 0) * 1000;
+  clearTimeout(chat.uhr);
+  if (chat.gedRunden > 0) chat.uhr = setTimeout(chatBalken, chat.gedBis - Date.now() + 50);
+  chatBalken();
 }
 function chatBilder(blase, bilder) {
   const box = el("div", { className: "chatbilder" });
@@ -627,6 +696,7 @@ function chatBilder(blase, bilder) {
     if (!/^https?:\/\//.test(b.bild || "")) return;
     const link = el("a", { href: /^https?:\/\//.test(b.seite || "") ? b.seite : b.bild, target: "_blank", rel: "noopener noreferrer", title: b.titel || "" },
                     el("img", { src: b.vorschau || b.bild, alt: b.titel || "", loading: "lazy", referrerPolicy: "no-referrer" }));
+    link.querySelector("img").onload = chatBalken;
     box.append(link);
   });
   if (box.childElementCount) blase.append(box);
@@ -638,17 +708,20 @@ $("chatform").onsubmit = async (e) => {
   const frage = $("chattext").value.trim();
   if (!frage) return;
   $("chattext").value = "";
-  chatBlase("du", frage);
+  const du = chatBlase("du", frage);
   const blase = chatBlase("er", ""), text = blase.querySelector(".text");
+  const runde = { du, ok: false };
+  chat.runden.push(runde);
   blase.classList.add("tippt");
   chatLauf = new AbortController(); chatKnopf();
+  let gesammelt = "";
   try {
     const r = await fetch("/api/fragen", { method: "POST", credentials: "same-origin", signal: chatLauf.signal,
       headers: { "X-Assistent": "1", "Content-Type": "application/json" }, body: JSON.stringify({ text: frage, laut: $("chatlaut").checked }) });
     if (r.status === 401) { zeigeAnmeldung(); throw new Error("abgemeldet"); }
     if (!r.ok) { let j = {}; try { j = await r.json(); } catch (_) {} throw new Error(j.fehler || "Fehler " + r.status); }
     const leser = r.body.getReader(), dekoder = new TextDecoder();
-    let puffer = "", gesammelt = "";
+    let puffer = "";
     for (;;) {
       const { value, done } = await leser.read();
       if (done) break;
@@ -659,27 +732,33 @@ $("chatform").onsubmit = async (e) => {
         let ereignis = "message", daten = "";
         block.split("\n").forEach((z) => { if (z.startsWith("event:")) ereignis = z.slice(6).trim(); else if (z.startsWith("data:")) daten += z.slice(5).trim(); });
         let d = {}; try { d = JSON.parse(daten); } catch (_) {}
-        if (ereignis === "text") { gesammelt += d.text || ""; text.textContent = gesammelt; }
-        else if (ereignis === "fertig" && d.antwort) text.textContent = d.antwort;
+        if (ereignis === "text") { gesammelt += d.text || ""; chatText(text, gesammelt); }
+        else if (ereignis === "fertig") {
+          gesammelt = (d.antwort || gesammelt).trim(); chatText(text, gesammelt);   // nur Bilder: kein Text
+          runde.ok = true;
+          if (d.gedaechtnis) chatGedaechtnis(d.gedaechtnis);
+        }
         else if (ereignis === "bilder") chatBilder(blase, d.bilder);
         else if (ereignis === "fehler") throw new Error(d.fehler || "Fehler");
-        $("chatverlauf").scrollTop = $("chatverlauf").scrollHeight;
+        chatUnten();
       }
     }
   } catch (err) {
-    if (err.name === "AbortError") text.textContent += (text.textContent ? " " : "") + "(abgebrochen)";
+    runde.ok = false;
+    if (err.name === "AbortError") chatText(text, gesammelt + (gesammelt ? " " : "") + "(abgebrochen)");
     else { blase.classList.add("fehler"); text.textContent = err.message; }
   } finally {
     blase.classList.remove("tippt");
-    if (!text.textContent) text.textContent = "(keine Antwort)";
-    chatLauf = null; chatKnopf(); $("chattext").focus();
+    if (!text.textContent && !blase.querySelector(".chatbilder")) text.textContent = "(keine Antwort)";   // nur Bilder: ohne Text
+    chatLauf = null; chatKnopf(); chatUnten(); $("chattext").focus();
   }
 };
 $("chatneu").onclick = async () => {
   if (chatLauf) chatLauf.abort();
   const j = await api("/api/vergessen", {});
   if (j.fehler) return chatBlase("er fehler", j.fehler);
-  $("chatverlauf").replaceChildren($("chatleer")); $("chatleer").hidden = false;
+  chat.runden = []; chatGedaechtnis(null);
+  $("chatverlauf").replaceChildren($("chatgedaechtnis"), $("chatleer")); $("chatleer").hidden = false;
 };
 
 /* ---------- Logs ---------- */

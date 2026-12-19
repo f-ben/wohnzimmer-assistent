@@ -76,6 +76,18 @@ class UnterhaltungTest {
     }
 
     @Test
+    fun nurBilderOhneText() {
+        // „Zeig mir ein Bild von …“: der Pi schickt nur Bilder und eine leere Antwort – kein „Erledigt.“ darüber
+        val bild = Bild(bild = "https://example.org/kuchen.jpg")
+        val z = UnterhaltungLogik.fertig(UnterhaltungLogik.bilder(UnterhaltungLogik.frage(UnterhaltungZustand(), "Bild"), listOf(bild)), "")
+        assertEquals("", z.nachrichten.last().text)
+        assertEquals(listOf(bild), z.nachrichten.last().bilder)
+        assertFalse(z.antwortLaeuft)
+        // ohne Bilder bleibt es beim „Erledigt.“
+        assertEquals("Erledigt.", UnterhaltungLogik.fertig(UnterhaltungLogik.frage(UnterhaltungZustand(), "x"), "").nachrichten.last().text)
+    }
+
+    @Test
     fun einBeimBeendenLaufendeAntwortGiltNachDemStartAlsAbgebrochen() {
         var z = UnterhaltungLogik.fertig(UnterhaltungLogik.frage(UnterhaltungZustand(), "a"), "A")
         z = UnterhaltungLogik.stueck(UnterhaltungLogik.frage(z, "b"), "Halb")

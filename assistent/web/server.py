@@ -80,6 +80,9 @@ def aktion_beschreiben(pfad: str, d: dict) -> str:
     felder = ", ".join(f"{k}={str(v)[:60]}" for k, v in sorted(d.items()) if k not in GEHEIM)
     return f"{pfad} {felder}".strip()
 FRAGE_TIMEOUT_S = 300          # so lange darf zwischen zwei Antwortstücken Ruhe sein (Werkzeuge, Websuche)
+# Bilder der Bildersuche im Chat kommen von fremden Seiten (wie in der App) – nur Bilder, kein Skript, kein Abruf
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+       "img-src 'self' data: https: http:")
 
 
 # ---------------------------------------------------------------- Passwort
@@ -519,9 +522,7 @@ def handler_fuer(app: App):
             self._letzte_aktion = ""
             url = urlparse(self.path)
             if url.path in ("/", "/index.html"):
-                return self._senden(200, SEITE.read_bytes(), "text/html; charset=utf-8",
-                                    {"Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-                                     "style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:"})
+                return self._senden(200, SEITE.read_bytes(), "text/html; charset=utf-8", {"Content-Security-Policy": CSP})
             if url.path == "/favicon.ico":
                 return self._senden(204, b"", "image/x-icon")
             if not url.path.startswith("/api/"):

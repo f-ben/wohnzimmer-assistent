@@ -1199,11 +1199,12 @@ class Werkzeuge:
 
     # Kontext für den System-Prompt -------------------------------------
 
-    def kontext(self, timer_text: str | None = None) -> str:
-        """timer_text: statt der Timer im Wohnzimmer (Fragen aus der App: die Timer des Handys)."""
+    def kontext(self, timer_text: str | None = None, lautstaerke: bool = True) -> str:
+        """timer_text: statt der Timer im Wohnzimmer (Fragen aus der App: die Timer des Handys).
+        lautstaerke: False lässt die Lautstärke weg (die Frage hat nichts damit zu tun, siehe gehirn._kontext)."""
         jetzt = datetime.now(self.zone)
         zeilen = [f"Jetzt ist {datum_text(jetzt)}."]
-        if self.lautsprecher:
+        if self.lautsprecher and lautstaerke:
             zeilen.append(f"Lautstärke: {self.lautsprecher.lautstaerke} Prozent.")
         musik = self._musik.kontext() if self._musik is not None else ""
         if musik:

@@ -63,9 +63,15 @@ object UnterhaltungLogik {
     fun bilder(z: UnterhaltungZustand, bilder: List<Bild>) =
         letzte(z) { n -> n.copy(bilder = (n.bilder + bilder).distinctBy { it.bild }) }
 
-    /** Der Pi schickt am Ende die ganze Antwort; sie gilt (die Stücke waren nur die Vorschau). */
+    /**
+     * Der Pi schickt am Ende die ganze Antwort; sie gilt (die Stücke waren nur die Vorschau). Leer mit Bildern
+     * („Zeig mir ein Bild von …“): nur die Bilder, kein „Erledigt.“.
+     */
     fun fertig(z: UnterhaltungZustand, antwort: String) =
-        letzte(z) { it.copy(text = antwort.trim().ifEmpty { it.text.trim() }.ifEmpty { "Erledigt." }, laeuft = false) }
+        letzte(z) {
+            val text = antwort.trim().ifEmpty { it.text.trim() }
+            it.copy(text = if (text.isEmpty() && it.bilder.isEmpty()) "Erledigt." else text, laeuft = false)
+        }
 
     fun fehler(z: UnterhaltungZustand, meldung: String) =
         letzte(z) { it.copy(text = if (it.text.isBlank()) meldung else it.text.trim() + "\n\n" + meldung, laeuft = false, fehler = true) }

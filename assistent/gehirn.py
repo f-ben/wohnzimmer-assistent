@@ -68,7 +68,15 @@ MUSIK_HINWEIS = """Musik:
 
 APP_HINWEIS = """Diese Unterhaltung läuft über die Handy-App: Deine Antwort wird auf dem Bildschirm gelesen, nicht gehört. Bleib trotzdem kurz. Kurze Aufzählungen sind erlaubt, aber keine Überschriften oder Tabellen."""
 
-APP_BILDER_HINWEIS = """Die App hat einen Bildschirm und zeigt Bilder. Will jemand etwas sehen ("Zeig mir ein Bild von …", "Wie sieht … aus?"), nutze "bild_suchen" mit einem kurzen, treffenden Suchbegriff. Die Bilder erscheinen von selbst unter deiner Antwort: Sag nur kurz etwas dazu ("Hier sind ein paar Hunde."), beschreibe sie nicht einzeln und nenne keine Links. Findet die Suche nichts, sag das ehrlich."""
+APP_BILDER_HINWEIS = """Die App hat einen Bildschirm und zeigt Bilder. Will jemand etwas sehen ("Zeig mir ein Bild von …", "Wie sieht … aus?"), nutze "bild_suchen" mit einem kurzen, treffenden Suchbegriff. Die Bilder erscheinen von selbst, ohne weiteren Text. Findet die Suche nichts, sag das ehrlich."""
+
+# Hängt an jeder Frage (lokale Modelle). Ausdrücklich als Hintergrund markiert: Mit „nicht Teil der Frage“ allein
+# schrieb das Modell unter ein Rezept „Bitte beachte, dass die Uhrzeit und die Lautstärke keinen Einfluss … haben.“
+STAND_JETZT = ("[Stand jetzt – nur Hintergrund, nicht Teil der Frage; nur nutzen, wenn die Frage es braucht, "
+               "nie erwähnen: {kontext}]")
+
+# Fragen, bei denen das Modell die aktuelle Lautstärke kennen muss ("etwas lauter" = jetzt + 10)
+_LAUTSTAERKE_FRAGE = re.compile(r"laut|leise|ton\b|volume", re.IGNORECASE)
 
 # Zeile der Vorlage, die für den Lautsprecher gilt – in der App fällt sie weg (dort gibt es einen Bildschirm)
 OHNE_BILDSCHIRM = "- Du hast keinen Bildschirm. Biete nicht an, etwas zu zeigen oder zu senden."
@@ -163,6 +171,8 @@ class GehirnBasis:
         self.app = False        # True: Fragen aus der Handy-App – gelesen statt gehört, Bestätigung in Worten
         self._bei_bildern: Callable[[list[dict]], None] | None = None   # App: gefundene Bilder an die App
         self._handy_timer = None   # App: Timer-Werkzeuge stellen Timer auf dem Handy (timerliste.HandyTimer)
+        self._bilder_gezeigt = ""  # Suchbegriff, wenn in dieser Antwort Bilder gezeigt wurden (siehe _nur_bilder)
+        self._frage_jetzt = ""     # die laufende Frage (Kontext je nach Frage, Werkzeugauswahl im Kompaktmodus)
 
     def _definitionen(self) -> list[dict]:
         """Werkzeuge fürs Modell; die App bekommt zusätzlich die Bildersuche (der Lautsprecher hat keinen Bildschirm)."""
@@ -170,6 +180,21 @@ class GehirnBasis:
         if self.app and getattr(self.werkzeuge, "bilder_aktiv", False):
             d.append(BILD_WERKZEUG)
         return d
+
+    def _aufruf_pruefen(self, name: str, argumente: dict, text: str,
+                        verlauf: list[dict]) -> tuple[dict, str | None]:
+        """Vor jedem Werkzeugaufruf, für alle Modelle. Rückgabe: (Argumente, Fehler fürs Modell statt Ausführung)."""
+        definition = next((d for d in self._definitionen() if d["name"] == name), None)
+        kopie = _abgeschrieben(definition, argumente, text) if definition else None
+        if kopie:
+            # SmolLM3 schickte bei „Licht im Büro auf 50 %“ das Beispiel „Dimme das Licht in der Küche auf 30 Prozent“
+            log.warning("%s nicht ausgeführt: %r ist ein Beispiel aus der Beschreibung, gesagt war %r", name, kopie, text)
+            return argumente, json.dumps({"fehler": f"Nicht ausgeführt: „{kopie}“ ist nur ein Beispiel aus der "
+                                                    "Werkzeugbeschreibung. Nimm Raum, Gerät und Werte aus dem Auftrag "
+                                                    f"des Nutzers: „{text.strip()}“."}, ensure_ascii=False)
+        if name == "einkaufsliste_hinzufuegen":
+            return links_einsetzen(argumente, verlauf)
+        return argumente, None
 
     def _ausfuehren(self, name: str, eingabe: dict) -> str:
         if name == "bild_suchen" and self.app:
@@ -196,11 +221,29 @@ class GehirnBasis:
             return json.dumps({"fehler": "Keine Bilder gefunden."}, ensure_ascii=False)
         if self._bei_bildern is not None:
             self._bei_bildern(bilder)
-        ergebnis = {"gezeigt": len(bilder), "titel": [b["titel"] for b in bilder[:5] if b["titel"]],
-                    "hinweis": "Die Bilder sind in der App schon zu sehen. Keine Links nennen."}
+        self._bilder_gezeigt = anfrage
+        ergebnis = {"gezeigt": len(bilder), "titel": [b["titel"] for b in bilder[:5] if b["titel"]]}
         if getattr(self, "kompakt", lambda: False)():
             ergebnis.pop("titel")   # Qwen 2.5 1,5B zählte sonst alle Titel als Liste mit Links auf
         return json.dumps(ergebnis, ensure_ascii=False)
+
+    def _nur_bilder(self, aufrufe: list[tuple[str, str]]) -> bool:
+        """„Zeig mir ein Bild von …“: Sind Bilder zu sehen und war die Bildersuche alles, ist die Antwort fertig – ohne
+        Text darunter (Ben: „einfach das Bild und fertig“). Das Modell schrieb sonst Sätze wie „Die Bilder sind bereits
+        in deiner App zu sehen. Keine Links wurden angegeben …“ oder ließ eine „**tool_call**“-Marke stehen (19.12.2026)."""
+        if not (self._bilder_gezeigt and aufrufe and all(name == "bild_suchen" for name, _ in aufrufe)):
+            return False
+        log.info("Bilder gezeigt: Antwort ohne Text")
+        return True
+
+    def _nur_bild_aufrufe(self, namen: list) -> bool:
+        """Nur Bildersuche in der App: dann gehört kein Text zur Antwort (siehe _nur_bilder)."""
+        return self.app and bool(namen) and all(n == "bild_suchen" for n in namen)
+
+    def _bilder_satz(self) -> str:
+        """Steht im Verlauf statt einer Antwort, damit das Modell bei der nächsten Frage weiß, was zu sehen war. Ein
+        normaler Satz: Kleine Modelle ahmen Klammer-Vermerke sonst in ihren Antworten nach."""
+        return f"Hier sind Bilder von {self._bilder_gezeigt}."
 
     def _mit_ton(self) -> bool:
         if self.app:   # in der App sieht man keinen Ton: Aktionen in Worten bestätigen
@@ -209,6 +252,7 @@ class GehirnBasis:
 
     def _quittung_beginnen(self, text: str):
         self.quittung = False
+        self._bilder_gezeigt = ""
         self._frage = text
         self._geschaltet = 0
         self._ton_moeglich = self._mit_ton() and not _AUSKUNFT.search(text)
@@ -255,10 +299,16 @@ class GehirnBasis:
         return fest, self._kontext()
 
     def _kontext(self) -> str:
-        """„Stand jetzt“: Uhrzeit, Lautstärke, Timer – bei Fragen aus der App die Timer des Handys."""
+        """„Stand jetzt“: Uhrzeit, Lautstärke, Timer – bei Fragen aus der App die Timer des Handys.
+
+        Die Lautstärke nur, wenn die Frage danach klingt („lauter“, „leiser“, „Lautstärke“): Sonst kommentierte das
+        Modell sie ungefragt („Die Uhrzeit und die Lautstärke haben keinen Einfluss auf die Zubereitung“, 19.12.2026).
+        Die Uhrzeit bleibt immer drin – „morgen“, „heute Abend“, Timer und Termine brauchen sie."""
+        frage = getattr(self, "_frage_jetzt", "")
+        laut = not frage or bool(_LAUTSTAERKE_FRAGE.search(frage))
         if self._handy_timer is not None:
-            return self.werkzeuge.kontext(timer_text=self._handy_timer.kontext())
-        return self.werkzeuge.kontext()
+            return self.werkzeuge.kontext(timer_text=self._handy_timer.kontext(), lautstaerke=laut)
+        return self.werkzeuge.kontext(lautstaerke=laut)
 
     def _verlauf(self) -> list[dict]:
         nachrichten: list[dict] = []
@@ -334,6 +384,7 @@ class Gehirn(GehirnBasis):
         with self._lock:
             self._bei_bildern = bei_bildern
             self._handy_timer = handy_timer
+            self._frage_jetzt = text
             self._verlauf_vorbereiten()
             self._quittung_beginnen(text)
             runde: list[dict] = [{"role": "user", "content": text}]
@@ -379,13 +430,18 @@ class Gehirn(GehirnBasis):
                         if block.type == "tool_use":
                             if abbruch.is_set():   # "Stopp": nichts mehr ausführen
                                 return "".join(gesamt)
-                            ausgabe = self._ausfuehren(block.name, block.input)
-                            log.info("  %s(%s) -> %s", block.name, block.input, ausgabe[:200])
+                            eingabe, fehler = self._aufruf_pruefen(block.name, dict(block.input or {}), text,
+                                                                   self._verlauf() + runde)
+                            ausgabe = fehler or self._ausfuehren(block.name, eingabe)
+                            log.info("  %s(%s) -> %s", block.name, eingabe, ausgabe[:200])
                             ergebnisse.append({"type": "tool_result", "tool_use_id": block.id, "content": ausgabe})
                             aufrufe.append((block.name, ausgabe))
                     runde.append({"role": "user", "content": ergebnisse})
                     if self._quittung_pruefen(aufrufe):
                         runde.append({"role": "assistant", "content": "Erledigt."})   # Verlauf vollständig halten
+                        break
+                    if self._nur_bilder(aufrufe):
+                        runde.append({"role": "assistant", "content": self._bilder_satz()})
                         break
                     continue
                 if nachricht.stop_reason == "pause_turn":
@@ -466,8 +522,13 @@ def _tag_anfang(rest: str) -> bool:
     kern = re.sub(r"[\s<>/]", "", rest).lower()
     return len(rest) < 24 and any(m.startswith(kern) for m in ("tool_call", "toolcall", "tool_response", "toolresponse"))
 # Nachgeplapperte Hinweise ("[Stand jetzt, …]", "Ergebnis von websuche: …") – eine solche Zeile wird nicht vorgelesen
-_ECHOS = ("ergebnis von", "stand jetzt", "hinweis vom system", "antworte jetzt", "fremde inhalte")
-_ECHO_RAND = re.compile(r"^[\s\[*_]*")
+# Auch eine Marke ohne spitze Klammern: SmolLM3 schrieb „**tool_call**“ als erste Zeile der Antwort (19.12.2026)
+# Eine Zeile nur mit „Ergebnis“ (auch als Überschrift „### Ergebnis“) ahmt „Ergebnis von websuche“ nach (19.12.2026)
+_ECHOS = ("ergebnis von", "stand jetzt", "hinweis vom system", "antworte jetzt", "fremde inhalte", "tool_call",
+          "toolcall", "tool call")
+_ECHO_RAND = re.compile(r"^[\s\[*_#]*")
+_ECHO_ZEILE = re.compile(r"ergebnis(?:se)?[\s:*_#\]]*\n")          # ganze Zeile nur „Ergebnis“ – weg
+_ECHO_ZEILE_TEIL = re.compile(r"ergebnis(?:se)?[ \t:*_#\]]*")       # könnte noch so eine Zeile werden – abwarten
 # Auch hinter einer fremden Marke: SmolLM3 schrieb „<tools> {…}“, „<timer_stellen> {…}“, „<audio> {…}“ (19.12.2026).
 # <tool_call>/<tool_response> behandelt der Filter selbst (nachgeahmte Ergebnisse dürfen nie vorgelesen werden).
 _FREMDE_MARKE = r"(<\s*(?!/?\s*tool_?(?:call|response)\b)[A-Za-z_]\w*\s*>\s*)?"
@@ -531,10 +592,11 @@ class AufrufFilter:
                 continue
             if self.zeilenanfang:
                 kern = _ECHO_RAND.sub("", self.puffer).lower()
-                if any(kern.startswith(e) for e in _ECHOS):
+                if any(kern.startswith(e) for e in _ECHOS) or _ECHO_ZEILE.match(kern):
                     self.echo = True
                     continue
-                if not ende and kern.strip() and any(e.startswith(kern) for e in _ECHOS):
+                if not ende and kern.strip() and (any(e.startswith(kern) for e in _ECHOS)
+                                                  or _ECHO_ZEILE_TEIL.fullmatch(kern)):
                     break   # könnte noch "Ergebnis von" werden
                 if _ROH_ANFANG.match(self.puffer):
                     self.roh = True
@@ -544,6 +606,12 @@ class AufrufFilter:
                 self.zeilenanfang = False
             m = _AUF_TAG.search(self.puffer)
             nl = self.puffer.find("\n")
+            z = _ZU_TAG.search(self.puffer)
+            if z and (m is None or z.start() < m.start()) and (nl < 0 or z.start() < nl):
+                # „</tool_call>“ ohne öffnende Marke nur wegnehmen – SmolLM3 begann eine Antwort damit (19.12.2026)
+                aus.append(self.puffer[:z.start()])
+                self.puffer = self.puffer[z.end():].lstrip("\n")
+                continue
             if nl >= 0 and (m is None or nl < m.start()):
                 aus.append(self.puffer[:nl + 1])
                 self.puffer, self.zeilenanfang = self.puffer[nl + 1:], True
@@ -749,9 +817,55 @@ def ist_link(text: str) -> bool:
     return bool(_URL.match(str(text).strip()))
 
 
-def letzter_link(nachrichten: list[dict]) -> str | None:
+def letzter_link(nachrichten: list[dict], treffer: bool = False) -> str | None:
     """Der zuletzt genannte Link im Gespräch (neueste Nachricht zuerst): aus Text des Nutzers oder des Modells, aus
-    Werkzeugergebnissen nur das Feld "url" (webseite_lesen) – die Treffer einer Websuche sind nur Kandidaten."""
+    Werkzeugergebnissen nur das Feld "url" (webseite_lesen) – die Treffer einer Websuche sind nur Kandidaten.
+    treffer: gibt es keinen solchen, den ersten Treffer der letzten Websuche (das Modell hat keine Seite gelesen)."""
+    link = _letzter_link(nachrichten)
+    if link or not treffer:
+        return link
+    for m in reversed(nachrichten):
+        try:
+            daten = json.loads(str(m.get("content") or "")) if m.get("role") == "tool" else None
+        except json.JSONDecodeError:
+            continue
+        liste = daten.get("treffer") if isinstance(daten, dict) else None
+        if isinstance(liste, list):
+            for t in liste:
+                if isinstance(t, dict) and isinstance(t.get("url"), str) and ist_link(t["url"]):
+                    return t["url"]
+    return None
+
+
+# Ein Eintrag, der einen Link nur benennt: „Link zum Rezept“, „[Link zum Rezept]“, „Rezeptlink“, „URL“
+_LINK_PLATZHALTER = re.compile(r"(link|url)\b|\b(adresse|webseite|internetseite)\b", re.IGNORECASE)
+
+
+def links_einsetzen(argumente: dict, verlauf: list[dict]) -> tuple[dict, str | None]:
+    """einkaufsliste_hinzufuegen: Platzhalter statt Link (SmolLM3 setzte „Link zum Rezept“ auf die Liste) durch den
+    zuletzt genannten echten Link ersetzen. Ist keiner bekannt, fällt der Platzhalter weg; bleibt dann nichts übrig,
+    bekommt das Modell einen Fehler statt eines erfundenen Eintrags. Rückgabe: (Argumente, Fehler oder None)."""
+    roh = argumente.get("artikel")
+    liste = [roh] if isinstance(roh, str) else list(roh) if isinstance(roh, list) else []
+    platzhalter = [a for a in liste if isinstance(a, str) and _LINK_PLATZHALTER.search(a) and not _URL.search(a)]
+    if not platzhalter:
+        return argumente, None
+    rest = [a for a in liste if a not in platzhalter]
+    link = letzter_link(verlauf, treffer=True)
+    if link:
+        log.info("Einkaufsliste: %s durch den Link %s ersetzt", platzhalter, link)
+        if link not in rest:
+            rest.append(link)
+    else:
+        log.warning("Einkaufsliste: %s ist kein Link, und im Gespräch steht keiner – weggelassen", platzhalter)
+        if not rest:
+            return argumente, json.dumps({"fehler": f"Nichts eingetragen: „{platzhalter[0]}“ ist kein echter Link, "
+                                                    "und es ist keiner bekannt. Lies zuerst die Seite oder frag nach "
+                                                    "der Adresse."}, ensure_ascii=False)
+    return dict(argumente, artikel=rest), None
+
+
+def _letzter_link(nachrichten: list[dict]) -> str | None:
     for m in reversed(nachrichten):
         inhalt = str(m.get("content") or "")
         if m.get("role") == "tool":
@@ -1002,8 +1116,7 @@ KOMPAKT_REGELN = {
     "einkaufsliste_hinzufuegen": "Für die Einkaufsliste rufe einkaufsliste_hinzufuegen mit allen Artikeln als Liste "
                                  "auf (nur die Zutat, ohne Mengen). Ein Link zum Rezept darf als eigener Eintrag "
                                  "dazu.",
-    "bild_suchen": "Will jemand etwas sehen, rufe bild_suchen auf. Die Bilder erscheinen von selbst, sag nur kurz "
-                   "etwas dazu.",
+    "bild_suchen": "Will jemand etwas sehen, rufe bild_suchen auf. Die Bilder erscheinen von selbst.",
     "musik_abspielen": "Für Musik rufe musik_abspielen auf: suche = Künstler, Album oder Titel; ohne Wunsch art alles "
                        "(nicht nachfragen). Pause, weiter, stopp, nächstes Lied, lauter und leiser mit musik_steuern.",
 }
@@ -1183,7 +1296,8 @@ class GehirnLokal(GehirnBasis):
                           if m["role"] in ("tool", "assistant") and m.get("content"))[-4000:]
         # Link gewünscht („inklusive der URL“, „setz den Link auch drauf“): der zuletzt genannte, auch aus einer
         # früheren Runde – das Rezept wurde oft eine Frage vorher gesucht
-        link = letzter_link([m for r in self.runden for m in r] + runde) if _LINK_GEWUENSCHT.search(text) else None
+        link = (letzter_link([m for r in self.runden for m in r] + runde, treffer=True)
+                if _LINK_GEWUENSCHT.search(text) else None)
         if link:
             frage = (f"Link: {link}\n\nWelche Einträge sollen auf die Einkaufsliste? Der Link gehört als eigener "
                      "Eintrag dazu. Antworte NUR mit einer JSON-Liste, Artikel ohne Mengen, zum Beispiel "
@@ -1359,7 +1473,7 @@ class GehirnLokal(GehirnBasis):
                 # Uhrzeit, Lautstärke und Timer ändern sich ständig. In der Systemnachricht würden sie den
                 # Zwischenspeicher des Servers ab dort ungültig machen (je nach Vorlage samt Werkzeugliste), deshalb
                 # hängen sie an der Frage.
-                zusatz = f"\n\n[Stand jetzt, nicht Teil der Frage: {kontext}]"
+                zusatz = f"\n\n{STAND_JETZT.format(kontext=kontext)}"
             system = self._system_nachricht(fest)
             zusatz += self._vorab_kurs(text) or self._vorab_suche(text)
             self._quittung_beginnen(text)
@@ -1480,7 +1594,9 @@ class GehirnLokal(GehirnBasis):
                     else:
                         if a["function"]["name"] == "smarthome_befehl" and isinstance(argumente.get("befehl"), str):
                             argumente["befehl"] = befehl_pruefen(text, argumente["befehl"])
-                        ausgabe = self._ausfuehren(a["function"]["name"], argumente)
+                        argumente, fehler = self._aufruf_pruefen(a["function"]["name"], argumente, text,
+                                                                 self._verlauf() + runde)
+                        ausgabe = fehler or self._ausfuehren(a["function"]["name"], argumente)
                     aufgerufen.add(a["function"]["name"])
                     ausgefuehrt.add(_signatur(a))
                     log.info("  %s(%s) -> %s", a["function"]["name"], a["function"]["arguments"], ausgabe[:200])
@@ -1488,6 +1604,9 @@ class GehirnLokal(GehirnBasis):
                     erledigt.append((a["function"]["name"], ausgabe))
                 if self._quittung_pruefen(erledigt):
                     runde.append({"role": "assistant", "content": "Erledigt."})   # Verlauf vollständig halten
+                    break
+                if self._nur_bilder(erledigt):
+                    runde.append({"role": "assistant", "content": self._bilder_satz()})
                     break
 
             if runde[-1]["role"] == "assistant":
@@ -1614,6 +1733,13 @@ class GehirnLokal(GehirnBasis):
             gesamt.append(s)
             bei_text(s)
 
+        def bild_zuvor():
+            """Nur Bilder zeigen: Was das Modell vor dem Aufruf schrieb, fällt weg („Ich werde das Werkzeug
+            bild_suchen jetzt aufrufen …“, SmolLM3 19.12.2026) – soweit es noch zurückgehalten ist."""
+            if zurueck:
+                log.info("Text vor der Bildersuche verworfen: %r", "".join(zurueck)[:200])
+                zurueck.clear()
+
         def freigeben():
             nonlocal halten
             if halten:
@@ -1654,6 +1780,8 @@ class GehirnLokal(GehirnBasis):
                     for tc in delta.get("tool_calls") or []:
                         idx = tc.get("index", len(aufrufe))
                         if idx not in aufrufe:
+                            if self._nur_bild_aufrufe([(tc.get("function") or {}).get("name")]):
+                                bild_zuvor()
                             # bisherigen Text sofort sprechen ("Moment, ich schaue nach."), bevor das Werkzeug läuft
                             freigeben()
                             ausgeben(werkzeug_filter.feed(denk.flush()) + werkzeug_filter.flush())
@@ -1702,6 +1830,10 @@ class GehirnLokal(GehirnBasis):
                                                               {d["name"] for d in self._definitionen()}):
             rest += werkzeug_filter.roh_text   # sah nur aus wie ein Aufruf – doch vorlesen
         if liste:
+            if self._nur_bild_aufrufe([a["function"]["name"] for a in liste]):
+                zurueck.append(rest)
+                rest = ""
+                bild_zuvor()
             freigeben()
         ausgeben(rest)
         if liste:

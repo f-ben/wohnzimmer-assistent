@@ -504,3 +504,48 @@ def test_abgebrochene_verbindung_ohne_traceback(caplog):
             server.handle_error(None, ("127.0.0.1", 2))
     fehler = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(fehler) == 1 and "127.0.0.1" in fehler[0].getMessage()
+
+
+def test_chat_zeigt_fremde_bilder(web):
+    # Regression: Die Bilder der Bildersuche kamen im Chat an, aber die Content-Security-Policy erlaubte nur Bilder
+    # vom Pi selbst (img-src 'self') – der Browser blendete sie still aus, in der App waren sie zu sehen
+    c, *_ = web
+    with urllib.request.urlopen(c.basis + "/", timeout=10) as r:
+        csp = r.headers["Content-Security-Policy"]
+    bilder = next(t for t in csp.split(";") if t.strip().startswith("img-src")).split()
+    assert "https:" in bilder and "http:" in bilder
+    assert "default-src 'self'" in csp and "connect-src 'self'" in csp      # sonst bleibt alles beim Pi
+
+
+def _chat_logik(ausdruck: str):
+    """Führt die reine Chat-Logik der Seite (chatLinks, chatGedaechtnisAb) mit node aus."""
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("node fehlt")
+    seite = (Path(__file__).parent.parent / "assistent" / "web" / "seite.html").read_text(encoding="utf-8")
+    logik = seite.split("// CHAT-LOGIK-ANFANG")[1].split("// CHAT-LOGIK-ENDE")[0]
+    skript = logik + f"\nprocess.stdout.write(JSON.stringify({ausdruck}));"
+    return json.loads(subprocess.run(["node", "-e", skript], capture_output=True, text=True, check=True,
+                                     encoding="utf-8").stdout)
+
+
+def test_chat_links_wie_in_der_app():
+    teile = _chat_logik('chatLinks("Rezept: https://www.einfachbacken.de/rezepte/kuchen. Oder www.chefkoch.de!")')
+    assert teile == [{"text": "Rezept: "},
+                     {"text": "https://www.einfachbacken.de/rezepte/kuchen", "link": "https://www.einfachbacken.de/rezepte/kuchen"},
+                     {"text": ". Oder "}, {"text": "www.chefkoch.de", "link": "https://www.chefkoch.de"}, {"text": "!"}]
+    # Klammer gehört nur dazu, wenn im Link eine aufgeht
+    assert _chat_logik('chatLinks("(siehe https://de.wikipedia.org/wiki/Kuchen_(Gebaeck))")')[1]["link"] == \
+        "https://de.wikipedia.org/wiki/Kuchen_(Gebaeck)"
+    assert _chat_logik('chatLinks("(https://example.org)")')[1]["link"] == "https://example.org"
+    assert _chat_logik('chatLinks("kein Link, nur http://")') == [{"text": "kein Link, nur http://"}]
+
+
+def test_chat_gedaechtnisbalken_wie_in_der_app():
+    runden = "[{ok: true}, {ok: true}, {ok: false}, {ok: true}]"
+    assert _chat_logik(f"chatGedaechtnisAb({runden}, 2, 1000, 0)") == 1      # 2 fertige Runden: ab der zweiten
+    assert _chat_logik(f"chatGedaechtnisAb({runden}, 9, 1000, 0)") == 0
+    assert _chat_logik(f"chatGedaechtnisAb({runden}, 2, 1000, 1000)") is None  # abgelaufen
+    assert _chat_logik(f"chatGedaechtnisAb({runden}, 0, 1000, 0)") is None    # vergessen

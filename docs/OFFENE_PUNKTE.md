@@ -95,6 +95,9 @@ Klingeln der Handy-Timer noch nicht auf dem echten Handy geprüft):
 - **15.** (Nachtrag 2) Links im Chat der App anklickbar. „Setz den Link/die URL/die Adresse auf die Einkaufsliste“:
   Werkzeugbeschreibung erlaubt Links (Nemotron lehnte sie als „keine physischen Artikel“ ab), der Notweg nimmt den
   zuletzt genannten Link mit; gleiche Artikel mit Mengenangabe werden nicht mehr doppelt eingetragen.
+- Prüfung vor jedem Werkzeugaufruf (alle Modelle): abgeschriebene Beispiele werden nicht ausgeführt (SmolLM3 dimmte
+  die Küche statt des Büros), Link-Platzhalter auf der Einkaufsliste werden durch den echten Link ersetzt; eine
+  übrig gebliebene `</tool_call>`-Marke wird nicht mehr angezeigt.
 - **22.** Android-App, Einstellungen: Knopf „Log anzeigen“ (Log-API aus Punkt 21, mit Suche und Teilen).
 - **1a.** Musik vom NAS (`\\192.168.100.250\public\Musik`, SMB): abspielen mit mpv, per Sprache steuern („nächstes
   Lied“, „das letzte Lied nochmal“, „lauter“ …), Reiter „Musik“ in der App, Freigabe und Zugangsdaten im Webinterface.

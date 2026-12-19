@@ -82,11 +82,38 @@ def test_filter_verschluckt_nachgeahmte_ergebnisse_und_hinweise():
     assert raus.strip() == "Das Licht ist aus."
 
 
+def test_filter_verschluckt_fette_tool_call_marke():
+    # SmolLM3 (19.12.2026): „**tool_call**“ stand als erste Zeile in der Antwort der App
+    raus, _ = _filtern("**tool", "_call**\n", "Hier ist der Kuchen.")
+    assert raus.strip() == "Hier ist der Kuchen."
+    raus, _ = _filtern("Tool call\nOkay.")
+    assert raus.strip() == "Okay."
+    assert _filtern("Toolbox ist ein Wort.")[0] == "Toolbox ist ein Wort."
+
+
+def test_filter_verschluckt_ueberschrift_ergebnis():
+    # SmolLM3 nach einer Websuche (19.12.2026): „### Ergebnis“ als erste Zeile der Antwort
+    raus, _ = _filtern("### Ergeb", "nis\n", "Heute gibt es Neues über Otto Waalkes.")
+    assert raus.strip() == "Heute gibt es Neues über Otto Waalkes."
+    assert _filtern("**Ergebnisse:**\nZwei Treffer.")[0].strip() == "Zwei Treffer."
+    # ein echter Satz mit „Ergebnis“ bleibt
+    assert _filtern("Ergebnis: Bayern gewinnt 2 zu 1.")[0] == "Ergebnis: Bayern gewinnt 2 zu 1."
+    assert _filtern("Ergebnisse gibt es morgen.")[0] == "Ergebnisse gibt es morgen."
+
+
 def test_filter_haelt_zeile_zurueck_die_wie_ein_aufruf_beginnt():
     # Nemotron ohne Denkphase: "websuche{anfrage:<|"|>…<|"|>}"
     raus, f = _filtern("Moment.\n", 'websuche{anfrage:<|"|>raumfahrt<|"|>,zeitraum:<|"|>woche<|"|>}')
     assert raus.strip() == "Moment."
     assert aufrufe_aus_text(f.roh_text, NAMEN) == [("websuche", {"anfrage": "raumfahrt", "zeitraum": "woche"})]
+
+
+def test_filter_verschluckt_schliessende_marke_ohne_oeffnende():
+    # SmolLM3 begann eine Antwort mit „</tool_call>“ – sie stand so in der App (19.12.2026)
+    raus, f = _filtern("</tool", "_call>\nIch habe die Zutaten auf die Einkaufsliste gesetzt.")
+    assert raus == "Ich habe die Zutaten auf die Einkaufsliste gesetzt." and f.aufrufe_text == []
+    raus, _ = _filtern("Erledigt.</tool_call> Sonst noch was?")
+    assert raus == "Erledigt. Sonst noch was?"
 
 
 def test_aufrufe_aus_text_formate():
@@ -302,6 +329,60 @@ def test_einkaufsliste_notweg_ohne_link_wunsch_haengt_keinen_an(cfg):
     g.fragen("Setz Mehl auf die Einkaufsliste", lambda t: None)
     assert w._w_einkaufsliste_anzeigen()["artikel"] == ["Mehl"]
     assert "https://a.de" not in api.anfragen[2]["messages"][-1]["content"]
+
+
+def test_abgeschriebenes_beispiel_wird_nicht_ausgefuehrt(cfg):
+    # SmolLM3 schickte bei „Licht im Büro auf 50 %“ das Beispiel aus der Beschreibung – die Küche ging auf 30 %.
+    # Gilt für alle Modelle, auch bei echten (nativen) Werkzeugaufrufen.
+    g, api, _, befehle = _gehirn(cfg, [
+        _aufrufe(("smarthome_befehl", {"befehl": "Dimme das Licht in der Küche auf 30 Prozent"})),
+        _aufrufe(("smarthome_befehl", {"befehl": "Stell das Licht im Büro auf 50 Prozent"})),
+        _text("Erledigt."),
+    ], ha=True)
+    g.fragen("stell das Licht im Büro auf 50 %", lambda t: None)
+    assert befehle == ["Stell das Licht im Büro auf 50 Prozent"]
+    rueckmeldung = next(m["content"] for m in api.anfragen[1]["messages"] if m["role"] == "tool")
+    assert "Beispiel" in rueckmeldung and "Büro auf 50 %" in rueckmeldung
+
+
+def test_beispiel_selbst_gesagt_wird_ausgefuehrt(cfg):
+    g, _, _, befehle = _gehirn(cfg, [
+        _aufrufe(("smarthome_befehl", {"befehl": "Dimme das Licht in der Küche auf 30 Prozent"})), _text("Ok.")],
+        ha=True)
+    g.fragen("Dimme das Licht in der Küche auf 30 Prozent", lambda t: None)
+    assert befehle == ["Dimme das Licht in der Küche auf 30 Prozent"]
+
+
+def test_link_platzhalter_wird_durch_suchtreffer_ersetzt(cfg):
+    # SmolLM3 las keine Seite und setzte wörtlich „Link zum Rezept“ auf die Liste
+    g, _, w, _ = _gehirn(cfg, [
+        _aufrufe(("einkaufsliste_hinzufuegen", {"artikel": ["Link zum Rezept: [Link zum Rezept]"]})), _text("Ok.")])
+    g.runden = [[{"role": "user", "content": "Such ein Rezept für Apfelkuchen"},
+                 {"role": "tool", "tool_call_id": "1", "content": json.dumps({"treffer": [
+                     {"titel": "Gedeckter Apfelkuchen", "url": "https://www.backenmachtgluecklich.de/apfelkuchen.html"},
+                     {"titel": "TikTok", "url": "https://www.tiktok.com/x"}]})},
+                 {"role": "assistant", "content": "1. Gedeckter Apfelkuchen: [Link zum Rezept]"}]]
+    g.letzte_aktivitaet = __import__("time").monotonic()
+    g.fragen("ja den Link bitte auch auf die Einkaufsliste", lambda t: None)
+    assert w._w_einkaufsliste_anzeigen()["artikel"] == ["https://www.backenmachtgluecklich.de/apfelkuchen.html"]
+
+
+def test_link_platzhalter_ohne_bekannten_link(cfg):
+    g, api, w, _ = _gehirn(cfg, [_aufrufe(("einkaufsliste_hinzufuegen", {"artikel": ["Rezeptlink"]})),
+                                 _text("Ich kenne keinen Link.")])
+    g.fragen("Setz den Link zum Rezept auf die Einkaufsliste", lambda t: None)
+    assert w._w_einkaufsliste_anzeigen()["artikel"] == []
+    assert "kein echter Link" in next(m["content"] for m in api.anfragen[1]["messages"] if m["role"] == "tool")
+
+
+def test_links_einsetzen_laesst_echte_links_und_artikel_in_ruhe():
+    from assistent.gehirn import links_einsetzen
+    arg = {"artikel": ["Milch", "Rezept: https://a.de/x", "Adresse"]}
+    neu, fehler = links_einsetzen(arg, [{"role": "assistant", "content": "Siehe https://b.de/rezept"}])
+    assert fehler is None and neu["artikel"] == ["Milch", "Rezept: https://a.de/x", "https://b.de/rezept"]
+    assert links_einsetzen({"artikel": ["Milch", "Linsen"]}, []) == ({"artikel": ["Milch", "Linsen"]}, None)
+    neu, fehler = links_einsetzen({"artikel": ["Mehl", "URL"]}, [])
+    assert fehler is None and neu["artikel"] == ["Mehl"]          # kein Link bekannt: Platzhalter fällt weg
 
 
 def test_kompaktregel_erlaubt_link():

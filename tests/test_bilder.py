@@ -15,7 +15,7 @@ from assistent import steuerung  # noqa: E402
 from assistent.config import STANDARD, _mischen  # noqa: E402
 from assistent.gehirn import BILD_WERKZEUG, OHNE_BILDSCHIRM, gehirn_erstellen  # noqa: E402
 from assistent.werkzeuge import Werkzeuge  # noqa: E402
-from test_lokal import Attrappe, _aufrufe, _text  # noqa: E402
+from test_lokal import Attrappe, _aufrufe, _sse, _text  # noqa: E402
 from test_steuerung import _assistent, _ereignisse, _post  # noqa: E402
 
 
@@ -125,13 +125,68 @@ def test_app_frage_mit_bildern_von_anfang_bis_ende(cfg, monkeypatch):
     g = gehirn_erstellen(cfg, w)
     g.app = True
     gezeigt, text = [], []
-    assert g.fragen("Zeig mir ein Bild von einem Hund", text.append, bei_bildern=gezeigt.append) == \
-        "Hier sind ein paar Hunde."
+    # Nur die Bilder, kein Text darunter („einfach das Bild und fertig“) – das Modell wird nicht noch einmal gefragt
+    assert g.fragen("Zeig mir ein Bild von einem Hund", text.append, bei_bildern=gezeigt.append) == ""
+    assert len(api.anfragen) == 1 and "".join(text).strip() == ""
     assert [b["bild"] for b in gezeigt[0]] == ["https://b.test/0.jpg", "https://b.test/1.jpg"]
-    werkzeug_antwort = api.anfragen[1]["messages"][-1]
-    assert werkzeug_antwort["role"] == "tool" and json.loads(werkzeug_antwort["content"])["gezeigt"] == 2
-    assert "https://" not in werkzeug_antwort["content"]
     assert "bild_suchen" in [t["function"]["name"] for t in api.anfragen[0]["tools"]]
+    # Im Verlauf steht, was zu sehen war (ein normaler Satz), das Werkzeug-Ergebnis ohne Adressen und ohne Hinweis
+    runde = g.runden[-1]
+    werkzeug_antwort = runde[-2]
+    assert werkzeug_antwort["role"] == "tool" and json.loads(werkzeug_antwort["content"])["gezeigt"] == 2
+    assert "https://" not in werkzeug_antwort["content"] and "hinweis" not in werkzeug_antwort["content"]
+    assert runde[-1] == {"role": "assistant", "content": "Hier sind Bilder von Hund."}
+
+
+def _bild_gehirn(cfg, monkeypatch, antworten):
+    monkeypatch.setenv("LOKAL_API_KEY", "x")
+    api = Attrappe(antworten)
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "duckduckgo"
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    w.bilder_suchen = lambda anfrage, anzahl: [{"bild": "https://b.test/1.jpg", "vorschau": "", "titel": "Kuchen",
+                                                "seite": "", "quelle": "b.test"}]
+    g = gehirn_erstellen(cfg, w)
+    g.app = True
+    return g, api
+
+
+def test_nur_bild_auch_wenn_das_modell_vorher_redet(cfg, monkeypatch):
+    # Regression aus dem Log (SmolLM3, 19.12.2026): erst ohne Aufruf „Ich kann das Bild nicht direkt anzeigen …“,
+    # nach der Erinnerung „Ich habe den Fehler bemerkt und werde das Werkzeug "bild_suchen" jetzt aufrufen …“ samt
+    # Aufruf – dieser Satz stand dann allein über dem Bild
+    g, api = _bild_gehirn(cfg, monkeypatch, [
+        _text("Ich kann das Bild des Rezepts nicht direkt anzeigen: https://www.chefkoch.de/rezepte/1/Kuchen.html"),
+        _text('Ich habe den Fehler bemerkt und werde das Werkzeug "bild_suchen" jetzt aufrufen:\n',
+              '<tool_call>\n{"name": "bild_suchen", "arguments": {"anfrage": "Erdbeerkuchen Chefkoch"}}\n</tool_call>'),
+    ])
+    text, bilder = [], []
+    assert g.fragen("zeig mir ein bild vom chefkoch rezept", text.append, bei_bildern=bilder.append) == ""
+    assert "".join(text).strip() == "" and len(bilder) == 1 and len(api.anfragen) == 2
+
+
+def test_nur_bild_mit_nativem_aufruf_und_text_davor(cfg, monkeypatch):
+    stuecke = [{"choices": [{"index": 0, "delta": {"content": "Moment, ich suche ein Bild."}}]},
+               {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "c0", "type": "function",
+                "function": {"name": "bild_suchen", "arguments": json.dumps({"anfrage": "Kuchen"})}}]}}]},
+               {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}]
+    g, api = _bild_gehirn(cfg, monkeypatch, [_sse(stuecke)])
+    text = []
+    assert g.fragen("Zeig mir ein Bild von einem Kuchen", text.append, bei_bildern=lambda b: None) == ""
+    assert "".join(text).strip() == ""
+
+
+def test_ohne_gefundene_bilder_antwortet_das_modell(cfg, monkeypatch):
+    monkeypatch.setenv("LOKAL_API_KEY", "x")
+    api = Attrappe([_aufrufe(("bild_suchen", {"anfrage": "xyz"})), _text("Dazu habe ich keine Bilder gefunden.")])
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "duckduckgo"
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    w.bilder_suchen = lambda anfrage, anzahl: []
+    g = gehirn_erstellen(cfg, w)
+    g.app = True
+    assert g.fragen("Zeig mir ein Bild von xyz", lambda t: None, bei_bildern=lambda b: None) == \
+        "Dazu habe ich keine Bilder gefunden."
 
 
 def test_nichts_gefunden_ehrlich_melden(cfg):
@@ -158,6 +213,24 @@ class BilderGehirn:
         bei_bildern([{"bild": "https://b.test/1.jpg", "vorschau": "https://b.test/1k.jpg", "titel": "Hund",
                       "seite": "https://b.test/", "quelle": "b.test"}])
         return "Hier sind ein paar Hunde."
+
+
+class NurBilderGehirn(BilderGehirn):
+    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None):
+        bei_bildern([{"bild": "https://b.test/1.jpg", "vorschau": "", "titel": "Kuchen", "seite": "", "quelle": "b.test"}])
+        return ""
+
+
+def test_nur_bilder_ohne_erledigt(tmp_path):
+    # „Zeig mir ein Bild von dem Chefkoch-Rezept“: nur das Bild – kein „Erledigt.“ als Text darüber
+    a = _assistent(tmp_path, gehirn=NurBilderGehirn())
+    s = steuerung.steuerung_starten(a, 0)
+    try:
+        status, _, roh = _post(f"http://127.0.0.1:{s.server_port}/fragen", {"text": "Zeig mir ein Bild"})
+    finally:
+        s.shutdown()
+    e = _ereignisse(roh)
+    assert [n for n, _ in e] == ["bilder", "fertig"] and e[1][1]["antwort"] == ""
 
 
 def test_ereignis_bilder_ueber_steuerung_und_app(tmp_path):

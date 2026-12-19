@@ -98,7 +98,7 @@ data: {"bilder": [{"bild": "https://…/hund.jpg", "vorschau": "https://…/klei
                    "seite": "https://pixabay.com/…", "quelle": "pixabay.com"}]}
 ```
 
-Nur http(s)-Adressen, höchstens 12 Bilder. Das Handy lädt sie direkt aus dem Netz (nicht über den Pi).
+Nur http(s)-Adressen, höchstens 12 Bilder. Das Handy lädt sie direkt aus dem Netz (nicht über den Pi). Bei einer reinen Bilderfrage („Zeig mir ein Bild von …“) ist `antwort` in `fertig` leer – dann nur die Bilder zeigen, ohne Text.
 
 ### Timer auf dem Handy
 

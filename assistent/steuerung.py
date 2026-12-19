@@ -301,8 +301,11 @@ def fragen(a, text: str, laut: bool, senden: Callable[[str, dict], None], kachel
             splitter.feed(teil)
         schicken("text", {"text": teil})
 
+    gezeigt = []
+
     def bei_bildern(bilder: list[dict]):
         # Bilder vor dem restlichen Text: Die App zeigt sie unter der Antwort, sobald sie da sind
+        gezeigt.extend(bilder)
         schicken("bilder", {"bilder": bilder})
 
     zusatz = {}
@@ -322,12 +325,12 @@ def fragen(a, text: str, laut: bool, senden: Callable[[str, dict], None], kachel
         return
     if abbruch.is_set():
         return
-    if not antwort:          # nur Werkzeuge, kein Text: trotzdem etwas anzeigen
+    if not antwort and not gezeigt:   # nur Werkzeuge, kein Text: trotzdem etwas anzeigen (Bilder reichen allein)
         antwort = "Erledigt."
         bei_text(antwort)
     if splitter is not None:
         splitter.flush()
-    log.info("%s (App): %s", a.cfg["assistent"]["name"], antwort)
+    log.info("%s (App): %s", a.cfg["assistent"]["name"], antwort or f"({len(gezeigt)} Bilder, ohne Text)")
     daten = {"antwort": antwort}
     try:
         daten["gedaechtnis"] = app_gehirn(a).gedaechtnis()   # die App zeigt damit den Balken „das weiß der Assistent noch“

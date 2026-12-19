@@ -128,7 +128,7 @@ def test_systemnachricht_bleibt_gleich_trotz_neuer_uhrzeit(cfg, monkeypatch):
     cfg["websuche"]["anbieter"] = "aus"
     w = Werkzeuge(cfg, ansage=lambda t: None)
     stand = iter(["Jetzt ist 21:19 Uhr.", "Jetzt ist 21:23 Uhr."])
-    monkeypatch.setattr(w, "kontext", lambda: next(stand))
+    monkeypatch.setattr(w, "kontext", lambda **_: next(stand))
     g = GehirnLokal(cfg, w)
     g.fragen("Wie geht's dir?", lambda t: None)
     g.fragen("Und jetzt?", lambda t: None)
@@ -136,6 +136,25 @@ def test_systemnachricht_bleibt_gleich_trotz_neuer_uhrzeit(cfg, monkeypatch):
     assert erste[0] == zweite[0] and "21:19" not in erste[0]["content"]
     assert "21:19" in erste[-1]["content"] and "21:23" in zweite[-1]["content"]
     assert zweite[1] == {"role": "user", "content": "Wie geht's dir?"}   # im Verlauf nur die Frage
+
+
+def test_lautstaerke_nur_bei_fragen_danach_und_stand_jetzt_als_hintergrund(cfg):
+    # Regression: Unter einem Rezept schrieb das Modell „Bitte beachte, dass die Uhrzeit und die Lautstärke keinen
+    # Einfluss auf die Zubereitung des Kuchens haben.“ – die Lautstärke stand bei jeder Frage dabei (19.12.2026)
+    from types import SimpleNamespace
+
+    api = Attrappe([_text("Hier das Rezept."), _text("Lauter.")])
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "aus"
+    w = Werkzeuge(cfg, ansage=lambda t: None, lautsprecher=SimpleNamespace(lautstaerke=40))
+    g = GehirnLokal(cfg, w)
+    g.fragen("Gib mir das Rezept von einfach backen mit Link", lambda t: None)
+    g.fragen("Mach etwas lauter", lambda t: None)
+    rezept, lauter = (a["messages"][-1]["content"] for a in api.anfragen)
+    assert "Lautstärke" not in rezept and "Jetzt ist" in rezept          # Uhrzeit bleibt (morgen, Timer, Termine)
+    assert "Lautstärke: 40 Prozent." in lauter
+    assert "nur Hintergrund" in rezept and "nie erwähnen" in rezept
+    assert "Lautstärke: 40 Prozent." in w.kontext()                     # ohne Frage (Systemprompt-Anzeige): alles
 
 
 def test_falscher_schluessel_gibt_verstaendlichen_fehler(cfg):

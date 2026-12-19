@@ -32,7 +32,8 @@ lokal:
 
 Anforderungen an den Server: `/v1/chat/completions` mit **Streaming**. Getestet mit Basalt + Qwen4 (MoE,
 ~3 B aktiv) und auf Unsloth Studio (llama.cpp) mit SmolLM3-3B, Nemotron-3.5-Bolt-E4B, Qwen2.5-1.5B und
-LFM2.5-24B-A2B. `<think>…</think>` im Text und `reasoning_content` werden herausgefiltert und nie vorgelesen.
+LFM2.5-24B-A2B. `<think>…</think>` im Text und `reasoning_content` werden herausgefiltert und nie vorgelesen, ebenso übrig
+gebliebene Marken wie ein einzelnes `</think>` oder `</tool_call>`.
 
 #### Andere und kleine Modelle
 
@@ -48,7 +49,7 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   nacktes JSON, JSON hinter fremden Marken (`<tools> {…}`, `<timer_stellen> {…}`), einfache Anführungszeichen und
   `name{schluessel: wert}`. Jeder solche Aufruf wird gegen das Schema des Werkzeugs geprüft (unbekannte Felder weg,
   Typen angeglichen); passt er nicht, wird er nicht ausgeführt. Nichts davon wird vorgelesen, ebenso wenig nachgeplapperte Hinweise
-  wie „[Stand jetzt …]“ oder „Ergebnis von websuche“. Gleiche Aufrufe in einer Antwort laufen nur einmal (höchstens 6).
+  wie „[Stand jetzt …]“, „Ergebnis von websuche“, eine Zeile nur mit „### Ergebnis“ oder eine Marke `**tool_call**`. Gleiche Aufrufe in einer Antwort laufen nur einmal (höchstens 6).
 - **Ein Werkzeug pro Runde** (nur Kompaktmodus): Schreibt ein kleines Modell mehrere Aufrufe in eine Antwort, läuft
   nur der erste; danach sieht es das Ergebnis und entscheidet neu. Aufrufe, die in dieser Frage schon liefen, werden
   übersprungen; wiederholt es nur noch Altes, wird es einmal gebeten zu antworten, sonst ist Schluss. SmolLM3 schrieb
@@ -78,8 +79,8 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   Home Assistant Assist, eine Websuche mit dem Thema aus dem Satz, eine Bildersuche, Musik („Spiel The Prodigy“ →
   `musik_abspielen` mit „The Prodigy“, „Spiel Musik“ → Zufall, „nächstes Lied“/„Musik aus“ → `musik_steuern`) oder,
   für die Einkaufsliste, eine zweite Anfrage nur nach einer JSON-Liste der Artikel. Steht im Satz „Link“, „URL“
-  oder „Adresse“, kommt der zuletzt genannte Link dazu (auch aus der Frage davor; von Werkzeugen zählt nur die
-  gelesene Seite, nicht die Suchtreffer) – vergisst das Modell ihn in der Liste, hängt das Gehirn ihn an. Ohne Notweg sagt es ehrlich, dass es nicht geklappt hat.
+  oder „Adresse“, kommt der zuletzt genannte Link dazu (auch aus der Frage davor; von Werkzeugen zählt die
+  gelesene Seite, erst ohne sie der erste Suchtreffer) – vergisst das Modell ihn in der Liste, hängt das Gehirn ihn an. Ohne Notweg sagt es ehrlich, dass es nicht geklappt hat.
   Rückfragen („Welches Licht?“) gehen sofort durch.
 - **Allgemeine Werkzeugwahl** (nur Kompaktmodus): Antwortet das Modell ohne Werkzeugaufruf, obwohl zur Frage passende
   Werkzeuge gehören (Gruppen wie beim Kompaktmodus, die Websuche zählt nicht), wird der Text zurückgehalten und das
@@ -94,6 +95,14 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   Satzmuster für einzelne Modelle.
 - **Richtungsprüfung**: Schickt das Modell bei „Licht im Büro aus“ den Befehl „… an“ (einmal bei LFM 2.5
   passiert), geht der gesagte Satz an Home Assistant. Gilt nur für Sätze mit einer einzigen Aktion.
+- **Prüfung vor jedem Werkzeugaufruf** (alle Modelle, auch Claude und native Aufrufe, `_aufruf_pruefen`):
+  - *Abgeschriebene Beispiele* werden nicht ausgeführt (dieselbe Regel wie bei der Werkzeugwahl). SmolLM3 schickte
+    bei „Licht im Büro auf 50 %“ das Beispiel „Dimme das Licht in der Küche auf 30 Prozent“ – die Küche ging an.
+    Das Modell bekommt stattdessen den Hinweis, Raum und Werte aus dem gesagten Satz zu nehmen.
+  - *Link-Platzhalter auf der Einkaufsliste* („Link zum Rezept“, „[Link …]“, „Rezeptlink“, „URL“, „Adresse“ ohne
+    echte Adresse) werden durch den zuletzt genannten echten Link ersetzt: gelesene Seite, sonst der erste Treffer
+    der letzten Websuche. Ist keiner bekannt, fällt der Platzhalter weg; bleibt nichts übrig, bekommt das Modell
+    einen Fehler statt eines erfundenen Eintrags.
 
 Prüfstand mit echten Modellen (Dezember 2026) – einfache Frage, Websuche mit Zusammenfassung, Licht an/aus,
 „Rezept für Apfelkuchen suchen und Zutaten auf die Einkaufsliste“, Bilder in der App:
@@ -155,6 +164,10 @@ Am besten läuft sie über **SearXNG im Heimnetz**: keine Cloud, keine Drosselun
   `safesearch=1`, sonst `ddgs` Bildsuche, `safesearch=moderate`), Bild-Proxy-Adressen von SearXNG werden absolut.
   Die Bilder gehen als Ereignis `bilder` an die App; das Modell bekommt nur Anzahl und Titel, keine Adressen.
   Log: `Bildersuche: 8 Bilder von searxng für 'Hund'`.
+  Sind Bilder zu sehen und war die Bildersuche der einzige Aufruf, ist die Antwort damit fertig: **nur die Bilder,
+  kein Text** (das Modell wird nicht noch einmal gefragt; Log `Bilder gezeigt: Antwort ohne Text`). Im Verlauf steht
+  dafür „Hier sind Bilder von …“, damit Rückfragen wissen, was zu sehen war. Findet die Suche nichts, antwortet das
+  Modell wie gewohnt.
 
 ### SearXNG einrichten (Docker auf dem Server)
 
@@ -198,7 +211,14 @@ dafür kommen `APP_HINWEIS` (gelesen statt gehört) und `APP_BILDER_HINWEIS` (Bi
 Eine eigene `systemprompt.txt` behält diese Zeile am besten wörtlich, dann wird sie in der App ebenso entfernt.
 Dazu kommt pro Anfrage ein Kontext (Datum/Uhrzeit, Lautstärke, laufende Timer). Das lokale Gehirn hängt ihn an
 die Frage, nicht an die Systemnachricht: Die bleibt so von Frage zu Frage gleich, und der Server kann sie aus dem
-Zwischenspeicher nehmen. Ob das hilft, zeigt im Log `erstes Wort nach`.
+Zwischenspeicher nehmen. Ob das hilft, zeigt im Log `erstes Wort nach`. Im Verlauf bleibt nur die Frage stehen, der
+Kontext hängt immer nur an der aktuellen.
+
+Warum der Kontext nötig ist: Das Modell kennt weder Datum noch Uhrzeit („morgen“, „heute Abend“, Timer, Termine,
+Erinnerungen). Die **Lautstärke** kommt nur mit, wenn die Frage danach klingt („lauter“, „leiser“, „Lautstärke“) –
+für „etwas lauter“ muss das Modell den jetzigen Wert kennen. Der Zusatz ist als `[Stand jetzt – nur Hintergrund …
+nie erwähnen: …]` markiert (`STAND_JETZT`). Vorher stand die Lautstärke an jeder Frage, und unter einem Rezept schrieb
+das Modell „Bitte beachte, dass die Uhrzeit und die Lautstärke keinen Einfluss auf die Zubereitung haben.“
 
 | Ziel | Weg |
 |---|---|
