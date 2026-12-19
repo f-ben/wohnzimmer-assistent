@@ -39,6 +39,15 @@ Die Nummern bleiben fest, auch wenn Punkte erledigt sind.
 
   Stand jetzt (19.12.2026): Musik läuft immer auf dem Pi, egal von wo gestartet; der Reiter „Musik“ ist nur die
   Fernbedienung.
+- **27.** Prüfen, ob es sinnvoll ist, die Musikdatenbank von der KI erstellen zu lassen: Ordner- und Dateinamen
+  weichen ab und sind durcheinander.
+  - Vorab-Notiz zum Vergleich: zuerst die Tags in den Dateien (ID3 usw., z. B. über `mutagen`), dann für Dateien
+    ohne brauchbare Tags ein akustischer Fingerabdruck (AcoustID/MusicBrainz, wie bei MusicBrainz Picard) –
+    beides ist verlässlicher als eine KI. Die KI nur für den Rest einsetzen, einmalig (auf Basalt statt dem Pi)
+    und mit gespeichertem Ergebnis.
+- **28.** SmolLM (SmolLM3-3B) nochmal gründlich testen: Es gibt Werkzeugaufrufe manchmal als Text zurück, statt sie
+  auszuführen, schaltet dann nicht usw. (Nachtrag zu Punkt 14; dort galt es als geprüft.) Werkzeug für die
+  Tests: `python -m assistent.pruefstand` (schaltet wirklich!).
 
 ## Als Nächstes
 
