@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from assistent.config import STANDARD, _mischen
-from assistent.gehirn import DenkFilter, GehirnLokal, gehirn_erstellen
+from assistent.gehirn import DenkFilter, GehirnLokal, GehirnOpenAI, gehirn_erstellen
 from assistent.sprechen import SatzSplitter
 from assistent.werkzeuge import Werkzeuge
 
@@ -82,7 +82,7 @@ def test_text_ohne_denken_und_anfrageformat(cfg, monkeypatch):
     a = api.anfragen[0]
     assert a["model"] == "Qwen4-35B-A3B" and a["stream"] is True and a["reasoning_effort"] == "none"
     assert a["messages"][0]["role"] == "system" and "Internetzugang" in a["messages"][0]["content"]
-    assert a["messages"][-1] == {"role": "user", "content": "Wie spät ist es?"}
+    assert a["messages"][-1]["content"].startswith("Wie spät ist es?\n\n[Stand jetzt")
     assert {t["function"]["name"] for t in a["tools"]} >= {"timer_stellen", "wetter"}
     assert api.koepfe[0]["Authorization"] == "Bearer geheim"
 
@@ -117,8 +117,25 @@ def test_werkzeugaufruf_in_stuecken_und_verlauf(cfg):
     g.fragen("Wie lange noch?", lambda t: None)
     dritte = api.anfragen[2]["messages"]
     assert [m["role"] for m in dritte] == ["system", "user", "assistant", "tool", "assistant", "user"]
-    assert "Laufende Timer" in dritte[0]["content"]
+    assert "Laufende Timer" in dritte[-1]["content"] and "Laufende Timer" not in dritte[0]["content"]
     w.ausfuehren("timer_loeschen", {"name": "alle"})
+
+
+def test_systemnachricht_bleibt_gleich_trotz_neuer_uhrzeit(cfg, monkeypatch):
+    # Mit der Uhrzeit in der Systemnachricht rechnete der Server bei jeder neuen Frage von vorn (3 bis 5 s Wartezeit)
+    api = Attrappe([_text("Gut."), _text("Auch gut.")])
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "aus"
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    stand = iter(["Jetzt ist 21:19 Uhr.", "Jetzt ist 21:23 Uhr."])
+    monkeypatch.setattr(w, "kontext", lambda: next(stand))
+    g = GehirnLokal(cfg, w)
+    g.fragen("Wie geht's dir?", lambda t: None)
+    g.fragen("Und jetzt?", lambda t: None)
+    erste, zweite = (a["messages"] for a in api.anfragen)
+    assert erste[0] == zweite[0] and "21:19" not in erste[0]["content"]
+    assert "21:19" in erste[-1]["content"] and "21:23" in zweite[-1]["content"]
+    assert zweite[1] == {"role": "user", "content": "Wie geht's dir?"}   # im Verlauf nur die Frage
 
 
 def test_falscher_schluessel_gibt_verstaendlichen_fehler(cfg):
@@ -130,6 +147,68 @@ def test_falscher_schluessel_gibt_verstaendlichen_fehler(cfg):
     with pytest.raises(httpx.HTTPStatusError) as fehler:
         g.fragen("Hallo", lambda t: None)
     assert "LOKAL_API_KEY" in Assistent._fehlertext(fehler.value)
+
+
+@pytest.fixture
+def cfg_openai(cfg, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai")
+    monkeypatch.setenv("LOKAL_API_KEY", "nur-fuer-den-eigenen-server")
+    cfg["gehirn"] = "openai"
+    cfg["websuche"]["anbieter"] = "aus"
+    return cfg
+
+
+def test_openai_anfrageformat_und_schluessel(cfg_openai):
+    """OpenAI (Cloud): eigener Schlüssel, max_completion_tokens statt max_tokens (Denkmodelle lehnen max_tokens ab),
+    und der Schlüssel des eigenen Servers geht nie dorthin."""
+    api = Attrappe([_text("Es ist halb drei.")])
+    cfg_openai["openai"]["url"] = api.url
+    cfg_openai["openai"]["modell"] = "gpt-4.1-mini"
+    cfg_openai["openai"]["extra"] = {"reasoning_effort": "minimal"}
+    g = gehirn_erstellen(cfg_openai, Werkzeuge(cfg_openai, ansage=lambda t: None))
+    assert isinstance(g, GehirnOpenAI) and "OpenAI (Cloud)" in g.beschreibung
+    assert g.fragen("Wie spät ist es?", lambda t: None) == "Es ist halb drei."
+    a = api.anfragen[0]
+    assert a["model"] == "gpt-4.1-mini" and a["stream"] is True and a["max_completion_tokens"] == 800
+    assert "max_tokens" not in a and a["reasoning_effort"] == "minimal"
+    assert {t["function"]["name"] for t in a["tools"]} >= {"timer_stellen", "wetter"}
+    assert api.koepfe[0]["Authorization"] == "Bearer sk-openai"
+
+
+def test_openai_wird_nicht_aufgewaermt(cfg_openai):
+    """Aufwärmen kostet bei einer Cloud Geld und scheitert bei Denkmodellen (max 1 Token)."""
+    api = Attrappe([_text("Hallo.")])
+    cfg_openai["openai"]["url"] = api.url
+    g = gehirn_erstellen(cfg_openai, Werkzeuge(cfg_openai, ansage=lambda t: None))
+    assert getattr(g, "aufwaermen", None) is None
+    assert not api.anfragen
+
+
+def test_openai_ohne_schluessel_warnt_beim_start(cfg_openai, monkeypatch, caplog):
+    monkeypatch.delenv("OPENAI_API_KEY")
+    GehirnOpenAI(cfg_openai, Werkzeuge(cfg_openai, ansage=lambda t: None))
+    assert "OPENAI_API_KEY fehlt" in caplog.text
+
+
+def test_openai_nutzt_die_eigene_websuche(cfg_openai):
+    """Wie beim eigenen Server: Claude-Websuche gibt es hier nicht, gesucht wird mit DuckDuckGo bzw. SearXNG."""
+    cfg_openai["websuche"]["anbieter"] = "duckduckgo"
+    w = Werkzeuge(cfg_openai, ansage=lambda t: None)
+    assert w.web_aktiv
+
+
+def test_openai_fehlertexte():
+    from assistent.__main__ import Assistent
+
+    def fehler(code, host="api.openai.com"):
+        req = httpx.Request("POST", f"https://{host}/v1/chat/completions")
+        return httpx.HTTPStatusError("x", request=req, response=httpx.Response(code, request=req))
+
+    assert "OPENAI_API_KEY" in Assistent._fehlertext(fehler(401))
+    assert "Guthaben" in Assistent._fehlertext(fehler(429))
+    assert "Modell" in Assistent._fehlertext(fehler(404))
+    assert "LOKAL_API_KEY" in Assistent._fehlertext(fehler(401, "basalt"))     # eigener Server wie bisher
+    assert "Modell" not in Assistent._fehlertext(fehler(404, "basalt"))
 
 
 def test_server_nicht_erreichbar(cfg):
@@ -145,6 +224,23 @@ def test_server_nicht_erreichbar(cfg):
 def test_ohne_url_klare_meldung(cfg):
     with pytest.raises(RuntimeError, match="lokal.url"):
         GehirnLokal(cfg, Werkzeuge(cfg, ansage=lambda t: None))
+
+
+def test_nach_abbruch_kein_werkzeug_mehr(cfg, monkeypatch):
+    cfg["lokal"]["url"] = "http://basalt:8080/v1"
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    g = gehirn_erstellen(cfg, w)
+    abbruch = threading.Event()
+    ausgefuehrt = []
+
+    def aufruf(*_, **__):
+        abbruch.set()                                  # "Stopp" kam, während das Modell überlegt hat
+        return "", [{"id": "1", "type": "function", "function": {"name": "timer_stellen", "arguments": "{}"}}], ""
+
+    monkeypatch.setattr(g, "_ein_aufruf", aufruf)
+    monkeypatch.setattr(w, "ausfuehren", lambda *a: ausgefuehrt.append(a) or "ok")
+    g.fragen("Stell einen Timer", lambda t: None, abbruch)
+    assert ausgefuehrt == []
 
 
 # ---------------------------------------------------------------- eigene Websuche
@@ -185,6 +281,19 @@ def test_websuche_duckduckgo(cfg, monkeypatch):
     assert ergebnis["treffer"] == [{"titel": "Tagesschau", "url": "https://www.tagesschau.de/x", "auszug": "Nachrichten"}]
     assert aufrufe[0][1]["region"] == "de-de" and aufrufe[0][1]["timelimit"] == "d"
     assert not w.aktion_ausgefuehrt
+
+
+def test_websuche_log_nennt_suchmaschine(cfg, caplog):
+    cfg["gehirn"] = "lokal"
+    cfg["websuche"].update(anbieter="searxng", searxng_url="http://searx:8888")
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    treffer = [{"title": "A", "url": "https://a.de", "content": "aa", "engines": ["google cse", "duckduckgo"]},
+               {"title": "B", "url": "https://b.de", "content": "bb", "engine": "wikipedia"}]
+    w.http = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json={"results": treffer})))
+    caplog.set_level("INFO", logger="assistent.werkzeuge")
+    ergebnis = json.loads(w.ausfuehren("websuche", {"anfrage": "x"}))
+    assert "Websuche: 2 Treffer von searxng (duckduckgo; google cse; wikipedia)" in caplog.text
+    assert set(ergebnis["treffer"][0]) == {"titel", "url", "auszug"}   # Maschinen gehen nicht ans Modell
 
 
 def test_websuche_searxng(cfg):
@@ -301,7 +410,8 @@ def test_vorab_suche_ohne_internet_mit_hinweis(cfg, monkeypatch):
 def test_vorab_suche_nicht_bei_alltagsfragen_oder_abgeschaltet(cfg, monkeypatch):
     g, api, anfragen = _vorab_gehirn(cfg, monkeypatch, treffer=[])
     g.fragen("Wie spät ist es?", lambda t: None)
-    assert anfragen == [] and api.anfragen[0]["messages"][-1]["content"] == "Wie spät ist es?"
+    inhalt = api.anfragen[0]["messages"][-1]["content"]
+    assert anfragen == [] and inhalt.startswith("Wie spät ist es?") and "Suchtreffer" not in inhalt
     cfg["websuche"]["vorab"] = False
     g2, api2, anfragen2 = _vorab_gehirn(cfg, monkeypatch, treffer=[])
     g2.fragen("Wer ist der Bundeskanzler?", lambda t: None)
@@ -371,3 +481,151 @@ def test_daten_mit_ordnungszahl_vorlesen():
         "Am einundzwanzigsten Juli, siebten August und achten Mai."
     assert fuer_sprache("Geboren 03.01.1969.").startswith("Geboren dritter Januar neunzehnhundert")
     assert fuer_sprache("Version 1.2.3 und Platz 3.") == "Version 1.2.3 und Platz 3."
+
+
+# ---------------------------------------------------------------- Ton statt Antwort nach Smart-Home-Aktionen
+
+def _aufrufe(*aufrufe):
+    teile = [{"index": i, "id": f"c{i}", "type": "function",
+              "function": {"name": n, "arguments": json.dumps(a)}} for i, (n, a) in enumerate(aufrufe)]
+    return _sse([{"choices": [{"index": 0, "delta": {"tool_calls": teile}}]},
+                 {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}])
+
+
+def _befehl(text="Licht an"):
+    return ("smarthome_befehl", {"befehl": text})
+
+
+def _haus(cfg, antworten, typ="action_done", erfolg=True):
+    api = Attrappe(antworten)
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "aus"
+    cfg["homeassistant"] = dict(cfg["homeassistant"], url="http://ha.invalid", token="t")
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    daten = {"success": [{"name": "Licht"}]} if erfolg else {"success": [], "failed": [{"name": "Licht"}]}
+    w._ha = lambda *a, **k: {"response": {"response_type": typ, "data": daten,
+                                          "speech": {"plain": {"speech": "ok"}}}}
+    return GehirnLokal(cfg, w), api
+
+
+def test_ha_aktion_nur_ton_ohne_zweiten_modellaufruf(cfg):
+    g, api = _haus(cfg, [_aufrufe(_befehl()), _text("Es sind 21 Grad.")])
+    gesagt = []
+    assert g.fragen("Mach das Licht an", gesagt.append) == ""
+    assert g.quittung and len(api.anfragen) == 1 and "".join(gesagt).strip() == ""
+    assert "Bestätigungston" in api.anfragen[0]["messages"][0]["content"]
+    # Die nächste Frage hat einen vollständigen Verlauf und startet ohne Quittung
+    g.fragen("Wie warm ist es?", lambda t: None)
+    assert not g.quittung
+    assert [m["role"] for m in api.anfragen[1]["messages"]] == ["system", "user", "assistant", "tool",
+                                                                "assistant", "user"]
+
+
+@pytest.mark.parametrize("frage, typ, erfolg", [
+    ("Mach das Licht an", "error", False),                  # hat nicht geklappt
+    ("Mach das Licht an", "action_done", False),            # teilweise fehlgeschlagen
+    ("Ist das Licht an?", "query_answer", True),            # Auskunft
+    ("Mach das Licht an und sag mir, wie spät es ist", "action_done", True),
+])
+def test_ha_antwort_wird_gesprochen(cfg, frage, typ, erfolg):
+    g, api = _haus(cfg, [_aufrufe(_befehl()), _text("Antwort.")], typ, erfolg)
+    assert g.fragen(frage, lambda t: None) == "Antwort."
+    assert not g.quittung and len(api.anfragen) == 2
+
+
+def test_ha_zwei_wuensche_nacheinander_beide_ausgefuehrt(cfg):
+    g, api = _haus(cfg, [_aufrufe(_befehl("Licht aus")), _aufrufe(_befehl("Rollo runter"))])
+    g.fragen("Licht aus und Rollo runter", lambda t: None)
+    assert g.quittung and len(api.anfragen) == 2
+
+
+def test_ha_zusammen_mit_timer_wird_gesprochen(cfg):
+    timer = ("timer_stellen", {"sekunden": 60, "name": "Tee"})
+    g, _ = _haus(cfg, [_aufrufe(_befehl(), timer), _text("Beides erledigt.")])
+    assert g.fragen("Licht an und Timer für Tee", lambda t: None) == "Beides erledigt."
+    assert not g.quittung
+    g.werkzeuge.ausfuehren("timer_loeschen", {"name": "alle"})
+
+
+def test_ha_bestaetigung_sprache_wie_bisher(cfg):
+    cfg["homeassistant"] = dict(cfg["homeassistant"], bestaetigung="sprache")
+    g, api = _haus(cfg, [_aufrufe(_befehl()), _text("Erledigt.")])
+    assert g.fragen("Mach das Licht an", lambda t: None) == "Erledigt."
+    assert not g.quittung and "Bestätigungston" not in api.anfragen[0]["messages"][0]["content"]
+
+
+def test_fehler_mitten_im_strom_wird_gemeldet(cfg, caplog):
+    """Regression: Basalt schickt bei Speichermangel erst 200 und eine leere Zeile, dann `data: {"error": …}`.
+    Das wurde übergangen – der Assistent blieb einfach still."""
+    import logging
+
+    from assistent.__main__ import Assistent
+    from assistent.gehirn import ServerFehler
+
+    caplog.set_level(logging.INFO)
+    fehler = _sse([{"choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}}]},
+                   {"error": {"type": "server_error", "message": "RAM low (1763 MiB free < 2048 MiB guard): "
+                                                                 "request stopped"}}])
+    leer = _sse([{"choices": [{"index": 0, "delta": {}, "finish_reason": None}]}])
+    api = Attrappe([fehler, leer, leer])
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "aus"
+    g = GehirnLokal(cfg, Werkzeuge(cfg, ansage=lambda t: None))
+    with pytest.raises(ServerFehler, match="RAM low") as e:
+        g.fragen("Erzähl mir was über Michael Schumacher", lambda t: None)
+    assert Assistent._fehlertext(e.value) == "Mein KI-Server hat gerade zu wenig Arbeitsspeicher. Versuch es gleich nochmal."
+    assert "zu wenig" not in Assistent._fehlertext(ServerFehler("model not loaded"))
+    # Ganz leere Antwort ohne Fehler: einmal ohne Denkphase nachgefragt, dann wenigstens eine Warnung im Log
+    assert g.fragen("Und jetzt?", lambda t: None) == ""
+    assert "hat nichts geantwortet" in caplog.text
+    assert api.anfragen[-1]["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_aufwaermen_schickt_denselben_anfang_wie_die_erste_frage(cfg, caplog):
+    """Erste Frage nach dem Neustart: 4,3 s bis zum ersten Wort statt 1,5 s, weil der Server Systemprompt und
+    Werkzeuge erst einlesen musste. Das Aufwärmen muss genau diesen Anfang schicken, sonst nützt der Speicher nichts."""
+    import logging
+
+    caplog.set_level(logging.INFO)
+    api = Attrappe([b'{"choices": []}', _text("Es ist 18:25 Uhr.")])
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "aus"
+    g = GehirnLokal(cfg, Werkzeuge(cfg, ansage=lambda t: None))
+    g.aufwaermen()
+    g.fragen("Wie spät ist es?", lambda t: None)
+    warm, echt = api.anfragen
+    assert warm["max_tokens"] == 1 and warm["stream"] is False and warm["reasoning_effort"] == "none"
+    assert warm["messages"][0] == echt["messages"][0] and warm["tools"] == echt["tools"]
+    assert "aufgewärmt" in caplog.text
+
+
+def test_aufwaermen_ohne_server_ist_kein_fehler(cfg, caplog):
+    cfg["lokal"]["url"] = "http://127.0.0.1:9/v1"
+    g = GehirnLokal(cfg, Werkzeuge(cfg, ansage=lambda t: None))
+    g.aufwaermen()
+    assert "nicht aufwärmen" in caplog.text
+
+
+@pytest.mark.parametrize("text_zuerst", [True, False])
+def test_moment_satz_kommt_vor_der_suche(cfg, text_zuerst):
+    """Regression (Rezept-Frage): Die KI schrieb "Moment, ich schaue nach." und rief dann die Websuche auf. Kam der Text
+    beim Server erst nach dem Werkzeugaufruf, blieb er im Satzteiler liegen – zu hören erst nach der Suche, direkt
+    zusammen mit dem Rest ("nach.Ich vermute …")."""
+    text = {"choices": [{"index": 0, "delta": {"content": "Moment, ich schaue nach."}}]}
+    aufruf = {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+              "function": {"name": "websuche", "arguments": '{"anfrage": "Suaasat Rezept"}'}}]}}]}
+    erster = _sse([text, aufruf] if text_zuerst else [aufruf, text]
+                  + [{"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}])
+    api = Attrappe([erster, _text("Ich vermute, du meinst Suaasat. Das ist eine Suppe.")])
+    cfg["lokal"]["url"] = api.url
+    cfg["websuche"]["anbieter"] = "aus"
+    ablauf = []
+    w = Werkzeuge(cfg, ansage=lambda t: None, fuellen=lambda: ablauf.append("suche"))
+    w.web_aktiv = True
+    g = GehirnLokal(cfg, w)
+    s = SatzSplitter(lambda satz: ablauf.append(satz))
+    antwort = g.fragen("Such mir ein Rezept für Suaasat raus", s.feed)
+    s.flush()
+    assert ablauf[:2] == ["Moment, ich schaue nach.", "suche"]          # erst sprechen, dann suchen
+    assert "Ich vermute, du meinst Suaasat." in ablauf
+    assert "nach. Ich vermute" in antwort

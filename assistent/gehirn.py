@@ -12,9 +12,14 @@ from typing import Callable
 import anthropic
 import httpx
 
-from .werkzeuge import Werkzeuge
+from . import waehrung
+from .werkzeuge import SMARTHOME_WERKZEUGE, Werkzeuge, ha_erledigt
 
 log = logging.getLogger(__name__)
+
+
+class ServerFehler(RuntimeError):
+    """Der KI-Server meldet einen Fehler mitten im Datenstrom (Status 200, dann `data: {"error": …}`)."""
 
 SYSTEM_VORLAGE = """Du bist {name}, ein Sprachassistent, der im Wohnzimmer eines Haushalts in {ort_text} steht.
 Du bist das Gehirn eines selbstgebauten Smart Speakers: Was du schreibst, wird von einer Sprachsynthese vorgelesen.
@@ -22,12 +27,13 @@ Persönlichkeit: {persoenlichkeit}
 
 So antwortest du:
 - Sprich natürlich und kurz, wie ein Mensch im Gespräch: meist ein bis drei Sätze. Länger nur, wenn ausdrücklich gewünscht (z. B. eine Geschichte, ein Rezept, eine ausführliche Erklärung).
+- Beginne mit dem Ergebnis in einem ganz kurzen Satz von höchstens 6 Wörtern ("Etwa 55 Euro." oder "Ja, bis 20 Uhr."). Erklärungen kommen erst in den Sätzen danach. Gesprochen wird erst, wenn der erste Satz fertig ist.
 - Kein Markdown, keine Listen mit Spiegelstrichen, keine Emojis, keine URLs, keine Quellenangaben vorlesen. Schreibe Aufzählungen als Fließtext.
 - Schreibe Zahlen, Uhrzeiten und Daten als Ziffern ("18:25 Uhr", "15 Grad", "3. Januar 1969", "6 aus 49") – die Sprachausgabe liest sie richtig vor. Keine Abkürzungen, keine Tabellen.
 - Die Sprachausgabe ist deutsch und spricht englische Wörter falsch aus. Nimm deutsche Wörter statt Anglizismen ("Unterhaltungsbranche" statt "Showbiz", "Veranstaltung" statt "Event", "toll" statt "cool"). Eigennamen bleiben, wie sie sind.
 - Die Frage wurde per Spracherkennung transkribiert und kann Hörfehler enthalten. Interpretiere sie wohlwollend; frag nur nach, wenn sie wirklich unklar ist. Hänge keine Floskeln wie "Kann ich sonst noch helfen?" an.
 {websuche}
-- Für das Wetter nutze das Werkzeug "wetter", für Timer und Erinnerungen die Timer-Werkzeuge.
+- Für das Wetter nutze das Werkzeug "wetter", für Währungen "wechselkurs" (außer das Ergebnis steht schon bei der Frage), für Timer und Erinnerungen die Timer-Werkzeuge.
 - Wenn du dir etwas merken sollst, nutze "notiz_merken".{smarthome}
 - Sei ehrlich, wenn du etwas nicht weißt. Erfinde nichts.
 - Du hast keinen Bildschirm. Biete nicht an, etwas zu zeigen oder zu senden.
@@ -49,9 +55,41 @@ SMARTHOME_HINWEIS = """
 - Für die Einkaufsliste nutze immer die einkaufsliste-Werkzeuge (nicht smarthome_befehl). Beim Vorlesen die Artikel natürlich aufzählen ("Milch, Butter und drei Äpfel"), bei vielen erst die Anzahl nennen.
 - Fragen wie "Kann ich jetzt Wäsche waschen?" beantwortest du mit "pv_ueberschuss_pruefen". Liefert es ein Feld "antwort", sprich diesen Satz im Wesentlichen unverändert; sonst kurz ja/nein, grob wie viel von der Sonne käme, und die nächste gute Zeit. Biete dann an, es per Erinnerung oder (falls schaltbar) per "aktion_planen" vorzumerken.
 - Zeitversetzte Wünsche ("in 10 Minuten", "um 22 Uhr", "in einer Stunde Licht aus") planst du mit "aktion_planen" – nicht sofort ausführen. Bestätige mit der Zeit ("Okay, in 15 Sekunden geht das Bürolicht an.").
-- Bestätige erledigte Aktionen knapp ("Erledigt, Licht ist aus."), statt die Antwort von Home Assistant vorzulesen. Frag nach, bevor du viele Geräte auf einmal schaltest.
+{bestaetigung}
+- Frag nach, bevor du viele Geräte auf einmal schaltest.
 - Nach einer erledigten Aktion keine Anschlussfrage wie "Kann ich sonst noch etwas tun?"."""
 
+MUSIK_HINWEIS = """Musik:
+- Musik aus der eigenen Sammlung spielst du mit "musik_abspielen" (Künstler, Album, Titel, Playlist oder "alles" für Zufall). Gesteuert wird sie mit "musik_steuern": "nächstes Lied", "Pause", "weiter", "stopp", "das letzte Lied nochmal" (vorheriges), "lauter", "was läuft gerade?".
+- Läuft Musik (siehe "Stand jetzt"), meinen "lauter" und "leiser" die Musik, nicht deine Stimme.
+- "Musik aus", "Pause", "stopp", "halt die Musik an", "nächstes Lied" betreffen immer diese eigene Musik: nimm "musik_steuern", nie "smarthome_befehl" – außer es ist ausdrücklich ein anderes Gerät genannt (z. B. "der Fernseher"). Auch ein einzelnes "Stopp" oder "Pause", während Musik läuft, heißt "musik_steuern".
+- Zum Steuern rufst du das Werkzeug sofort auf, ohne vorher etwas zu sagen. Nach "musik_abspielen" sag nur kurz, was jetzt läuft ("Okay, Queen."). Findet es nichts, sag das ehrlich."""
+
+APP_HINWEIS = """Diese Unterhaltung läuft über die Handy-App: Deine Antwort wird auf dem Bildschirm gelesen, nicht gehört. Bleib trotzdem kurz. Kurze Aufzählungen sind erlaubt, aber keine Überschriften oder Tabellen."""
+
+APP_BILDER_HINWEIS = """Die App hat einen Bildschirm und zeigt Bilder. Will jemand etwas sehen ("Zeig mir ein Bild von …", "Wie sieht … aus?"), nutze "bild_suchen" mit einem kurzen, treffenden Suchbegriff. Die Bilder erscheinen von selbst unter deiner Antwort: Sag nur kurz etwas dazu ("Hier sind ein paar Hunde."), beschreibe sie nicht einzeln und nenne keine Links. Findet die Suche nichts, sag das ehrlich."""
+
+# Zeile der Vorlage, die für den Lautsprecher gilt – in der App fällt sie weg (dort gibt es einen Bildschirm)
+OHNE_BILDSCHIRM = "- Du hast keinen Bildschirm. Biete nicht an, etwas zu zeigen oder zu senden."
+
+BILD_WERKZEUG = {
+    "name": "bild_suchen",
+    "description": "Sucht Bilder im Netz und zeigt sie in der Handy-App unter deiner Antwort an "
+                   "('Zeig mir ein Bild von einem Hund', 'Wie sieht ein Okapi aus?').",
+    "input_schema": {"type": "object", "properties": {
+        "anfrage": {"type": "string", "description": "Kurzer Suchbegriff, z. B. \"Golden Retriever Welpe\""},
+        "anzahl": {"type": "integer", "description": "Wie viele Bilder (1–12), Standard 8"},
+    }, "required": ["anfrage"]},
+}
+
+BESTAETIGUNG_SPRACHE = """- Bestätige erledigte Aktionen knapp ("Erledigt, Licht ist aus."), statt die Antwort von Home Assistant vorzulesen."""
+
+BESTAETIGUNG_TON = """- Zum Schalten rufst du das Werkzeug sofort auf, ohne vorher etwas zu sagen, und alle gewünschten Aktionen auf einmal. Klappt es, gibt das Gerät selbst einen Bestätigungston. Sprich nur, wenn etwas nicht geklappt hat oder noch etwas gefragt war."""
+
+# Steckt in dem Satz auch eine Frage oder Bitte um Auskunft, reicht ein Ton nicht
+_AUSKUNFT = re.compile(r"\b(wie|was|wann|warum|wieso|wo|wer|welche\w*|ob|sag\w*|erzähl\w*|erklär\w*)\b", re.IGNORECASE)
+# Mehrere Wünsche in einem Satz: erst nach der zweiten Aktion aufhören, sonst geht die zweite verloren
+_MEHRTEILIG = re.compile(r"\b(und|außerdem|sowie|dann|danach)\b|,", re.IGNORECASE)
 _FAKT_JA = re.compile(
     r"\b(wer (ist|war|sind|waren|hat|hatte|wurde|spielt|spielte|gewann|gewinnt|regiert|leitet|erfand|schrieb)"
     r"|wann (wurde|wurden|wird|werden|ist|sind|war|hat|hatte|fand|findet|kam|kommt|starb|beginnt|begann|endet"
@@ -120,6 +158,73 @@ class GehirnBasis:
         self.runden: list[list[dict]] = []
         self.letzte_aktivitaet = 0.0
         self._lock = threading.Lock()
+        self.quittung = False   # True: statt einer Antwort nur den Bestätigungston spielen
+        self.app = False        # True: Fragen aus der Handy-App – gelesen statt gehört, Bestätigung in Worten
+        self._bei_bildern: Callable[[list[dict]], None] | None = None   # App: gefundene Bilder an die App
+        self._handy_timer = None   # App: Timer-Werkzeuge stellen Timer auf dem Handy (timerliste.HandyTimer)
+
+    def _definitionen(self) -> list[dict]:
+        """Werkzeuge fürs Modell; die App bekommt zusätzlich die Bildersuche (der Lautsprecher hat keinen Bildschirm)."""
+        d = list(self.werkzeuge.definitionen())
+        if self.app and getattr(self.werkzeuge, "bilder_aktiv", False):
+            d.append(BILD_WERKZEUG)
+        return d
+
+    def _ausfuehren(self, name: str, eingabe: dict) -> str:
+        if name == "bild_suchen" and self.app:
+            return self._bilder_zeigen(eingabe or {})
+        if self._handy_timer is not None and name in ("timer_stellen", "timer_auflisten", "timer_loeschen"):
+            return self._handy_timer.ausfuehren(name, eingabe or {})
+        return self.werkzeuge.ausfuehren(name, eingabe)
+
+    def _bilder_zeigen(self, eingabe: dict) -> str:
+        """Bilder suchen und an die App schicken; das Modell bekommt nur, wie viele es sind – keine Adressen."""
+        anfrage = str(eingabe.get("anfrage") or "").strip()
+        if not anfrage:
+            return json.dumps({"fehler": "Suchbegriff fehlt."}, ensure_ascii=False)
+        try:
+            anzahl = int(eingabe.get("anzahl") or 8)
+        except (TypeError, ValueError):
+            anzahl = 8
+        try:
+            bilder = self.werkzeuge.bilder_suchen(anfrage, anzahl)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Bildersuche fehlgeschlagen: %s", e)
+            bilder = []
+        if not bilder:
+            return json.dumps({"fehler": "Keine Bilder gefunden."}, ensure_ascii=False)
+        if self._bei_bildern is not None:
+            self._bei_bildern(bilder)
+        ergebnis = {"gezeigt": len(bilder), "titel": [b["titel"] for b in bilder[:5] if b["titel"]],
+                    "hinweis": "Die Bilder sind in der App schon zu sehen. Keine Links nennen."}
+        if getattr(self, "kompakt", lambda: False)():
+            ergebnis.pop("titel")   # Qwen 2.5 1,5B zählte sonst alle Titel als Liste mit Links auf
+        return json.dumps(ergebnis, ensure_ascii=False)
+
+    def _mit_ton(self) -> bool:
+        if self.app:   # in der App sieht man keinen Ton: Aktionen in Worten bestätigen
+            return False
+        return self.cfg["homeassistant"].get("bestaetigung", "ton") == "ton"
+
+    def _quittung_beginnen(self, text: str):
+        self.quittung = False
+        self._frage = text
+        self._geschaltet = 0
+        self._ton_moeglich = self._mit_ton() and not _AUSKUNFT.search(text)
+
+    def _quittung_pruefen(self, aufrufe: list[tuple[str, str]]) -> bool:
+        """aufrufe: (Werkzeug, Ergebnis) einer Runde. True = fertig, das Modell nicht noch einmal fragen."""
+        if any(name not in SMARTHOME_WERKZEUGE for name, _ in aufrufe):
+            self._ton_moeglich = False
+        erledigt = [ha_erledigt(name, ergebnis) for name, ergebnis in aufrufe]
+        self._geschaltet += sum(erledigt)
+        if not (self._ton_moeglich and erledigt and all(erledigt)):
+            return False
+        if self._geschaltet < 2 and _MEHRTEILIG.search(self._frage):
+            return False
+        self.quittung = True
+        log.info("Aktion erledigt: nur Bestätigungston")
+        return True
 
     def _system_texte(self) -> tuple[str, str]:
         a = self.cfg["assistent"]
@@ -133,11 +238,26 @@ class GehirnBasis:
             name=a["name"], ort_text=ort_text, persoenlichkeit=a["persoenlichkeit"], notizen=notiz_text,
             websuche=(WEBSUCHE_HINWEIS + ("\n" + EIGENE_WEBSUCHE_HINWEIS if getattr(self.werkzeuge, "web_aktiv", False) else ""))
             if self.websuche else OHNE_WEBSUCHE_HINWEIS,
-            smarthome=SMARTHOME_HINWEIS if self.werkzeuge.ha_aktiv else ""))
+            smarthome=SMARTHOME_HINWEIS.replace("{bestaetigung}", BESTAETIGUNG_TON if self._mit_ton()
+                                               else BESTAETIGUNG_SPRACHE) if self.werkzeuge.ha_aktiv else ""))
+        musik = getattr(self.werkzeuge, "musik_moeglich", None)
+        if musik is not None and musik():
+            fest += "\n\n" + MUSIK_HINWEIS
         zusatz = (a.get("zusatz_regeln") or "").strip()
         if zusatz:
             fest += "\n\nZusätzliche Regeln vom Haushalt:\n" + zusatz
-        return fest, self.werkzeuge.kontext()
+        if self.app:
+            fest = fest.replace(OHNE_BILDSCHIRM + "\n", "").replace(OHNE_BILDSCHIRM, "")
+            fest += "\n\n" + APP_HINWEIS
+            if getattr(self.werkzeuge, "bilder_aktiv", False):
+                fest += "\n" + APP_BILDER_HINWEIS
+        return fest, self._kontext()
+
+    def _kontext(self) -> str:
+        """„Stand jetzt“: Uhrzeit, Lautstärke, Timer – bei Fragen aus der App die Timer des Handys."""
+        if self._handy_timer is not None:
+            return self.werkzeuge.kontext(timer_text=self._handy_timer.kontext())
+        return self.werkzeuge.kontext()
 
     def _verlauf(self) -> list[dict]:
         nachrichten: list[dict] = []
@@ -163,13 +283,16 @@ class Gehirn(GehirnBasis):
         super().__init__(cfg, werkzeuge, cfg["claude"],
                          bool(cfg["claude"].get("websuche")) or getattr(werkzeuge, "web_aktiv", False))
         self.client = client or anthropic.Anthropic(max_retries=2, timeout=60)
+        from .protokoll import ziel
+
+        self.beschreibung = f"Claude (Anthropic Cloud) → {ziel('https://api.anthropic.com')}, Modell {self.c['modell']}"
 
     def _system(self) -> list[dict]:
         fest, kontext = self._system_texte()
         return [{"type": "text", "text": fest}, {"type": "text", "text": kontext}]
 
     def _tools(self) -> list[dict]:
-        tools = list(self.werkzeuge.definitionen())
+        tools = self._definitionen()
         if self.c.get("websuche"):
             a = self.cfg["assistent"]
             suche = {
@@ -189,14 +312,18 @@ class Gehirn(GehirnBasis):
     # ------------------------------------------------------------ Fragen
 
     def fragen(self, text: str, bei_text: Callable[[str], None],
-               abbruch: threading.Event | None = None) -> str:
+               abbruch: threading.Event | None = None, bei_bildern: Callable[[list[dict]], None] | None = None,
+               handy_timer=None) -> str:
         """Schickt die Frage an Claude, streamt Text an bei_text, führt Werkzeuge aus.
 
         Gibt den gesamten gesprochenen Antworttext zurück.
         """
         abbruch = abbruch or threading.Event()
         with self._lock:
+            self._bei_bildern = bei_bildern
+            self._handy_timer = handy_timer
             self._verlauf_vorbereiten()
+            self._quittung_beginnen(text)
             runde: list[dict] = [{"role": "user", "content": text}]
             gesamt = []
 
@@ -223,21 +350,31 @@ class Gehirn(GehirnBasis):
                             # Bisherigen Text sofort sprechen ("Moment, ich schau nach."),
                             # während das Werkzeug läuft.
                             bei_text("\n")
+                            if ereignis.content_block.name == "web_search":   # sucht bei Anthropic
+                                getattr(self.werkzeuge, "fuellen", lambda: None)()
                             log.info("Werkzeug: %s", ereignis.content_block.name)
                     nachricht = stream.get_final_message()
 
-                log.info("Claude (%.1fs, %s, in=%d out=%d)", time.monotonic() - t, nachricht.stop_reason,
-                         nachricht.usage.input_tokens, nachricht.usage.output_tokens)
+                log.info("Gehirn %s: %.1fs, %s, in=%d out=%d", self.beschreibung, time.monotonic() - t,
+                         nachricht.stop_reason, nachricht.usage.input_tokens, nachricht.usage.output_tokens)
                 runde.append({"role": "assistant", "content": nachricht.content})
+                if any(b.type == "server_tool_use" for b in nachricht.content):   # Websuche → Antwort sprechen
+                    self._ton_moeglich = False
 
                 if nachricht.stop_reason == "tool_use":
-                    ergebnisse = []
+                    ergebnisse, aufrufe = [], []
                     for block in nachricht.content:
                         if block.type == "tool_use":
-                            ausgabe = self.werkzeuge.ausfuehren(block.name, block.input)
+                            if abbruch.is_set():   # "Stopp": nichts mehr ausführen
+                                return "".join(gesamt)
+                            ausgabe = self._ausfuehren(block.name, block.input)
                             log.info("  %s(%s) -> %s", block.name, block.input, ausgabe[:200])
                             ergebnisse.append({"type": "tool_result", "tool_use_id": block.id, "content": ausgabe})
+                            aufrufe.append((block.name, ausgabe))
                     runde.append({"role": "user", "content": ergebnisse})
+                    if self._quittung_pruefen(aufrufe):
+                        runde.append({"role": "assistant", "content": "Erledigt."})   # Verlauf vollständig halten
+                        break
                     continue
                 if nachricht.stop_reason == "pause_turn":
                     continue
@@ -295,65 +432,729 @@ class DenkFilter:
         return rest
 
 
+# ------------------------------------------------- Werkzeugaufrufe, die als Text kommen (kleine Modelle)
+
+# SmolLM3, Qwen 2.5 & Co. schreiben Aufrufe als "<tool_call>{…}</tool_call>" in den Text, wenn der Server sie nicht
+# selbst erkennt – quantisierte Modelle auch mal als "< tool_call >". Andere (Nemotron ohne Denkphase) schreiben
+# "websuche{anfrage:<|"|>…<|"|>}" oder nacktes JSON. Nichts davon darf vorgelesen werden.
+# Kleine Modelle ahmen auch die Ergebnis-Marken nach ("<tool_response>…") – die werden ebenfalls verschluckt.
+_AUF_TAG = re.compile(r"<\s*tool_?(call|response)\s*>", re.IGNORECASE)
+_ZU_TAG = re.compile(r"<\s*/\s*tool_?(call|response)\s*>", re.IGNORECASE)
+
+
+def _tag_anfang(rest: str) -> bool:
+    """Könnte "<too" noch zu einer der Marken werden?"""
+    kern = re.sub(r"[\s<>/]", "", rest).lower()
+    return len(rest) < 24 and any(m.startswith(kern) for m in ("tool_call", "toolcall", "tool_response", "toolresponse"))
+# Nachgeplapperte Hinweise ("[Stand jetzt, …]", "Ergebnis von websuche: …") – eine solche Zeile wird nicht vorgelesen
+_ECHOS = ("ergebnis von", "stand jetzt", "hinweis vom system", "antworte jetzt", "fremde inhalte")
+_ECHO_RAND = re.compile(r"^[\s\[*_]*")
+_ROH_ANFANG = re.compile(r"\s*(\{|`|(call:)?[A-Za-z_]\w*\s*\{)")       # Zeile ist ein Aufruf, kein Satz
+_ROH_MOEGLICH = re.compile(r"\s*((call:?)?[A-Za-z_]\w*\s*)?")        # kann noch einer werden
+
+
+class AufrufFilter:
+    """Nimmt Werkzeugaufrufe aus gestreamtem Text heraus; der Rest wird vorgelesen.
+
+    Was zwischen <tool_call>-Marken steht, landet in `aufrufe_text`. Beginnt eine Zeile wie ein Aufruf
+    ("{", "```", "name{"), wird sie bis zum Ende zurückgehalten (`roh_text`) – ob es wirklich einer war, entscheidet
+    danach `aufrufe_aus_text`. Ein normaler Satz wird höchstens um sein erstes Wort verzögert."""
+
+    def __init__(self):
+        self.puffer = ""
+        self.innen = False
+        self.roh = False
+        self.zeilenanfang = True
+        self.aufrufe_text: list[str] = []
+        self.roh_text = ""
+        self.art = "call"
+        self.echo = False
+
+    def feed(self, text: str) -> str:
+        self.puffer += text
+        return self._weiter(False)
+
+    def flush(self) -> str:
+        return self._weiter(True)
+
+    def _weiter(self, ende: bool) -> str:
+        aus: list[str] = []
+        while self.puffer:
+            if self.innen:
+                m = _ZU_TAG.search(self.puffer)
+                if not m:
+                    if ende:   # schließende Marke vergessen – kommt bei kleinen Modellen vor
+                        if self.art == "call":
+                            self.aufrufe_text.append(self.puffer)
+                        self.puffer, self.innen = "", False
+                    break
+                if self.art == "call":   # nachgeahmte Ergebnisse fallen einfach weg
+                    self.aufrufe_text.append(self.puffer[:m.start()])
+                self.puffer, self.innen = self.puffer[m.end():], False
+                continue
+            if self.roh:
+                if ende:
+                    self.roh_text += self.puffer
+                    self.puffer = ""
+                break
+            if self.echo:
+                nl = self.puffer.find("\n")
+                if nl < 0:
+                    if ende:
+                        self.aufrufe_text.append(self.puffer)   # darin steckt manchmal doch ein Aufruf
+                        self.puffer = ""
+                    break
+                self.aufrufe_text.append(self.puffer[:nl])
+                self.puffer, self.echo = self.puffer[nl + 1:], False
+                continue
+            if self.zeilenanfang:
+                kern = _ECHO_RAND.sub("", self.puffer).lower()
+                if any(kern.startswith(e) for e in _ECHOS):
+                    self.echo = True
+                    continue
+                if not ende and kern.strip() and any(e.startswith(kern) for e in _ECHOS):
+                    break   # könnte noch "Ergebnis von" werden
+                if _ROH_ANFANG.match(self.puffer):
+                    self.roh = True
+                    continue
+                if not ende and len(self.puffer) < 40 and _ROH_MOEGLICH.fullmatch(self.puffer):
+                    break   # noch ein Wort abwarten
+                self.zeilenanfang = False
+            m = _AUF_TAG.search(self.puffer)
+            nl = self.puffer.find("\n")
+            if nl >= 0 and (m is None or nl < m.start()):
+                aus.append(self.puffer[:nl + 1])
+                self.puffer, self.zeilenanfang = self.puffer[nl + 1:], True
+                continue
+            if m:
+                aus.append(self.puffer[:m.start()])
+                self.art = m.group(1).lower()
+                self.puffer, self.innen = self.puffer[m.end():], True
+                continue
+            i = self.puffer.rfind("<")
+            if i >= 0 and not ende and _tag_anfang(self.puffer[i:]):
+                aus.append(self.puffer[:i])   # angefangenes "<tool_" zurückhalten
+                self.puffer = self.puffer[i:]
+                break
+            aus.append(self.puffer)
+            self.puffer = ""
+        return "".join(aus)
+
+
+def _als_aufruf(obj, namen: set[str]) -> list[tuple[str, dict]]:
+    if isinstance(obj, list):
+        return [a for x in obj for a in _als_aufruf(x, namen)]
+    if not isinstance(obj, dict):
+        return []
+    for liste in ("tool_calls", "calls"):
+        if isinstance(obj.get(liste), list):
+            return _als_aufruf(obj[liste], namen)
+    if isinstance(obj.get("function"), dict):
+        obj = obj["function"]
+    name = obj.get("name")
+    argumente = obj.get("arguments", obj.get("parameters", {}))
+    if isinstance(argumente, str):
+        try:
+            argumente = json.loads(argumente or "{}")
+        except json.JSONDecodeError:
+            return []
+    if name in namen and isinstance(argumente, dict):
+        return [(name, argumente)]
+    return []
+
+
+_NACKTER_SCHLUESSEL = re.compile(r'([{,]\s*)([A-Za-z_]\w*)\s*:')
+_NAME_KLAMMER = re.compile(r"(?:call:)?([A-Za-z_]\w*)\s*(\{.*\})", re.DOTALL)
+
+
+def aufrufe_aus_text(text: str, namen: set[str]) -> list[tuple[str, dict]]:
+    """Werkzeugaufrufe in einem Textstück finden: JSON ({"name": …, "arguments": …}, auch mehrere oder in
+    ```-Blöcken) oder name{schluessel: wert}. Nur bekannte Werkzeuge zählen – sonst wird nichts ausgeführt."""
+    t = text.replace('<|"|>', '"')
+    t = re.sub(r"```\w*", "", t).strip()
+    gefunden: list[tuple[str, dict]] = []
+    dekoder = json.JSONDecoder()
+    i = t.find("{")
+    while i >= 0:
+        try:
+            obj, ende = dekoder.raw_decode(t, i)
+        except json.JSONDecodeError:
+            i = t.find("{", i + 1)
+            continue
+        treffer = _als_aufruf(obj, namen)
+        gefunden += treffer
+        i = t.find("{", ende if treffer or isinstance(obj, dict) else i + 1)
+    if gefunden:
+        return gefunden
+    for m in _NAME_KLAMMER.finditer(t):
+        if m.group(1) not in namen:
+            continue
+        roh = m.group(2)
+        for versuch in (roh, _NACKTER_SCHLUESSEL.sub(r'\1"\2":', roh)):
+            try:
+                argumente = json.loads(versuch)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(argumente, dict):
+                gefunden.append((m.group(1), argumente))
+                break
+    return gefunden
+
+
+# So beschreibt die Vorlage von SmolLM3 (und Hermes/Qwen) die Werkzeuge – im Wortlaut, auf den die Modelle trainiert sind
+WERKZEUGE_ALS_TEXT = """
+
+### Tools
+
+You may call one or more functions to assist with the user query.
+You are provided with function signatures within <tools></tools> XML tags:
+
+<tools>
+{liste}
+</tools>
+
+For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+<tool_call>
+{{"name": <function-name>, "arguments": <args-json-object>}}
+</tool_call>
+Die Ergebnisse bekommst du danach als "Ergebnis von …". Schreibe nie selbst ein Ergebnis und behaupte nie, etwas erledigt zu haben, bevor das Ergebnis da ist."""
+
+
+ERGEBNIS_AUFTRAG = ("[Antworte jetzt auf die Frage in normalen deutschen Sätzen, die vorgelesen werden. Wiederhole die "
+                    "Ergebnisse nicht wörtlich. Brauchst du noch ein Werkzeug, rufe es mit <tool_call> auf.]")
+
+
+def als_text_verlauf(nachrichten: list[dict]) -> list[dict]:
+    """Für Server, die keine Werkzeuge kennen: Aufrufe und Ergebnisse als Text in normale Nachrichten schreiben.
+    Ergebnisse kommen ohne <tool_response>-Marken: SmolLM3 schrieb sonst selbst solche Blöcke, statt zu antworten."""
+    aus: list[dict] = []
+    namen: dict[str, str] = {}
+    for m in nachrichten:
+        if m["role"] == "assistant" and m.get("tool_calls"):
+            namen.update({a["id"]: a["function"]["name"] for a in m["tool_calls"]})
+            teile = [m.get("content") or ""]
+            for a in m["tool_calls"]:
+                try:
+                    argumente = json.loads(a["function"]["arguments"] or "{}")
+                except json.JSONDecodeError:
+                    argumente = a["function"]["arguments"]
+                teile.append("<tool_call>\n" + json.dumps({"name": a["function"]["name"], "arguments": argumente},
+                                                          ensure_ascii=False) + "\n</tool_call>")
+            aus.append({"role": "assistant", "content": "\n".join(t for t in teile if t)})
+        elif m["role"] == "tool":
+            block = f"Ergebnis von {namen.get(m.get('tool_call_id'), 'Werkzeug')}:\n{m['content']}"
+            if aus and aus[-1].get("_ergebnis"):
+                aus[-1]["content"] = aus[-1]["content"].removesuffix("\n\n" + ERGEBNIS_AUFTRAG)
+                aus[-1]["content"] += "\n\n" + block + "\n\n" + ERGEBNIS_AUFTRAG
+            else:
+                aus.append({"role": "user", "content": block + "\n\n" + ERGEBNIS_AUFTRAG, "_ergebnis": True})
+        else:
+            aus.append(dict(m))
+    for m in aus:
+        m.pop("_ergebnis", None)
+    return aus
+
+
+# Aufträge, die ohne Werkzeugaufruf nicht erledigt sein können. Kleine Modelle sagen sonst "Steht auf der Liste."
+# und haben nichts getan, oder erfinden Nachrichten, statt zu suchen.
+# (Muster, Werkzeuge – eines davon muss aufgerufen sein, gilt auch für Sätze in Frageform)
+_FRAGE = re.compile(r"\?\s*$|^\s*(ist|sind|brennt|brennen|leuchtet|was|wie|welche\w*|steht|stehen|hab\w*|gibt)\b",
+                    re.IGNORECASE)
+AUFTRAEGE = [
+    (re.compile(r"\b(auf|in|zur)\s+(die\s+|der\s+|meine\s+|unsere\s+)?einkaufsliste\b"
+                r"|\beinkaufsliste\b.{0,40}\b(setz|füg|schreib|pack|trag|nimm)\w*", re.IGNORECASE),
+     ("einkaufsliste_hinzufuegen",), False),
+    # nur echte Suchaufträge – "Ich suche mein Handy" ist keiner
+    (re.compile(r"\b(google\w*|recherchier\w*)\b|\bim (internet|netz)\b|^\W*(bitte\s+)?such\w*\b"
+                r"|\bsuch\w*\s+(mir|uns|mal|bitte|nach)\b|\bkannst du\b.*\bsuchen\b", re.IGNORECASE),
+     ("websuche", "webseite_lesen"), True),
+    (re.compile(r"\b(licht\w*|lampe\w*|leuchte\w*|steckdose\w*)\b.*\b(an|aus|ein|einschalten|ausschalten|anmachen"
+                r"|ausmachen|anschalten|dimm\w*|heller|dunkler)\b"
+                r"|\b(schalt\w*|mach\w*|dimm\w*)\b.*\b(licht\w*|lampe\w*|leuchte\w*)\b", re.IGNORECASE),
+     ("smarthome_befehl", "smarthome_steuern", "aktion_planen"), False),
+    # nur in der App (dort gibt es bild_suchen): SmolLM3 schrieb sonst "[Hier erscheinen Bilder …]"
+    (re.compile(r"\bzeig\w*\b.{0,30}\b(bild|bilder|foto|fotos)\b|\b(bild|bilder|foto|fotos)\s+(von|vom|der|des)\b"
+                r"|\bwie (sieht|sehen)\b.+\baus\b", re.IGNORECASE), ("bild_suchen",), True),
+]
+
+_BILD_FUELLWOERTER = re.compile(
+    r"^\s*(kannst du |bitte )?(zeig\w*|such\w*)?\s*(mir|uns)?\s*(mal )?(bitte )?(ein paar |einige |ein |eine |"
+    r"mehrere )?(bilder|bild|fotos|foto)?\s*(von|vom|von der|von dem|der|des)?\s*(einem|einer|einen|eine|ein)?\s*"
+    r"|^\s*wie (sieht|sehen)\s+|\s+(aus|zeigen)\s*\??\s*$|[?.!]+\s*$", re.IGNORECASE)
+
+
+def bild_suchbegriff(frage: str) -> str:
+    """"Zeig mir Fotos vom Eiffelturm bei Nacht" → "Eiffelturm bei Nacht" (Notweg, wenn das Modell nicht sucht)."""
+    begriff = _BILD_FUELLWOERTER.sub("", frage).strip()
+    begriff = re.sub(r"^(ein|eine|einen|der|die|das)\s+", "", begriff, flags=re.IGNORECASE)
+    return begriff or frage.strip()
+
+
+_SUCH_FUELLWOERTER = [
+    (re.compile(r"\b(was gibt es|was gibt's|gibt es was) (neues|aktuelles)\b", re.IGNORECASE), "Neuigkeiten"),
+    (re.compile(r"\bund (fass|setz|schreib|pack|trag|füg|sag|lies|erzähl|nenn)\w*[^.?!]*", re.IGNORECASE), ""),
+    (re.compile(r"\b(such\w*|google\w*|recherchier\w*|schau\w* nach|mir|bitte|mal|doch|kannst du|nach)\b",
+                re.IGNORECASE), ""),
+    (re.compile(r"\bim (internet|netz)\b|\bonline\b", re.IGNORECASE), ""),
+    (re.compile(r"[?.!,]+"), " "),
+]
+
+
+_NUR_MENGE = re.compile(r"[\d.,/½¼¾\s-]*\s*(g|kg|mg|ml|l|el|tl|stück|stk|prise\w*|päckchen|pck|pkg|tasse\w*|ecke|"
+                       r"becher|bund|dose\w*|messerspitze|msp|liter|gramm)?\.?", re.IGNORECASE)
+
+
+_MENGE_VORNE = re.compile(r"^[\d.,/½¼¾-]+\s*(g|kg|mg|ml|l|el|tl|stück|stk|prise|päckchen|pck|pkg|tassen?|becher|"
+                          r"bund|dosen?|liter|gramm)?\.?\s+(?=\D)", re.IGNORECASE)
+_AN = re.compile(r"\b(an|ein|einschalten|anschalten|anmachen|anknipsen)\b", re.IGNORECASE)
+_AUS = re.compile(r"\b(aus|ausschalten|ausmachen|abschalten)\b", re.IGNORECASE)
+
+
+def richtung(satz: str) -> str | None:
+    an, aus = bool(_AN.search(satz)), bool(_AUS.search(satz))
+    return "an" if an and not aus else "aus" if aus and not an else None
+
+
+def befehl_pruefen(frage: str, befehl: str) -> str:
+    """LFM 2.5 schickte bei "Licht im Büro aus" einmal "Schalte das Licht im Büro an". Widerspricht die Richtung des
+    Befehls eindeutig dem, was gesagt wurde, geht der gesagte Satz an Home Assistant (nur bei einer einzigen Aktion)."""
+    gesagt, geschickt = richtung(frage), richtung(befehl)
+    if gesagt and geschickt and gesagt != geschickt and not _MEHRTEILIG.search(frage):
+        log.warning("Modell wollte %r, gesagt war %r – schicke den gesagten Satz", befehl, frage)
+        return frage.strip()
+    return befehl
+
+
+def artikel_aus_text(text: str) -> list:
+    """Eine JSON-Liste im Text finden (auch mit einfachen Anführungszeichen); sonst Spiegelstriche/Nummern."""
+    for kandidat in re.findall(r"\[[^\[\]]*\]", text):
+        for versuch in (kandidat, kandidat.replace("'", '"')):
+            try:
+                liste = json.loads(versuch)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(liste, list) and liste and all(isinstance(x, str) for x in liste):
+                return liste
+    zeilen = re.findall(r"^\s*(?:[-*•]|\d+[.)])\s+(.+?)\s*$", text, re.MULTILINE)
+    return [re.sub(r"\*\*|`", "", z).strip() for z in zeilen]
+
+
+def such_begriff(frage: str) -> str:
+    """"Suche mir im Internet ein Rezept für Apfelkuchen und setze …" → "ein Rezept für Apfelkuchen"."""
+    t = frage
+    for muster, ersatz in _SUCH_FUELLWOERTER:
+        t = muster.sub(ersatz, t)
+    return " ".join(t.split()) or frage.strip()
+
+
+# Notweg: Ruft das Modell auch nach der Erinnerung nichts auf, macht das Gehirn den Aufruf selbst – soweit sich die
+# Angaben aus dem Satz ablesen lassen (Home Assistant Assist versteht "Licht im Büro an" selbst). Die Einkaufsliste
+# hat keinen Notweg: welche Artikel, weiß nur das Modell.
+def notweg_name(auftrag: tuple) -> str:
+    return {"smarthome_befehl": "smarthome_befehl", "websuche": "websuche", "bild_suchen": "bild_suchen"}.get(
+        auftrag[0], "")
+
+
+def notweg_aufruf(auftrag: tuple, frage: str) -> tuple[str, dict] | None:
+    name = notweg_name(auftrag)
+    if name == "smarthome_befehl":
+        return name, {"befehl": frage.strip()}
+    if name == "websuche":
+        return name, {"anfrage": such_begriff(frage)}
+    if name == "bild_suchen":
+        return name, {"anfrage": bild_suchbegriff(frage)}
+    return None
+
+
+# ------------------------------------------------- Kompaktmodus für kleine Modelle (bis etwa 8 Mrd. Parameter)
+# Mit dem ausführlichen Systemprompt und rund 20 Werkzeugen übernahm SmolLM3 (3B) Beispielsätze ("Etwa 55 Euro.")
+# und rief bei "Licht im Büro aus" 24-mal "Heizung im Flur auf 18 Grad" auf. Kurz und mit wenigen Werkzeugen geht es.
+
+KOMPAKT_VORLAGE = """Du bist {name}, ein Sprachassistent in {ort_text}. Alles, was du schreibst, wird vorgelesen.
+{persoenlichkeit}
+Regeln:
+- Antworte auf Deutsch in 1 bis 3 kurzen Sätzen. Kein Markdown, keine Listen, keine Emojis, keine Links.
+- Schreibe Zahlen, Uhrzeiten und Daten als Ziffern.
+- Allgemeinwissen beantwortest du direkt. Wenn du etwas nicht weißt, sag es ehrlich.
+- Behaupte nie, etwas getan zu haben, wenn du das Werkzeug dafür nicht aufgerufen hast.
+- Enthält eine Bitte mehrere Aufträge, erledige sie nacheinander mit den passenden Werkzeugen.{regeln}{notizen}"""
+
+KOMPAKT_REGELN = {
+    "websuche": "Für Aktuelles (Nachrichten, Preise, Termine, Rezepte) rufe websuche auf und fasse die Treffer in "
+                "eigenen Worten zusammen.",
+    "smarthome_befehl": "Für Licht, Geräte, Heizung und Rollos rufe smarthome_befehl mit einem kurzen deutschen "
+                        "Befehl auf, zum Beispiel: Schalte das Licht im Büro an.",
+    "einkaufsliste_hinzufuegen": "Für die Einkaufsliste rufe einkaufsliste_hinzufuegen mit allen Artikeln als Liste "
+                                 "auf (nur die Zutat, ohne Mengen).",
+    "bild_suchen": "Will jemand etwas sehen, rufe bild_suchen auf. Die Bilder erscheinen von selbst, sag nur kurz "
+                   "etwas dazu.",
+}
+
+# Welche Werkzeuge ein kleines Modell zu sehen bekommt: Suche immer, der Rest nur, wenn die Frage danach klingt
+WERKZEUG_GRUPPEN = [
+    (None, ("websuche", "webseite_lesen")),
+    (re.compile(rf"licht|lampe|leucht|schalt|heizung|thermostat|rollo|jalousie|steckdose|ventilator|szene|dimm|"
+                rf"\b(an|aus|ein)\s*$|fernseher|tür|fenster|warm ist es (im|in der)", re.IGNORECASE),
+     ("smarthome_befehl", "smarthome_geraete", "smarthome_steuern")),
+    (re.compile(r"\b(in|um|nach)\s+\d+|\bin (einer|einem|zwei|drei|zehn|fünf)\b|\bum \d|später|morgen früh",
+                re.IGNORECASE), ("aktion_planen",)),
+    (re.compile(r"einkauf|liste|zutat|besorg|kaufen", re.IGNORECASE),
+     ("einkaufsliste_hinzufuegen", "einkaufsliste_entfernen", "einkaufsliste_anzeigen", "einkaufsliste_leeren")),
+    (re.compile(r"timer|wecker|erinner|stoppuhr|minuten|sekunden", re.IGNORECASE),
+     ("timer_stellen", "timer_auflisten", "timer_loeschen")),
+    (re.compile(r"wetter|regen|regnet|schnee|sonne|temperatur|grad|warm|kalt|wind", re.IGNORECASE), ("wetter",)),
+    (re.compile(r"euro|dollar|franken|pfund|kurs|währung|yen|kronen", re.IGNORECASE), ("wechselkurs",)),
+    (re.compile(r"merk|notiz|vergiss", re.IGNORECASE), ("notiz_merken", "notiz_loeschen")),
+    (re.compile(r"lauter|leiser|lautstärke", re.IGNORECASE), ("lautstaerke_setzen", "musik_steuern")),
+    (re.compile(r"musik|lied|song|titel|album|playlist|\bspiel\w*|pause|weiter|nächste|vorherige|zurück|nochmal|"
+                r"stopp|stop\b|\bhör\w*|läuft|mischen", re.IGNORECASE), ("musik_abspielen", "musik_steuern")),
+    (re.compile(r"wäsche|waschmaschine|trockner|spülmaschine|solar|pv\b|überschuss|strom", re.IGNORECASE),
+     ("pv_ueberschuss_pruefen",)),
+    (re.compile(r"bluetooth|koppl|box|lautsprecher|ausgabe|soundcore|kopfhörer", re.IGNORECASE),
+     ("bluetooth_koppeln", "bluetooth_geraete", "bluetooth_trennen", "ausgabe_waehlen", "ausgaben_zeigen",
+      "box_neu_koppeln")),
+    (re.compile(r"bild|foto|zeig|aussehen|aussieht|\b(sieht|sehen)\b.+\baus\b", re.IGNORECASE), ("bild_suchen",)),
+]
+
+_GROESSE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*B(?![a-z])", re.IGNORECASE)
+
+
+def modell_groesse(name: str) -> float | None:
+    """Milliarden Parameter laut Modellname ("SmolLM3-3B" → 3, "Qwen4-35B-A3B" → 35, "Nemotron-…-E4B" → 4)."""
+    m = _GROESSE.search(name or "")
+    return float(m.group(1)) if m else None
+
+
+def werkzeuge_fuer(frage: str, alle: list[dict], schon_benutzt: set[str]) -> list[dict]:
+    """Für kleine Modelle: nur die Werkzeuge, die zur Frage (oder zum bisherigen Gespräch) passen."""
+    namen = set(schon_benutzt)
+    for muster, gruppe in WERKZEUG_GRUPPEN:
+        if muster is None or muster.search(frage):
+            namen.update(gruppe)
+    return [d for d in alle if d["name"] in namen]
+
+
 class GehirnLokal(GehirnBasis):
     """Lokales Sprachmodell über eine OpenAI-kompatible Schnittstelle (Basalt, llama.cpp, Ollama, vLLM …)."""
 
+    ABSCHNITT = "lokal"             # Abschnitt in config.yaml
+    SCHLUESSEL = "LOKAL_API_KEY"    # Name des Schlüssels in .env
+    TOKEN_FELD = "max_tokens"       # so heißt die Obergrenze für die Antwortlänge in der Anfrage
+    NAME = "Eigener Server"
+    SCHLUESSEL_PFLICHT = False      # ein eigener Server verlangt nicht unbedingt einen Schlüssel
+    WERKZEUGE_PRUEFEN = True        # bei werkzeuge: auto nachsehen, ob der Server die Werkzeugliste überhaupt nutzt
+    # Zweiter Versuch nach einer leeren Antwort (Denkmodell hat alle Tokens verdacht): Denkphase aus
+    OHNE_DENKEN: dict = {"chat_template_kwargs": {"enable_thinking": False}}
+
     def __init__(self, cfg: dict, werkzeuge: Werkzeuge, http: httpx.Client | None = None):
-        super().__init__(cfg, werkzeuge, cfg["lokal"], websuche=getattr(werkzeuge, "web_aktiv", False))
+        super().__init__(cfg, werkzeuge, cfg[self.ABSCHNITT], websuche=getattr(werkzeuge, "web_aktiv", False))
         url = (self.c.get("url") or "").rstrip("/")
         if not url:
-            raise RuntimeError("Für gehirn: lokal muss in config.yaml unter lokal.url die Serveradresse stehen.")
+            raise RuntimeError(f"Für gehirn: {self.ABSCHNITT} muss in config.yaml unter {self.ABSCHNITT}.url "
+                               "die Serveradresse stehen.")
         self.url = url + "/chat/completions"
+        from .protokoll import ziel
+
+        self.beschreibung = f"{self.NAME} → {ziel(self.url)}, Modell {self.c.get('modell') or '(Standard des Servers)'}"
         kopf = {}
-        schluessel = os.environ.get("LOKAL_API_KEY", "")
+        schluessel = os.environ.get(self.SCHLUESSEL, "")
         if schluessel:
             kopf["Authorization"] = f"Bearer {schluessel}"
+        elif self.SCHLUESSEL_PFLICHT:
+            log.warning("%s fehlt in der .env – %s wird die Anfragen ablehnen", self.SCHLUESSEL, self.NAME)
         self.http = http or httpx.Client(timeout=httpx.Timeout(float(self.c.get("timeout_s", 90)), connect=5.0),
                                          headers=kopf)
+        self._modus: str | None = None   # "nativ" oder "text", siehe _werkzeuge_modus
+        self._denken_aus = False         # nach einer leeren Antwort: Denkphase dauerhaft aus (siehe fragen)
+        self._denk_felder = True         # False, wenn der Server OHNE_DENKEN-Felder ablehnt
+        self._frage_jetzt = ""           # Kompaktmodus: danach richtet sich die Werkzeugauswahl
 
     def _tools(self) -> list[dict]:
         return [{"type": "function",
                  "function": {"name": d["name"], "description": d["description"], "parameters": d["input_schema"]}}
-                for d in self.werkzeuge.definitionen()]
+                for d in self._definitionen()]
+
+    # ------------------------------------------------------------ Kompaktmodus
+
+    def kompakt(self) -> bool:
+        """Kurzer Systemprompt und nur passende Werkzeuge – für kleine Modelle. lokal.kompakt: auto | true | false"""
+        wahl = self.c.get("kompakt", "auto")
+        if isinstance(wahl, bool):
+            return wahl
+        if str(wahl).strip().lower() in ("ja", "true", "an", "1"):
+            return True
+        if str(wahl).strip().lower() in ("nein", "false", "aus", "0"):
+            return False
+        groesse = modell_groesse(self.c.get("modell") or "")
+        return groesse is not None and groesse <= float(self.c.get("kompakt_bis_b", 8))
+
+    def _definitionen(self) -> list[dict]:
+        alle = super()._definitionen()
+        if not self.kompakt() or not self._frage_jetzt:
+            return alle
+        benutzt = {a["function"]["name"] for runde in self.runden for m in runde for a in (m.get("tool_calls") or [])}
+        return werkzeuge_fuer(self._frage_jetzt, alle, benutzt)
+
+    def _notweg(self, auftrag: tuple, text: str, runde: list[dict]) -> tuple[str, dict] | None:
+        if auftrag[0] == "einkaufsliste_hinzufuegen" and self._kennt(auftrag[0]):
+            artikel = self._artikel_ermitteln(text, runde)
+            return (auftrag[0], {"artikel": artikel}) if artikel else None
+        return notweg_aufruf(auftrag, text) if self._kennt(notweg_name(auftrag)) else None
+
+    def _artikel_ermitteln(self, text: str, runde: list[dict]) -> list[str]:
+        """Notweg Einkaufsliste: ohne Werkzeuge nur nach einer JSON-Liste fragen – das schaffen auch Modelle mit
+        1,5 Mrd. Parametern, die mit Werkzeugaufrufen nicht zurechtkommen."""
+        # Quellen: Werkzeugergebnisse (Rezeptseite) und was das Modell selbst geschrieben hat (oft schon die Zutaten)
+        infos = "\n".join(str(m.get("content") or "") for m in runde[1:]
+                          if m["role"] in ("tool", "assistant") and m.get("content"))[-4000:]
+        anfrage = {"model": self.c["modell"], "stream": False, self.TOKEN_FELD: 400,
+                   "messages": [{"role": "system", "content": "Du schreibst nur JSON."},
+                                {"role": "user", "content": (
+                                    f"Auftrag: {text}\n\n" + (f"Informationen:\n{infos}\n\n" if infos else "") +
+                                    "Welche Artikel sollen auf die Einkaufsliste? Antworte NUR mit einer JSON-Liste "
+                                    'der Artikel ohne Mengen, zum Beispiel ["Mehl", "Zucker", "Eier"].')}],
+                   **(self.c.get("extra") or {})}
+        try:
+            r = self.http.post(self.url, json=anfrage)
+            r.raise_for_status()
+            inhalt = r.json()["choices"][0]["message"].get("content") or ""
+        except Exception as e:  # noqa: BLE001
+            log.warning("Artikel für die Einkaufsliste nicht ermittelbar: %s", e)
+            return []
+        liste = artikel_aus_text(re.sub(r"<think>.*?</think>", "", inhalt, flags=re.DOTALL))
+        if not liste:
+            log.warning("Keine Artikel in der Antwort gefunden: %r", inhalt[:300])
+        artikel: list[str] = []
+        for x in liste if isinstance(liste, list) else []:
+            name = re.sub(r"^oder\s+", "", str(x).strip(), flags=re.IGNORECASE)
+            name = _MENGE_VORNE.sub("", name).strip() or name
+            # "2 kg", "100g", "1 Ecke": kleine Modelle trennen Mengen als eigene Einträge ab
+            if name and not _NUR_MENGE.fullmatch(name) and name.lower() not in {a.lower() for a in artikel}:
+                artikel.append(name)
+        return artikel[:30]
+
+    def _kennt(self, name: str) -> bool:
+        """Gibt es das Werkzeug überhaupt (Home Assistant eingerichtet, Websuche an)?"""
+        return any(d["name"] == name for d in super()._definitionen())
+
+    def _system_texte(self) -> tuple[str, str]:
+        if not self.kompakt():
+            return super()._system_texte()
+        a = self.cfg["assistent"]
+        ort_text = ", ".join(x for x in (a.get("ort"), a.get("region")) if x) or "Deutschland"
+        notizen = self.werkzeuge.notizen()
+        namen = {d["name"] for d in super()._definitionen()}
+        regeln = "".join(f"\n- {t}" for n, t in KOMPAKT_REGELN.items() if n in namen)
+        if not getattr(self.werkzeuge, "web_aktiv", False):
+            regeln += "\n- Du hast keinen Internetzugang. Bei aktuellen Fragen sag das ehrlich."
+        fest = vorlage_fuellen(KOMPAKT_VORLAGE.replace("{regeln}", regeln), dict(
+            name=a["name"], ort_text=ort_text, persoenlichkeit=a["persoenlichkeit"],
+            notizen=("\nDas hast du dir gemerkt:\n" + "\n".join(f"- {n}" for n in notizen)) if notizen else ""))
+        zusatz = (a.get("zusatz_regeln") or "").strip()
+        if zusatz:
+            fest += "\n" + zusatz
+        if self.app:
+            fest += "\nDie Antwort wird in der Handy-App gelesen, nicht vorgelesen. Bleib trotzdem kurz."
+        return fest, self._kontext()
+
+    # ------------------------------------------------------------ Werkzeuge nativ oder als Text
+
+    def _werkzeuge_modus(self) -> str:
+        """nativ: Werkzeuge gehen als "tools" an den Server. text: Der Server ignoriert "tools" (z. B. llama.cpp ohne
+        --jinja, Unsloth Studio mit SmolLM3) – dann stehen sie im Systemprompt und die Aufrufe kommen als Text."""
+        if self._modus is None:
+            wahl = str(self.c.get("werkzeuge") or "auto").strip().lower()
+            if wahl in ("nativ", "text"):
+                self._modus = wahl
+            elif not self.WERKZEUGE_PRUEFEN:
+                self._modus = "nativ"
+            else:
+                self._modus = self._werkzeuge_pruefen()
+        return self._modus
+
+    def _werkzeuge_pruefen(self) -> str:
+        """Dieselbe kurze Anfrage mit und ohne Werkzeugliste: Rechnet der Server gleich viele Eingabe-Tokens,
+        hat er die Werkzeuge nicht ins Modell gegeben. Bei jedem Zweifel bleibt es bei nativ."""
+        def tokens(mit: bool):
+            anfrage = {"model": self.c["modell"], "stream": False, self.TOKEN_FELD: 1,
+                       "messages": [{"role": "user", "content": "Hallo"}], **(self.c.get("extra") or {})}
+            if mit:
+                anfrage["tools"] = self._tools()
+            r = self.http.post(self.url, json=anfrage)
+            r.raise_for_status()
+            return (r.json().get("usage") or {}).get("prompt_tokens")
+        try:
+            ohne, mit = tokens(False), tokens(True)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Konnte nicht prüfen, ob %s Werkzeuge versteht (%s) – nehme an: ja", self.beschreibung, e)
+            return "nativ"
+        if isinstance(ohne, int) and isinstance(mit, int) and 0 < ohne and mit <= ohne + 5:
+            log.info("%s ignoriert die Werkzeugliste (%d/%d Tokens) – Werkzeuge gehen als Text in den Systemprompt",
+                     self.beschreibung, ohne, mit)
+            return "text"
+        log.info("%s versteht Werkzeuge (%s/%s Tokens)", self.beschreibung, ohne, mit)
+        return "nativ"
+
+    def _system_nachricht(self, fest: str) -> dict:
+        if self._werkzeuge_modus() == "text":
+            liste = "\n".join(json.dumps(t["function"], ensure_ascii=False) for t in self._tools())
+            fest += WERKZEUGE_ALS_TEXT.replace("{liste}", liste).replace("{{", "{").replace("}}", "}")
+        return {"role": "system", "content": fest}
+
+    def aufwaermen(self):
+        """Systemprompt und Werkzeugliste einmal vorab schicken, damit der Server sie zwischenspeichert.
+        Sonst liest er sie erst bei der ersten echten Frage ein – nach einem Neustart kostete das rund 3 s."""
+        t = time.monotonic()
+        try:
+            fest, _ = self._system_texte()
+            anfrage = {"model": self.c["modell"], "stream": False, "max_tokens": 1,
+                       "messages": [self._system_nachricht(fest), {"role": "user", "content": "Hallo"}],
+                       **(self.c.get("extra") or {})}
+            if self._werkzeuge_modus() == "nativ":
+                anfrage = {"model": anfrage.pop("model"), "tools": self._tools(), **anfrage}
+            r = self.http.post(self.url, json=anfrage)
+            if r.status_code >= 400:
+                raise RuntimeError(f"{r.status_code}: {r.text[:200]}")
+            log.info("Gehirn %s aufgewärmt in %.1fs", self.beschreibung, time.monotonic() - t)
+        except Exception as e:  # noqa: BLE001  (nur ein Vorteil, kein Fehler)
+            log.warning("Gehirn ließ sich nicht aufwärmen (%s) – die erste Frage dauert dann etwas länger", e)
 
     def fragen(self, text: str, bei_text: Callable[[str], None],
-               abbruch: threading.Event | None = None) -> str:
+               abbruch: threading.Event | None = None, bei_bildern: Callable[[list[dict]], None] | None = None,
+               handy_timer=None) -> str:
         abbruch = abbruch or threading.Event()
         with self._lock:
+            self._bei_bildern = bei_bildern
+            self._handy_timer = handy_timer
             self._verlauf_vorbereiten()
+            self._frage_jetzt = text
             fest, kontext = self._system_texte()
-            system = {"role": "system", "content": fest + "\n\n" + kontext}
-            runde: list[dict] = [{"role": "user", "content": text + self._vorab_suche(text)}]
+            # Uhrzeit, Lautstärke und Timer ändern sich ständig. In der Systemnachricht würden sie den Zwischenspeicher
+            # des Servers ab dort ungültig machen (je nach Vorlage samt Werkzeugliste), deshalb hängen sie an der Frage.
+            system = self._system_nachricht(fest)
+            zusatz = f"\n\n[Stand jetzt, nicht Teil der Frage: {kontext}]"
+            zusatz += self._vorab_kurs(text) or self._vorab_suche(text)
+            self._quittung_beginnen(text)
+            runde: list[dict] = [{"role": "user", "content": text + zusatz}]
             gesamt: list[str] = []
+            # Aufträge, die einen Werkzeugaufruf brauchen: bis er kommt, wird Text zurückgehalten (siehe AUFTRAEGE)
+            frage = bool(_FRAGE.search(text))
+            treffer = [(m.start(), w) for muster, w, bei_frage in AUFTRAEGE
+                       if (m := muster.search(text)) and (bei_frage or not frage) and self._kennt(w[0])]
+            offen = [w for _, w in sorted(treffer)]   # in der Reihenfolge des Satzes (erst suchen, dann Liste)
+            aufgerufen: set[str] = set()
+            angestossen: set[tuple] = set()
+            leer_wiederholt = False
 
             for schritt in range(8):
                 if abbruch.is_set():
                     return "".join(gesamt)
-                ergebnis = self._ein_aufruf([system] + self._verlauf() + runde, bei_text, gesamt, abbruch)
+                fehlt = [w for w in offen if not aufgerufen.intersection(w)]
+                ergebnis = self._ein_aufruf([system] + self._verlauf() + runde, bei_text, gesamt, abbruch,
+                                            halten=bool(fehlt))
                 if ergebnis is None:  # abgebrochen
                     return "".join(gesamt)
-                text_teil, aufrufe = ergebnis
+                text_teil, aufrufe, gehalten = ergebnis
+                if not text_teil.strip() and not gehalten.strip() and not aufrufe and not leer_wiederholt:
+                    # Denkmodelle verbrauchen manchmal alle Tokens fürs Denken; dann ohne Denkphase noch einmal
+                    leer_wiederholt = True
+                    log.warning("Leere Antwort – frage noch einmal ohne Denkphase")
+                    ergebnis = self._ein_aufruf([system] + self._verlauf() + runde, bei_text, gesamt, abbruch,
+                                                halten=bool(fehlt), ohne_denken=True)
+                    if ergebnis is None:
+                        return "".join(gesamt)
+                    text_teil, aufrufe, gehalten = ergebnis
+                    if (text_teil.strip() or gehalten.strip() or aufrufe) and not self._denken_aus:
+                        self._denken_aus = True   # hat geholfen: ab jetzt immer so (spart den ersten, leeren Versuch)
+                        log.info("Ohne Denkphase kam eine Antwort – bleibt für %s ab jetzt aus", self.beschreibung)
+                if not aufrufe and fehlt and gehalten.rstrip().endswith("?"):
+                    # Rückfrage ("Welches Licht meinst du?"): gleich durchlassen, ohne Erinnerungsrunde
+                    gesamt.append(gehalten)
+                    bei_text(gehalten)
+                    text_teil = gehalten
+                elif not aufrufe and fehlt:
+                    auftrag = fehlt[0]
+                    namen = f'"{auftrag[0]}"'   # nur das wichtigste – eine Auswahl verwirrte SmolLM3
+                    if auftrag not in angestossen:
+                        angestossen.add(auftrag)
+                        log.warning("Auftrag ohne Werkzeugaufruf beantwortet (%r) – erinnere an %s", gehalten, namen)
+                        format_hinweis = (f' So geht es: <tool_call>{{"name": {namen}, "arguments": {{…}}}}</tool_call>'
+                                          if self._werkzeuge_modus() == "text" else "")
+                        runde.append({"role": "assistant", "content": gehalten or "…"})
+                        runde.append({"role": "user", "content": (
+                            f"[Hinweis vom System: Das ist noch NICHT erledigt – du hast {namen} nicht aufgerufen. "
+                            f"Rufe das Werkzeug jetzt auf, statt es nur zu sagen.{format_hinweis} Frag nur nach, "
+                            "wenn wirklich etwas Wichtiges fehlt.]")})
+                        continue
+                    notweg = self._notweg(auftrag, text, runde)
+                    if notweg:
+                        # Das Modell hat es trotz Erinnerung nicht getan: selbst aufrufen, Ergebnis ans Modell geben
+                        log.warning("Modell ruft %s nicht auf (%r) – Notweg: %s(%s)", namen, gehalten, *notweg)
+                        aufrufe = [{"id": f"notweg_{schritt}", "type": "function",
+                                    "function": {"name": notweg[0],
+                                                 "arguments": json.dumps(notweg[1], ensure_ascii=False)}}]
+                        text_teil = ""
+                    else:
+                        if not gehalten.rstrip().endswith("?"):   # eine Rückfrage darf durch, ein "Erledigt." nicht
+                            log.warning("Auftrag auch nach Erinnerung nicht ausgeführt: %r", gehalten)
+                            gehalten = "Das hat leider nicht geklappt, ich konnte es nicht ausführen."
+                        gesamt.append(gehalten)
+                        bei_text(gehalten)
+                        text_teil = gehalten
                 nachricht = {"role": "assistant", "content": text_teil or None}
                 if aufrufe:
                     nachricht["tool_calls"] = aufrufe
                 runde.append(nachricht)
                 if not aufrufe:
                     break
+                erledigt = []
                 for a in aufrufe:
+                    if abbruch.is_set():   # "Stopp": nichts mehr ausführen
+                        return "".join(gesamt)
                     try:
                         argumente = json.loads(a["function"]["arguments"] or "{}")
                     except json.JSONDecodeError:
                         ausgabe = "Fehler: Die Argumente waren kein gültiges JSON."
                     else:
-                        ausgabe = self.werkzeuge.ausfuehren(a["function"]["name"], argumente)
+                        if a["function"]["name"] == "smarthome_befehl" and isinstance(argumente.get("befehl"), str):
+                            argumente["befehl"] = befehl_pruefen(text, argumente["befehl"])
+                        ausgabe = self._ausfuehren(a["function"]["name"], argumente)
+                    aufgerufen.add(a["function"]["name"])
                     log.info("  %s(%s) -> %s", a["function"]["name"], a["function"]["arguments"], ausgabe[:200])
                     runde.append({"role": "tool", "tool_call_id": a["id"], "content": ausgabe})
+                    erledigt.append((a["function"]["name"], ausgabe))
+                if self._quittung_pruefen(erledigt):
+                    runde.append({"role": "assistant", "content": "Erledigt."})   # Verlauf vollständig halten
+                    break
 
             if runde[-1]["role"] == "assistant":
-                runde[0] = {"role": "user", "content": text}  # Suchtreffer nicht im Verlauf mitschleppen
+                runde[0] = {"role": "user", "content": text}  # Kontext und Suchtreffer nicht mitschleppen
                 self.runden.append(runde)
             self.letzte_aktivitaet = time.monotonic()
             return "".join(gesamt)
+
+    def _vorab_kurs(self, text: str) -> str:
+        """Währungsfragen: Kurs gleich mitschicken, dann reicht ein Modellaufruf."""
+        frage = waehrung.erkennen(text)
+        if not frage:
+            return ""
+        try:
+            kurs = self.werkzeuge._w_wechselkurs(**frage)
+        except Exception as e:  # noqa: BLE001  (dann wie bisher über die Websuche)
+            log.warning("Wechselkurs nicht abrufbar: %s", e)
+            return ""
+        if "fehler" in kurs:
+            return ""
+        # Ausdrücklich sagen, dass nichts mehr abzufragen ist: sonst ruft das Modell "wechselkurs" trotzdem auf
+        if "umgerechnet" in kurs:
+            zahlen = f"Ergebnis: {kurs['umgerechnet']}"
+            auftrag = ("Ist sonst nichts gefragt, antworte nur mit diesem Ergebnis in genau einem kurzen Satz, "
+                       "ohne Kurs, Datum und Quelle.")
+        else:
+            zahlen = f"Kurs: {kurs['kurs']}; {kurs['gegenkurs']}"
+            auftrag = "Rechne damit und antworte in einem kurzen Satz, ohne Datum und Quelle."
+        return (f"\n\n[Schon abgefragt bei der Europäischen Zentralbank (Stand {kurs['stand']}). {zahlen}. "
+                f'Rufe dafür kein Werkzeug auf, auch nicht "wechselkurs" oder "websuche". {auftrag}]')
 
     def _vorab_suche(self, text: str) -> str:
         """Kleine Modelle raten gern: bei Fakten-Fragen selbst suchen und die Treffer mitschicken."""
@@ -377,21 +1178,72 @@ class GehirnLokal(GehirnBasis):
                 "nutzen. Stütz deine Antwort darauf. Reichen sie nicht, nutze websuche oder webseite_lesen; "
                 "widersprechen sie sich, sag das.]\n" + zeilen)
 
-    def _ein_aufruf(self, nachrichten, bei_text, gesamt, abbruch):
+    def _ein_aufruf(self, nachrichten, bei_text, gesamt, abbruch, halten: bool = False, ohne_denken: bool = False):
+        """Ein Modellaufruf. → (gesprochener Text, Werkzeugaufrufe, zurückgehaltener Text) oder None bei Abbruch.
+
+        halten: Text erst weitergeben, wenn ein Werkzeugaufruf kommt. Kommt keiner, geht er als "zurückgehalten"
+        an fragen() zurück, das entscheidet, ob er gesprochen wird (siehe AUFTRAEGE)."""
+        text_modus = self._werkzeuge_modus() == "text"
+        ohne_denken = ohne_denken or self._denken_aus
+        if ohne_denken and nachrichten and nachrichten[0]["role"] == "system":
+            # "/no_think" verstehen Qwen 3 und SmolLM3 auch, wenn der Server chat_template_kwargs nicht weitergibt
+            nachrichten = [{**nachrichten[0], "content": nachrichten[0]["content"] + "\n/no_think"}] + nachrichten[1:]
         anfrage = {
             "model": self.c["modell"],
-            "messages": nachrichten,
-            "tools": self._tools(),
+            "messages": als_text_verlauf(nachrichten) if text_modus else nachrichten,
             "stream": True,
-            "max_tokens": int(self.c.get("max_tokens", 800)),
+            # Ohne Denkphase (zweiter Versuch): auch mehr Platz – LFM 2.5 denkt trotz allem 300 Tokens und mehr
+            self.TOKEN_FELD: int(self.c.get("max_tokens", 800)) * (4 if ohne_denken else 1),
             **(self.c.get("extra") or {}),
         }
-        filt = DenkFilter()
+        if not text_modus:
+            anfrage["tools"] = self._tools()
+        zusatz = [k for k in self.OHNE_DENKEN if k not in anfrage] if ohne_denken and self._denk_felder else []
+        for k in zusatz:
+            anfrage[k] = self.OHNE_DENKEN[k]
+        try:
+            return self._strom(anfrage, bei_text, gesamt, abbruch, halten)
+        except httpx.HTTPStatusError as e:
+            if not zusatz or e.response.status_code >= 500:
+                raise
+            log.warning("Server lehnt %s ab (%s) – ab jetzt ohne", ", ".join(zusatz), e)
+            self._denk_felder = False
+            for k in zusatz:
+                anfrage.pop(k)
+            return self._strom(anfrage, bei_text, gesamt, abbruch, halten)
+
+    def _strom(self, anfrage, bei_text, gesamt, abbruch, halten):
+        denk = DenkFilter()
+        werkzeug_filter = AufrufFilter()
         teile: list[str] = []
+        zurueck: list[str] = []
         aufrufe: dict[int, dict] = {}
         t = time.monotonic()
         grund = None
         erstes = None   # wann kam das erste Wort? (zeigt, ob der Server wirklich streamt)
+        roh: list[str] = []   # ungefiltert, nur fürs Log
+
+        def ausgeben(s: str):
+            nonlocal erstes
+            if not s:
+                return
+            if halten:
+                zurueck.append(s)
+                return
+            if erstes is None:
+                erstes = time.monotonic() - t
+            teile.append(s)
+            gesamt.append(s)
+            bei_text(s)
+
+        def freigeben():
+            nonlocal halten
+            if halten:
+                halten = False
+                for s in zurueck:
+                    ausgeben(s)
+                zurueck.clear()
+
         with self.http.stream("POST", self.url, json=anfrage) as antwort:
             if antwort.status_code >= 400:
                 antwort.read()
@@ -410,21 +1262,24 @@ class GehirnLokal(GehirnBasis):
                     stueck = json.loads(daten)
                 except json.JSONDecodeError:
                     continue
+                fehler = stueck.get("error") if isinstance(stueck, dict) else None
+                if fehler:
+                    # z. B. Basalt: "RAM low (… free < 2048 MiB guard): request stopped" – sonst bliebe es einfach still
+                    text = fehler.get("message") if isinstance(fehler, dict) else fehler
+                    raise ServerFehler(f"{text}"[:500])
                 for wahl in stueck.get("choices") or []:
                     delta = wahl.get("delta") or {}
                     inhalt = delta.get("content")
                     if inhalt:  # reasoning_content wird bewusst ignoriert
-                        sauber = filt.feed(inhalt)
-                        if sauber:
-                            if erstes is None:
-                                erstes = time.monotonic() - t
-                            teile.append(sauber)
-                            gesamt.append(sauber)
-                            bei_text(sauber)
+                        roh.append(inhalt)
+                        ausgeben(werkzeug_filter.feed(denk.feed(inhalt)))
                     for tc in delta.get("tool_calls") or []:
                         idx = tc.get("index", len(aufrufe))
                         if idx not in aufrufe:
-                            bei_text("\n")  # bisherigen Text sofort sprechen
+                            # bisherigen Text sofort sprechen ("Moment, ich schaue nach."), bevor das Werkzeug läuft
+                            freigeben()
+                            ausgeben(werkzeug_filter.feed(denk.flush()) + werkzeug_filter.flush())
+                            bei_text("\n")
                             aufrufe[idx] = {"id": tc.get("id") or f"aufruf_{idx}", "type": "function",
                                             "function": {"name": "", "arguments": ""}}
                         ziel = aufrufe[idx]
@@ -438,17 +1293,67 @@ class GehirnLokal(GehirnBasis):
                             ziel["function"]["arguments"] += arg if isinstance(arg, str) else json.dumps(arg)
                     if wahl.get("finish_reason"):
                         grund = wahl["finish_reason"]
-        rest = filt.flush()
-        if rest:
-            teile.append(rest)
-            gesamt.append(rest)
-            bei_text(rest)
-        log.info("Lokal (%.1fs, erstes Wort nach %s, %s, %d Werkzeugaufrufe)", time.monotonic() - t,
-                 f"{erstes:.1f}s" if erstes is not None else "–", grund, len(aufrufe))
-        return "".join(teile), [aufrufe[i] for i in sorted(aufrufe)]
+        rest = werkzeug_filter.feed(denk.flush()) + werkzeug_filter.flush()
+        liste = [aufrufe[i] for i in sorted(aufrufe)]
+        if not liste:
+            # Aufrufe, die als Text kamen (kleine Modelle, Server ohne Werkzeug-Erkennung)
+            namen = {d["name"] for d in self._definitionen()}
+            stuecke = werkzeug_filter.aufrufe_text + ([werkzeug_filter.roh_text] if werkzeug_filter.roh_text else [])
+            for n, (name, argumente) in enumerate(a for s in stuecke for a in aufrufe_aus_text(s, namen)):
+                liste.append({"id": f"text_{n}", "type": "function",
+                              "function": {"name": name, "arguments": json.dumps(argumente, ensure_ascii=False)}})
+            if liste:
+                log.info("%d Werkzeugaufruf(e) aus dem Text gelesen", len(liste))
+        # Derselbe Aufruf mehrfach (SmolLM3 schrieb einmal 24 gleiche) wird nur einmal ausgeführt, höchstens 6 je Antwort
+        einmal, gesehen = [], set()
+        for a in liste:
+            schluessel = (a["function"]["name"], a["function"]["arguments"])
+            if schluessel not in gesehen:
+                gesehen.add(schluessel)
+                einmal.append(a)
+        if len(einmal) < len(liste) or len(einmal) > 6:
+            log.warning("%d Werkzeugaufrufe, davon %d verschieden – führe höchstens 6 aus", len(liste), len(einmal))
+        liste = einmal[:6]
+        if werkzeug_filter.roh_text and not aufrufe_aus_text(werkzeug_filter.roh_text,
+                                                              {d["name"] for d in self._definitionen()}):
+            rest += werkzeug_filter.roh_text   # sah nur aus wie ein Aufruf – doch vorlesen
+        if liste:
+            freigeben()
+        ausgeben(rest)
+        if liste:
+            # Manche Server schicken den Text erst nach dem Werkzeugaufruf. Ohne Satzende bliebe "Moment, ich schaue
+            # nach." im Satzteiler liegen und käme erst nach der Suche, zusammen mit dem nächsten Satz.
+            bei_text("\n")
+            if gesamt and not gesamt[-1][-1:].isspace():
+                gesamt.append(" ")        # "nach. Ich vermute" statt "nach.Ich vermute"
+        log.info("Gehirn %s: %.1fs, erstes Wort nach %s, %s, %d Werkzeugaufrufe%s", self.beschreibung,
+                 time.monotonic() - t, f"{erstes:.1f}s" if erstes is not None else "–", grund, len(liste),
+                 " (als Text)" if self._modus == "text" else "")
+        if not teile and not zurueck and not liste:
+            log.warning("Gehirn %s hat nichts geantwortet (Ende: %s)%s", self.beschreibung, grund,
+                        f" – Rohtext: {''.join(roh)[:300]!r}" if roh else "")
+        return "".join(teile), liste, "".join(zurueck)
+
+
+class GehirnOpenAI(GehirnLokal):
+    """OpenAI (Cloud) über die offizielle Schnittstelle. Läuft wie ein eigener Server, mit drei Unterschieden:
+    der Schlüssel ist OPENAI_API_KEY, die Antwortlänge heißt dort max_completion_tokens (max_tokens lehnen
+    Denkmodelle ab) und aufgewärmt wird nicht (jedes Aufwärmen kostet Geld, und Denkmodelle lehnen max 1 Token ab)."""
+
+    ABSCHNITT = "openai"
+    SCHLUESSEL = "OPENAI_API_KEY"
+    TOKEN_FELD = "max_completion_tokens"
+    NAME = "OpenAI (Cloud)"
+    SCHLUESSEL_PFLICHT = True
+    WERKZEUGE_PRUEFEN = False   # OpenAI kann Werkzeuge; jede Prüfung kostete Geld
+    OHNE_DENKEN: dict = {}      # unbekannte Felder lehnt OpenAI ab
+    aufwaermen = None
 
 
 def gehirn_erstellen(cfg: dict, werkzeuge: Werkzeuge):
-    if cfg.get("gehirn", "claude") == "lokal":
+    wahl = cfg.get("gehirn", "claude")
+    if wahl == "lokal":
         return GehirnLokal(cfg, werkzeuge)
+    if wahl == "openai":
+        return GehirnOpenAI(cfg, werkzeuge)
     return Gehirn(cfg, werkzeuge)

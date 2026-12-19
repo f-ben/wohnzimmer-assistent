@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
 import zipfile
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import sys
@@ -213,6 +214,74 @@ def test_env_maskiert_und_setzen(web):
     assert c("/api/env", {"name": "HA_TOKEN", "wert": "neu-token"})[1]["ok"]
     assert env_lesen(basis / ".env") == {"GROQ_API_KEY": "gsk_abcdefghijkl1234", "HA_TOKEN": "neu-token"}
     assert oct((basis / ".env").stat().st_mode & 0o777) == "0o600"
+
+
+def test_env_entfernen(web):
+    c, _, _, basis = web
+    c.anmelden()
+    code, j = c("/api/env", {"name": "GROQ_API_KEY", "wert": ""})
+    assert code == 200 and "entfernt" in j["hinweis"]
+    liste = {s["name"]: s for s in c("/api/env")[1]["schluessel"]}
+    assert not liste["GROQ_API_KEY"]["gesetzt"] and env_lesen(basis / ".env")["GROQ_API_KEY"] == ""
+    assert c("/api/env", {"name": "HA_TOKEN", "wert": "a\rB=1"})[0] == 400
+
+
+def test_eine_speichern_leiste_fuer_die_ganze_seite(web):
+    c, *_ = web
+    seite = c("/")[1]
+    # Genau ein Speichern-Knopf, in der festen Leiste außerhalb der Reiter, daneben Neustart, Start, Stopp
+    assert len(re.findall(r">\s*Speichern\s*<", seite)) == 1
+    leiste = seite.split('<footer id="leiste">')[1].split("</footer>")[0]
+    assert all(f'id="{k}"' in leiste for k in ["speichern", "neustart", "dienststart", "dienststopp"])
+    assert seite.index('<footer id="leiste">') > seite.index("</main>")
+    for alt in ["allespeichern", "szspeichern", "configspeichern", "configneustart", "dienstschalter", "data-dienst"]:
+        assert alt not in seite, alt
+    assert re.search(r"#leiste \{[^}]*position: fixed", seite)
+    # Übersicht: drei gleich hohe Kacheln, darunter die Unterhaltung
+    uebersicht = seite.split('<section id="uebersicht"')[1].split("</section>")[0]
+    assert '<div class="raster gleich">' in uebersicht and re.search(r"\.raster\.gleich \{[^}]*align-items: stretch", seite)
+    assert uebersicht.index('id="karte-chat"') > uebersicht.index('id="systemwerte"')
+
+
+class FakeAssistent(BaseHTTPRequestHandler):
+    """Steuerschnittstelle des Assistenten: /fragen als Server-Sent Events, /vergessen."""
+    anfragen: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+        FakeAssistent.anfragen.append((self.path, d))
+        if self.path == "/vergessen":
+            roh = b'{"ok": true}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            return self.wfile.write(roh)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.end_headers()
+        self.wfile.write('event: text\ndata: {"text": "Morgen "}\n\nevent: fertig\ndata: {"antwort": "Morgen sonnig."}\n\n'
+                         .encode())
+
+
+def test_unterhaltung_in_der_uebersicht(web):
+    c, app, _, _ = web
+    assistent = ThreadingHTTPServer(("127.0.0.1", 0), FakeAssistent)
+    threading.Thread(target=assistent.serve_forever, daemon=True).start()
+    app.cfg["steuerung"]["port"] = assistent.server_port
+    try:
+        assert c("/api/fragen", {"text": "Wetter?"})[0] == 401
+        c.anmelden()
+        code, antwort = c("/api/fragen", {"text": "Wie wird das Wetter?", "laut": True})
+        assert code == 200 and "event: fertig" in antwort and "Morgen sonnig." in antwort
+        assert FakeAssistent.anfragen[-1] == ("/fragen", {"text": "Wie wird das Wetter?", "laut": True, "kachel": False})
+        assert c("/api/vergessen", {}) == (200, {"ok": True}) and FakeAssistent.anfragen[-1][0] == "/vergessen"
+    finally:
+        assistent.shutdown()
+        assistent.server_close()
+    assert c("/api/fragen", {"text": "x"})[0] == 503                  # Assistent aus
 
 
 def test_dienst_und_logs(web):

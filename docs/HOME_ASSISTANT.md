@@ -42,9 +42,15 @@ einkaufsliste:
   entity: todo.einkaufsliste   # die To-do-Liste in HA (Name prüfen: Entwicklerwerkzeuge → Zustände)
 ```
 
-Nutzt die `todo`-Dienste (`get_items` mit `return_response`, `add_item`, `remove_item`). Damit ist die Liste
-auch in der **HA Companion-App** am Handy und lässt sich im Laden abhaken. Doppelte Artikel werden erkannt,
-Entfernen findet auch ungefähre Namen. Gibt HA einen Fehler zurück, steht der HA-Text im Log
+Nutzt die `todo`-Dienste (`get_items` mit `return_response`, `add_item`, `update_item`, `remove_item`). Damit ist
+die Liste auch in der **HA Companion-App** am Handy und lässt sich im Laden abhaken. Doppelte Artikel werden erkannt,
+Entfernen findet auch ungefähre Namen.
+
+**Abhaken löscht nicht:** „Streich Milch“, Abhaken in der Handy-App oder im Widget setzt den Eintrag auf
+*erledigt* (`completed`) – wie in der HA-App, dort steht er unter „Erledigt“. „Leere die Einkaufsliste“ hakt alles ab.
+Wird ein erledigter Artikel wieder hinzugefügt, holt der Assistent ihn zurück, statt ihn doppelt anzulegen. Ganz
+gelöscht (`remove_item`) wird nur über die Handy-App (✕ bei „Erledigte anzeigen“, „Alle löschen“) oder in HA selbst.
+Die lokale Liste (`daten/einkaufsliste.json`) verhält sich genauso. Gibt HA einen Fehler zurück, steht der HA-Text im Log
 (z. B. 500 bei falscher Entity).
 
 ## „Kann ich jetzt Wäsche waschen?“ (PV-Überschuss)
@@ -70,3 +76,15 @@ Stunden Wolken/Regen kommen. Sonst „noch nicht“ mit Zeitpunkt, wann es laut 
 des Geräts (`geraete`: kWh, Laufzeit, Spitzenleistung), wann es heute oder morgen am besten passt.
 
 Eigene Geräte unter `pv.geraete` ergänzen (`text`, `schwelle_w`, `kwh`, `stunden`, `spitze_w`).
+
+## Bestätigungston statt Antwort
+
+Hat Home Assistant etwas geschaltet, spielt das Gerät nur einen kurzen Ton. Das Sprachmodell wird dafür nicht ein
+zweites Mal gefragt, das spart Zeit und Tokens. Gesprochen wird weiterhin, wenn etwas nicht geklappt hat, wenn auch
+etwas gefragt war („… und sag mir, wie warm es ist“), wenn andere Werkzeuge beteiligt waren (Timer, Wetter …) und
+beim Planen für später. Die Einkaufsliste antwortet ebenfalls wie bisher.
+
+```yaml
+homeassistant:
+  bestaetigung: ton        # sprache = wie früher eine gesprochene Bestätigung
+```

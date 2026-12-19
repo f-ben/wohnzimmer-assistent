@@ -4,7 +4,9 @@
 |---|---|---|
 | `.env` mit API-Schlüsseln | `chmod 600`, nicht im Paket, im Webinterface nur maskiert | nie ins Git/ZIP; bei Verdacht Schlüssel beim Anbieter neu erzeugen |
 | Webinterface | Passwort (scrypt), Cookie `HttpOnly; SameSite=Strict`, CSRF-Header, Sperre nach 10 Fehlversuchen/min | starkes Passwort; **nur im Heimnetz**, keine Portfreigabe (nur HTTP, kein TLS) |
-| sudo-Rechte | `/etc/sudoers.d/assistent-web` erlaubt nur bestimmte Befehle | nicht erweitern, ohne zu wissen warum |
+| Handy-App | eigener Zugangsschlüssel je Handy (256 Bit, gespeichert nur als SHA-256), gilt **nur** für `/api/app/…`; Kopplungscode 10 min, einmalig, max. 5 Versuche | verlorenes Handy unter System → Handy-App **entfernen**; von unterwegs nur per VPN (WireGuard), nie per Portfreigabe. Über die PV-Kachel kann ein gekoppeltes Handy den Wert beliebiger `sensor.…`-Entitäten aus Home Assistant lesen (nur lesen, nur diese Domain). Ein gekoppeltes Handy kann außerdem das Log lesen (`/api/app/logs`) – darin stehen gestellte Fragen und Antworten, Schlüssel und Passwörter schreibt der Assistent nicht ins Log |
+| sudo-Rechte | `/etc/sudoers.d/assistent-web` erlaubt nur bestimmte Befehle; `/etc/sudoers.d/assistent-musik` nur den root-eigenen Einhäng-Helfer `/usr/local/sbin/assistent-musik-einhaengen` (nicht die Datei im Projektordner, die gehört `ben`) | nicht erweitern, ohne zu wissen warum; nach einem Update des Helfers `bash musik_einrichten.sh` |
+| Musik-Freigabe | Passwort nur in `/etc/assistent/musik-zugang` (root, 600), geht per stdin an den Helfer – nicht in `config.yaml`, `.env`, Log oder Browser; Freigabe wird **nur lesend** eingehängt | für die Musik einen eigenen NAS-Benutzer mit nur Leserechten nehmen |
 | Notfall-Hotspot | Standard-Passwort `assistent-einrichten` | `web.hotspot_passwort` ändern |
 | Eigener KI-Server | lauscht oft auf `0.0.0.0` | API-Key verlangen (`LOKAL_API_KEY`) oder Firewall nur für den Pi |
 | Home Assistant | langlebiges Token mit vollen Rechten | `erlaubte_domains` knapp halten, **kein `lock`**; in HA nur nötige Entitäten für Assist freigeben |

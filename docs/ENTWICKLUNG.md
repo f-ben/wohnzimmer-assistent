@@ -19,7 +19,9 @@ ersetzen alle Audiogeräte. `--text` funktioniert auch am PC (Gehirn + Werkzeuge
 | `test_logik.py` | Text fürs Vorlesen, SatzSplitter, Konfiguration, Timer, Werkzeuge |
 | `test_ablauf.py` | Hauptschleife mit nachgebautem Mikro/STT/Gehirn: Wake Word, Halbduplex, Vorlauf, Nachfrage, Unterbrechen |
 | `test_lokal.py` | lokales Gehirn (Streaming, Tool-Calls, Denkfilter), Vorab-Suche, `faktenfrage`, Websuche-Fallback, Uhrzeiten/Daten |
+| `test_kleine_modelle.py` | andere/kleine Modelle: Werkzeuge als Text, Prüfung des Servers, Denkmodelle, Aufträge mit Erinnerung und Notweg, Kompaktmodus (große Modelle unverändert) |
 | `test_lautsprecher.py` | Wiederverbinden, Wachhalten (nachgebautes sounddevice) |
+| `test_waehrung.py` | Währungsfragen, Kursabfrage, kurzer erster Satz |
 | `test_pv.py` | Schwellen-Check (Alexa-Port) und Prognose |
 | `test_einkauf.py` | Einkaufsliste HA/lokal |
 | `test_systemprompt.py` | Vorlage, Platzhalter, eigene Datei |
@@ -49,7 +51,8 @@ Prinzip: Alles, was Hardware oder Systemprogramme braucht, bekommt eine austausc
 2. Methode `_w_<name>(self, …)` → gibt `str` oder `dict` zurück (wird JSON).
 3. Schaltet es etwas: Namen in `AKTIONEN` aufnehmen (beeinflusst das Nachfrage-Verhalten).
 4. Darf es zeitversetzt laufen: in `PLANBARE_WERKZEUGE`.
-5. Braucht das Modell eine Regel dazu: in `gehirn.py` (`SMARTHOME_HINWEIS` o. ä.).
+5. Braucht das Modell eine Regel dazu: in `gehirn.py` (`SMARTHOME_HINWEIS` o. ä.). Kleine Modelle sehen es nur,
+   wenn es in `WERKZEUG_GRUPPEN` steht (Kompaktmodus); eine Kurzregel gehört ggf. nach `KOMPAKT_REGELN`.
 6. Dauert es lange: `self.zwischendurch("Moment …")` spricht sofort einen Satz.
 7. Test schreiben.
 
@@ -60,8 +63,11 @@ cd ..   # Ordner über wohnzimmer-assistent/
 zip -qr wohnzimmer-assistent.zip wohnzimmer-assistent \
   -x '*/__pycache__/*' '*/.pytest_cache/*' '*/.venv/*' '*/.git/*' \
      'wohnzimmer-assistent/daten/*' 'wohnzimmer-assistent/stimmen/*' 'wohnzimmer-assistent/modelle/*' \
-     'wohnzimmer-assistent/systemprompt.txt' 'wohnzimmer-assistent/config.yaml' 'wohnzimmer-assistent/.env'
+     'wohnzimmer-assistent/systemprompt.txt' 'wohnzimmer-assistent/config.yaml' 'wohnzimmer-assistent/.env' \
+     'wohnzimmer-assistent/android/*'
 ```
+
+Die Android-App (`android/`) gehört nicht ins Pi-Paket – siehe [ANDROID_APP.md](ANDROID_APP.md).
 
 Das ZIP muss den Ordner `wohnzimmer-assistent/` enthalten (sonst lehnt das Webinterface es ab) und unter
 50 MB bleiben. Einspielen: Webinterface → System → Update, oder `scp` + `unzip -o` + Dienste neu starten.

@@ -10,6 +10,7 @@ Kommentare, Logs, Oberfläche, Doku, Antworten an Ben).
 python -m pytest -q                       # alle Tests, ohne Hardware (~145, ca. 1 min)
 python -m pytest -q tests/test_lokal.py   # einzelne Datei
 python -m assistent --text                # Gehirn + Werkzeuge im Terminal (braucht config.yaml/.env)
+python -m assistent.pruefstand            # feste Testfragen ans echte Modell (schaltet wirklich!)
 ```
 
 Setup am PC: `pip install -r requirements.txt -r requirements-dev.txt && pip install --no-deps openwakeword==0.6.0`.
@@ -19,15 +20,25 @@ Paket für den Pi bauen (aus dem Ordner darüber; Ordner `wohnzimmer-assistent/`
 ```bash
 zip -qr wohnzimmer-assistent.zip wohnzimmer-assistent -x '*/__pycache__/*' '*/.pytest_cache/*' '*/.venv/*' \
   '*/.git/*' 'wohnzimmer-assistent/daten/*' 'wohnzimmer-assistent/stimmen/*' 'wohnzimmer-assistent/modelle/*' \
-  'wohnzimmer-assistent/systemprompt.txt' 'wohnzimmer-assistent/config.yaml' 'wohnzimmer-assistent/.env'
+  'wohnzimmer-assistent/systemprompt.txt' 'wohnzimmer-assistent/config.yaml' 'wohnzimmer-assistent/.env' \
+  'wohnzimmer-assistent/android/*'
+```
+
+Unter Windows (PowerShell, im selben Ordner darüber; `tar.exe` ist in Windows eingebaut, `-a` macht wegen der
+Endung `.zip` ein ZIP mit `/`-Pfaden):
+
+```powershell
+tar.exe -a -cf wohnzimmer-assistent.zip --exclude=__pycache__ --exclude=.pytest_cache --exclude=.venv --exclude=.git --exclude=*.bak --exclude=wohnzimmer-assistent/daten --exclude=wohnzimmer-assistent/stimmen --exclude=wohnzimmer-assistent/modelle --exclude=wohnzimmer-assistent/android --exclude=wohnzimmer-assistent/systemprompt.txt --exclude=wohnzimmer-assistent/config.yaml --exclude=wohnzimmer-assistent/.env wohnzimmer-assistent
 ```
 
 Ben spielt es über das Webinterface ein (System → Update) oder per `scp` + `unzip -o`.
 
+Android-App (`android/`, gehört nicht ins Pi-Paket): in Android Studio öffnen. Tests und APK ohne Android Studio:
+`cd android && ./gradlew testDebugUnitTest assembleDebug` (JDK aus `…/Android Studio/jbr`, SDK in `local.properties`).
+
 ## Regeln für Änderungen
 
-- **Jede Änderung mit Tests**; jeder behobene Fehler bekommt einen Regressionstest. Vor dem Ausliefern die
-  komplette Suite laufen lassen.
+- **Jede Änderung mit Tests**; jeder behobene Fehler bekommt einen Regressionstest.
 - **Keine Hardware/Systemprogramme direkt** in Logik-Code: über die injizierbaren Funktionen (`run`, `ausfuehren`,
   `oeffnen`, `_bt`) gehen, damit Tests sie nachbauen können (siehe Fakes in `tests/`).
 - **RAM ist knapp** (1 GB): schwere Pakete lazy importieren; das Webinterface (`assistent/web/`) nutzt nur die
@@ -40,7 +51,8 @@ Ben spielt es über das Webinterface ein (System → Update) oder per `scp` + `u
   macht daraus Wörter). Systemprompt: `SYSTEM_VORLAGE` in `assistent/gehirn.py`.
 - **Neues Werkzeug**: Definition in `Werkzeuge.definitionen()` + Methode `_w_<name>`; ggf. `AKTIONEN`,
   `PLANBARE_WERKZEUGE`, Hinweis im Systemprompt. Siehe `docs/ENTWICKLUNG.md`.
-- Shell-Skripte (`install.sh`, `pipewire_einrichten.sh`, `web_einrichten.sh`) müssen **mehrfach ausführbar** sein
+- Shell-Skripte (`oneclickinstall.sh`, `install.sh`, `pipewire_einrichten.sh`, `web_einrichten.sh`, `musik_einrichten.sh`,
+  `musik_einhaengen.sh`) müssen **mehrfach ausführbar** sein
   und dürfen bestehende Einstellungen nicht überschreiben (vorher sichern). Mit `bash -n` prüfen.
   Kein `bluetoothctl` direkt nach `systemctl restart bluetooth` (Segfault) – `busctl` nehmen.
 - **3D-Modelle** (`hardware/`): nach jeder Änderung `pruefen.py` laufen lassen – jede STL muss im Slicer als
@@ -67,4 +79,7 @@ Ben spielt es über das Webinterface ein (System → Update) oder per `scp` + `u
 - Wake Word `alexa`, Schwelle 0.8. Home Assistant `http://192.168.100.51:8123`; Einkaufsliste `todo.einkaufsliste`;
   PV im Modus `schwelle` mit `sensor.zahler_411_kpl_leistung`, `weather.forecast_home_2`,
   `input_number.waesche_schwelle_watt`. Webinterface und Bluetooth-Empfänger sind eingerichtet.
+- Musik: NAS-Freigabe `\\192.168.100.250\public\Musik` (SMB, eingehängt nach `/mnt/musik`, `docs/MUSIK.md`).
+  `musik_einhaengen.sh` läuft als root-eigene Kopie `/usr/local/sbin/assistent-musik-einhaengen` – nach Änderungen
+  daran muss Ben `bash musik_einrichten.sh` erneut ausführen.
 - Offene Themen: `docs/OFFENE_PUNKTE.md`.

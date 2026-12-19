@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Das Webinterface auf dem Pi spricht nur HTTP (Heimnetz bzw. WireGuard-Tunnel, keine Portfreigabe).
+     Die App verbindet sich ausschließlich mit der Adresse aus dem Kopplungscode. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

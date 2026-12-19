@@ -15,20 +15,71 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, quote, urlparse
 
 from ..config import BASIS, yaml_laden
-from . import aktualisieren
-from .modelle import Modelle
+from ..protokoll import unterschiede
+from . import aktualisieren, qr, schnellzugriff
+from .geraete import Geraete
+from .modelle import Modelle, yaml_wert_setzen
+from .musikquelle import Musikquelle, freigabe_normalisieren
+from .musikquelle import pruefen as freigabe_pruefen
 from .netz import Netz
-from .system import System, ausfuehren
+from .system import System, ausfuehren, rauschen, zeit_entdoppeln
 
 log = logging.getLogger(__name__)
 
 SEITE = Path(__file__).with_name("seite.html")
 SITZUNG_S = 7 * 24 * 3600
-ENV_BEKANNT = ["ANTHROPIC_API_KEY", "LOKAL_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "HA_TOKEN"]
+ENV_BEKANNT = ["ANTHROPIC_API_KEY", "LOKAL_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "HA_TOKEN", "HF_TOKEN", "GRADIUM_API_KEY", "ELEVENLABS_API_KEY",
+               "STT_API_KEY", "TTS_API_KEY"]
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
+MAX_AUDIO = 2_000_000          # Spracheingabe „Remote“ der App (WAV), wie in steuerung.MAX_AUDIO_BYTES
+GEHEIM = {"passwort", "wert", "token", "code"}   # landen nie im Log
+
+
+def aktion_beschreiben(pfad: str, d: dict) -> str:
+    """Was im Webinterface gedrückt wurde, in Worten fürs Log – ohne Passwörter und Schlüsselwerte."""
+    g = lambda k: str(d.get(k, "") or "")   # noqa: E731
+    texte = {
+        "/api/config": "config.yaml speichern",
+        "/api/env": f"Schlüssel {g('name')} " + ("setzen" if d.get("wert") else "entfernen"),
+        "/api/fragen": f"Unterhaltung: {g('text')[:80]!r}",
+        "/api/vergessen": "Neue Unterhaltung",
+        "/api/dienst": f"Assistent: {g('aktion')}",
+        "/api/system/neustart": "Pi neu starten",
+        "/api/sagen": f"Probesatz sprechen: {g('text')[:80]!r}",
+        "/api/wlan": f"WLAN verbinden mit {g('ssid')!r}",
+        "/api/wlan/hotspot": "Hotspot " + ("starten" if d.get("an") else "beenden"),
+        "/api/kopplung": "Handy-Kopplungscode erzeugen",
+        "/api/abmelden": "Abmelden",
+        "/api/geraete": f"Handy {g('entfernen')} entfernen",
+        "/api/bt": f"Bluetooth {g('aktion')} {g('mac')}".strip(),
+        "/api/spracherkennung": f"Spracherkennung → {g('anbieter')} {g('url')}".strip(),
+        "/api/sprachmodell": f"KI-Agent → {g('gehirn')}, Modell {g('modell')!r} {g('url')}".strip(),
+        "/api/schnellzugriff": ("Schnellzugriff: Standard-Kacheln" if d.get("standard") else
+                                f"Schnellzugriff speichern: {len(d.get('befehle') or [])} Kacheln"),
+        "/api/regler": "Regler speichern: " + ", ".join(f"{k}={v}" for k, v in (d.get("werte") or {}).items()),
+    }
+    if pfad == "/api/ausgabe":
+        if d.get("aktion"):
+            return f"Ausgabe {g('aktion')} {g('mac')}".strip()
+        return f"Ausgabe wählen: {g('mac') or g('name')}"
+    if pfad == "/api/modelle":
+        teile = [f"{g('art')} {g('aktion')}: {g('id')}"]
+        if d.get("schwelle") not in (None, ""):
+            teile.append(f"Schwelle {g('schwelle')}")
+        if d.get("url"):
+            teile.append(g("url"))
+        if d.get("neustart") is False:
+            teile.append("(Neustart später)")
+        return ", ".join(teile)
+    if pfad in texte:
+        return texte[pfad]
+    felder = ", ".join(f"{k}={str(v)[:60]}" for k, v in sorted(d.items()) if k not in GEHEIM)
+    return f"{pfad} {felder}".strip()
+FRAGE_TIMEOUT_S = 300          # so lange darf zwischen zwei Antwortstücken Ruhe sein (Werkzeuge, Websuche)
 
 
 # ---------------------------------------------------------------- Passwort
@@ -91,10 +142,12 @@ def maskieren(wert: str) -> str:
 # ---------------------------------------------------------------- Anwendung
 
 class App:
-    def __init__(self, cfg: dict, basis: Path = BASIS, run=ausfuehren, bt=None, audioweg=None, modelle=None):
+    def __init__(self, cfg: dict, basis: Path = BASIS, run=ausfuehren, bt=None, audioweg=None, modelle=None,
+                 musikquelle=None):
         self.cfg = cfg
         self.basis = Path(basis)
         self.run = run
+        self.musikquelle = musikquelle or Musikquelle(run)
         self.system = System(self.basis, run)
         self.netz = Netz(cfg.get("web", {}), run)
         if bt is None:
@@ -108,7 +161,9 @@ class App:
             audioweg = Audioweg(dict(cfg, daten_ordner=self.basis / "daten"), run)
         self.audioweg = audioweg
         self.modelle = modelle or Modelle(self.basis, self.config_lesen, self.config_speichern,
-                                          lambda: self.system.dienst("restart"))
+                                          lambda: self.system.dienst("restart"),
+                                          env=lambda: env_lesen(self.basis / ".env"))
+        self.geraete = Geraete(self.basis / "daten" / "app_geraete.json")
         self.sitzungen: dict[str, float] = {}
         self.fehlversuche: list[float] = []
         self._lock = threading.Lock()
@@ -163,6 +218,141 @@ class App:
         except Exception as e:  # noqa: BLE001
             return {"fehler": f"Assistent nicht erreichbar ({e.__class__.__name__})"}
 
+    def steuerung_anfrage(self, pfad: str, daten: dict | None = None, roh: bytes | None = None,
+                          art: str = "application/json", timeout: float = 30) -> tuple[int, dict]:
+        """Wie _steuerung, aber mit Statuscode – für die Handy-App, die Fehler unterscheiden muss."""
+        port = int(self.cfg.get("steuerung", {}).get("port", 8766))
+        if daten is not None:
+            roh = json.dumps(daten).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{pfad}", data=roh, headers={"Content-Type": art})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, json.loads(r.read())
+        except HTTPError as e:
+            try:
+                return e.code, json.loads(e.read())
+            except ValueError:
+                return e.code, {"fehler": f"Fehler {e.code}"}
+        except Exception as e:  # noqa: BLE001
+            return 503, {"fehler": f"Assistent nicht erreichbar ({e.__class__.__name__})"}
+
+    def app_befehle(self) -> list[dict]:
+        """Schnellbefehle der App aus app.befehle – kaputte Einträge werden übersprungen."""
+        aus = []
+        for b in self.cfg.get("app", {}).get("befehle") or []:
+            if not isinstance(b, dict) or not str(b.get("titel", "")).strip():
+                continue
+            satz, entity = str(b.get("satz", "") or "").strip(), str(b.get("entity", "") or "").strip()
+            if satz or entity:    # mit „entity“ schaltet die Kachel direkt um, ein Satz ist dann nicht nötig
+                aus.append({"titel": str(b["titel"]).strip()[:40], "satz": satz[:300], "entity": entity[:120],
+                            "symbol": str(b.get("symbol", "") or "").strip()[:20]})
+        return aus
+
+    def schnellzugriff(self) -> dict:
+        """Kacheln für den Reiter „Schnellzugriff“: die aktuellen, ob sie aus config.yaml kommen, die Standardliste."""
+        from ..config import STANDARD
+
+        try:
+            eigen = schnellzugriff.eigene_liste(yaml_laden(self.config_lesen()["text"], "config.yaml"))
+        except Exception:  # noqa: BLE001
+            eigen = False
+        standard, _ = schnellzugriff.pruefen(STANDARD["app"]["befehle"])
+        return {"befehle": self.app_befehle(), "eigen": eigen, "standard": standard, "symbole": schnellzugriff.SYMBOLE}
+
+    def schnellzugriff_speichern(self, d: dict) -> dict:
+        """Kacheln in config.yaml schreiben (nur der Block app.befehle) und sofort übernehmen – die App holt sie
+        beim nächsten Aktualisieren, ein Neustart ist nicht nötig. standard=True: Block entfernen."""
+        import copy
+
+        from ..config import STANDARD
+
+        if d.get("standard"):
+            liste = None
+        else:
+            liste, fehler = schnellzugriff.pruefen(d.get("befehle"))
+            if fehler:
+                return {"fehler": "\n".join(fehler)}
+        text = schnellzugriff.befehle_setzen(self.config_lesen()["text"], liste)
+        try:   # nachprüfen, dass genau das in der Datei steht – sonst lieber nichts schreiben
+            neu = yaml_laden(text, "config.yaml") or {}
+            drin = (neu.get("app") or {}).get("befehle") if liste is not None else None
+            if liste is not None and schnellzugriff.pruefen(drin) != (liste, []):
+                raise ValueError("Inhalt weicht ab")
+            if liste is None and schnellzugriff.eigene_liste(neu):
+                raise ValueError("Block noch vorhanden")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Schnellzugriff: config.yaml nicht sicher änderbar: %s", e)
+            return {"fehler": "config.yaml ließ sich nicht sicher ändern – bitte unter System den Abschnitt app.befehle "
+                              "von Hand prüfen."}
+        e = self.config_speichern(text)
+        if "fehler" in e:
+            return e
+        self.cfg.setdefault("app", {})["befehle"] = copy.deepcopy(STANDARD["app"]["befehle"] if liste is None else liste)
+        return {"ok": True, "befehle": self.app_befehle(),
+                "hinweis": ("Standard-Kacheln wiederhergestellt." if liste is None else "Gespeichert.")
+                + " Die App zeigt sie beim nächsten Öffnen oder Aktualisieren – kein Neustart nötig."}
+
+    # ------------------------------------------------------------ Musik
+
+    def musik_einstellungen(self, mit_status: bool = True) -> dict:
+        """Für Einstellungen → Musik: was eingetragen ist, ob eingerichtet, ob eingehängt, die Sammlung."""
+        m = self.cfg.get("musik") or {}
+        e = {"freigabe": str(m.get("freigabe") or ""), "benutzer": str(m.get("benutzer") or ""),
+             "smb_optionen": str(m.get("smb_optionen") or ""), "ordner": str(m.get("ordner") or "/mnt/musik"),
+             "beim_sprechen": str(m.get("beim_sprechen") or "pausieren"),
+             **self.musikquelle.eingerichtet()}
+        if mit_status:
+            e["einhaengen"] = self.musikquelle.status() if e["freigabe"] else {"ok": False, "text": ""}
+            code, e["musik"] = self.steuerung_anfrage("/musik", timeout=5)
+        return e
+
+    def musik_verbinden(self, d: dict) -> dict:
+        """Freigabe eintragen (config.yaml), einhängen (Helfer, Passwort über stdin) und die Sammlung einlesen."""
+        freigabe = freigabe_normalisieren(str(d.get("freigabe", "")))
+        benutzer = str(d.get("benutzer", "") or "").strip()
+        optionen = str(d.get("smb_optionen", "") or "").strip()
+        fehler = freigabe_pruefen(freigabe, benutzer, optionen)
+        if fehler:
+            return {"fehler": fehler}
+        e = self.musikquelle.einhaengen(freigabe, benutzer, str(d.get("passwort", "") or ""), optionen)
+        if "fehler" in e:
+            return e
+        text = self.config_lesen()["text"]
+        for k, v in (("freigabe", freigabe), ("benutzer", benutzer), ("smb_optionen", optionen)):
+            text = yaml_wert_setzen(text, "musik", k, v)
+        gespeichert = self.config_speichern(text)
+        if "fehler" in gespeichert:
+            return {"fehler": f"Eingehängt, aber config.yaml nicht gespeichert: {gespeichert['fehler']}"}
+        self.cfg.setdefault("musik", {}).update(freigabe=freigabe, benutzer=benutzer, smb_optionen=optionen)
+        code, einlesen = self.steuerung_anfrage("/musik", {"einlesen": True}, timeout=10)
+        hinweis = "Verbunden. Die Sammlung wird jetzt eingelesen – das dauert beim ersten Mal ein paar Minuten."
+        if code != 200:
+            hinweis = "Verbunden. Der Assistent läuft gerade nicht – er liest die Sammlung nach dem Start ein."
+        return {"ok": True, "hinweis": hinweis, "text": e.get("text", "")}
+
+    def musik_trennen(self) -> dict:
+        e = self.musikquelle.aushaengen()
+        text = yaml_wert_setzen(self.config_lesen()["text"], "musik", "freigabe", "")
+        gespeichert = self.config_speichern(text)
+        if "fehler" in gespeichert:
+            return gespeichert
+        self.cfg.setdefault("musik", {})["freigabe"] = ""
+        return {"ok": bool(e.get("ok")), "hinweis": "Freigabe getrennt."}
+
+    def steuerung_roh(self, pfad: str, daten: dict, timeout: float = 60) -> tuple[int, str, bytes]:
+        """Wie steuerung_anfrage, aber die Antwort unverändert (z. B. WAV der Sprachausgabe)."""
+        port = int(self.cfg.get("steuerung", {}).get("port", 8766))
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{pfad}", data=json.dumps(daten).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, r.headers.get("Content-Type", "application/octet-stream"), r.read()
+        except HTTPError as e:
+            return e.code, "application/json; charset=utf-8", e.read()
+        except Exception as e:  # noqa: BLE001
+            return 503, "application/json; charset=utf-8", json.dumps(
+                {"fehler": f"Assistent nicht erreichbar ({e.__class__.__name__})"}).encode()
+
     # ------------------------------------------------------------ Einstellungen
 
     def config_lesen(self) -> dict:
@@ -188,11 +378,20 @@ class App:
             laden(tmp)
         except Exception as e:  # noqa: BLE001
             tmp.unlink(missing_ok=True)
+            log.warning("config.yaml nicht gespeichert: %s", e)
             return {"fehler": f"Die Einstellungen lassen sich nicht laden: {e}"}
         ziel = self.basis / "config.yaml"
+        alt = None
         if ziel.exists():
-            (self.basis / "config.yaml.vorher").write_text(ziel.read_text(encoding="utf-8"), encoding="utf-8")
+            alt_text = ziel.read_text(encoding="utf-8")
+            (self.basis / "config.yaml.vorher").write_text(alt_text, encoding="utf-8")
+            try:
+                alt = yaml_laden(alt_text, "config.yaml")
+            except Exception:  # noqa: BLE001
+                alt = None
         tmp.replace(ziel)
+        aenderungen = unterschiede(alt if isinstance(alt, dict) else {}, daten or {})
+        log.info("config.yaml gespeichert: %s", "; ".join(aenderungen) if aenderungen else "keine Änderung an Werten")
         return {"ok": True, "hinweis": "Gespeichert. Wirksam nach Neustart des Assistenten.",
                 "sicherung": "config.yaml.vorher"}
 
@@ -210,6 +409,30 @@ class App:
 
 # ---------------------------------------------------------------- HTTP
 
+MUSIK_TEXTFELDER = {"aktion": 20, "suche": 200, "art": 20, "album": 300, "kuenstler": 300, "liste": 300, "name": 200}
+
+
+def musik_befehl(d: dict) -> dict:
+    """Nur bekannte Felder mit begrenzter Länge an den Assistenten weiterreichen (App und Webinterface)."""
+    aus: dict = {k: str(d[k])[:n] for k, n in MUSIK_TEXTFELDER.items() if d.get(k) not in (None, "")}
+    for k in ("wert", "start"):
+        if isinstance(d.get(k), (int, float)) and not isinstance(d.get(k), bool):
+            aus[k] = int(d[k])
+    if isinstance(d.get("mischen"), bool):
+        aus["mischen"] = d["mischen"]
+    if isinstance(d.get("pfade"), list):
+        aus["pfade"] = [str(p)[:500] for p in d["pfade"][:200] if isinstance(p, str)]
+    return aus
+
+
+def log_filtern(text: str, suche: str) -> str:
+    """Nur Zeilen, die `suche` enthalten (Groß-/Kleinschreibung egal); leere Suche = alles."""
+    if not suche:
+        return text
+    treffer = [z for z in text.splitlines() if suche.lower() in z.lower()]
+    return "\n".join(treffer) + ("\n" if treffer else "")
+
+
 def handler_fuer(app: App):
     class Handler(BaseHTTPRequestHandler):
         server_version = "Assistent"
@@ -217,6 +440,14 @@ def handler_fuer(app: App):
 
         def log_message(self, fmt, *args):
             log.debug("%s %s", self.address_string(), fmt % args)
+
+        def _wer(self) -> str:
+            return f"Web {self.client_address[0]}"
+
+        def _aktion(self, text: str):
+            """Merken und loggen, was gedrückt wurde; ein Fehler in der Antwort wird dann dazu geloggt."""
+            self._letzte_aktion = text
+            log.info("%s: %s", self._wer(), text)
 
         # ---------------------------------------------------- Hilfen
 
@@ -234,6 +465,10 @@ def handler_fuer(app: App):
             self.wfile.write(roh)
 
         def _json(self, code: int, daten, extra: dict | None = None):
+            aktion = getattr(self, "_letzte_aktion", "")
+            if aktion and isinstance(daten, dict) and (code >= 400 or daten.get("fehler")):
+                log.warning("%s: %s → Fehler: %s", self._wer(), aktion, str(daten.get("fehler") or code)[:300])
+            self._letzte_aktion = ""
             self._senden(code, json.dumps(daten, ensure_ascii=False).encode(), "application/json; charset=utf-8", extra)
 
         def _token(self) -> str | None:
@@ -261,6 +496,17 @@ def handler_fuer(app: App):
                 self._json(400, {"fehler": "kein JSON"})
                 return None
 
+        def _bearer(self) -> str | None:
+            art, _, wert = (self.headers.get("Authorization") or "").partition(" ")
+            return wert.strip() if art.lower() == "bearer" and wert.strip() else None
+
+        def _adresse(self) -> str:
+            """Adresse, unter der die App den Pi erreicht: app.adresse oder die, über die diese Seite kam."""
+            eigene = str(app.cfg.get("app", {}).get("adresse") or "").strip().rstrip("/")
+            if eigene:
+                return eigene
+            return f"http://{self.connection.getsockname()[0]}:{self.server.server_address[1]}"
+
         def _angemeldet(self) -> bool:
             if app.gueltig(self._token()):
                 return True
@@ -270,6 +516,7 @@ def handler_fuer(app: App):
         # ---------------------------------------------------- GET
 
         def do_GET(self):
+            self._letzte_aktion = ""
             url = urlparse(self.path)
             if url.path in ("/", "/index.html"):
                 return self._senden(200, SEITE.read_bytes(), "text/html; charset=utf-8",
@@ -279,10 +526,18 @@ def handler_fuer(app: App):
                 return self._senden(204, b"", "image/x-icon")
             if not url.path.startswith("/api/"):
                 return self._json(404, {"fehler": "nicht gefunden"})
+            if url.path.startswith("/api/app/"):
+                return self._app_get(url.path, parse_qs(url.query))
             if not self._angemeldet():
                 return
             q = parse_qs(url.query)
             p = url.path
+            if p == "/api/geraete":
+                return self._json(200, {"geraete": app.geraete.liste()})
+            if p == "/api/schnellzugriff":
+                return self._json(200, app.schnellzugriff())
+            if p == "/api/schnellzugriff/geraete":
+                return self._json(*app.steuerung_anfrage("/geraete", timeout=15))
             if p == "/api/status":
                 return self._json(200, {"system": app.system.status(), "assistent": app._steuerung("/zustand"),
                                         "name": app.cfg["assistent"]["name"]})
@@ -319,16 +574,150 @@ def handler_fuer(app: App):
             if p == "/api/modelle":
                 return self._json(200, {"wakeword": app.modelle.wakewords(), "stimme": app.modelle.stimmen(),
                                         "laden": app.modelle.fortschritt()})
+            if p == "/api/sprachmodell":
+                return self._json(200, app.modelle.sprachmodell(q.get("gehirn", [""])[0], q.get("url", [""])[0]))
+            if p == "/api/spracherkennung":
+                return self._json(200, app.modelle.spracherkennung())
+            if p == "/api/regler":
+                return self._json(200, app.modelle.regler())
+            if p == "/api/musik":
+                return self._json(200, app.musik_einstellungen())
+            if p == "/api/musik/suche":
+                suche = quote(q.get("q", [""])[0].strip()[:100])
+                return self._json(*app.steuerung_anfrage(f"/musik/suche?q={suche}", timeout=10))
             if p == "/api/modelle/fortschritt":
                 return self._json(200, app.modelle.fortschritt())
             if p == "/api/modelle/probe":
-                wav, fehler = app.modelle.probe(q.get("stimme", [""])[0], q.get("text", [""])[0])
+                self._aktion(f"Probe hören: {q.get('stimme', [''])[0]} {q.get('url', [''])[0]}".strip())
+                wav, fehler = app.modelle.probe(q.get("stimme", [""])[0], q.get("text", [""])[0], q.get("url", [""])[0])
                 if wav is None:
                     return self._json(400, {"fehler": fehler or "Probe ging nicht"})
                 return self._senden(200, wav, "audio/wav")
             self._json(404, {"fehler": "nicht gefunden"})
 
-        def _logs_live(self):
+        # ---------------------------------------------------- Handy-App (/api/app/…, Zugangsschlüssel statt Cookie)
+
+        def _app_geraet(self) -> dict | None:
+            geraet = app.geraete.pruefen(self._bearer())
+            if geraet is None:
+                self._json(401, {"fehler": "nicht gekoppelt"})
+            return geraet
+
+        def _app_get(self, p: str, q: dict):
+            if self._app_geraet() is None:
+                return
+            if p == "/api/app/status":
+                pfad = "/appstatus"
+                sensor = q.get("pv_sensor", [""])[0].strip()
+                # geprüft wird im Assistenten (nur „sensor.…“ bzw. Lichter/Schalter); hier nur sauber weiterreichen
+                teile = [f"{k}={quote(q.get(k, [''])[0].strip()[:600], safe=',')}" for k in ("pv_sensor", "geraete")
+                         if q.get(k, [""])[0].strip()]
+                if teile:
+                    pfad += "?" + "&".join(teile)
+                code, z = app.steuerung_anfrage(pfad, timeout=5)
+                assistent = {k: z.get(k) for k in ("zustand", "spricht", "letzte_frage", "letzte_antwort", "letzte_zeit",
+                                                     "lautstaerke", "ausgabe", "timer", "pv_kw", "pv_sensor",
+                                                     "geraete")} if code == 200 else None
+                return self._json(200, {"name": app.cfg.get("assistent", {}).get("name", "Assistent"),
+                                        "assistent": assistent})
+            if p == "/api/app/befehle":
+                return self._json(200, {"befehle": app.app_befehle()})
+            if p == "/api/app/einkauf":
+                return self._json(*app.steuerung_anfrage("/einkauf"))
+            if p == "/api/app/geraete":
+                return self._json(*app.steuerung_anfrage("/geraete", timeout=15))
+            if p == "/api/app/musik":
+                return self._json(*app.steuerung_anfrage("/musik", timeout=5))
+            if p == "/api/app/musik/suche":
+                suche = quote(q.get("q", [""])[0].strip()[:100])
+                return self._json(*app.steuerung_anfrage(f"/musik/suche?q={suche}", timeout=10))
+            if p == "/api/app/logs":   # Fehlersuche von unterwegs: dasselbe Log wie System → Logs
+                suche = q.get("suche", [""])[0].strip()[:200]
+                try:
+                    zeilen = int(q.get("zeilen", ["300"])[0])
+                except ValueError:
+                    return self._json(400, {"fehler": "zeilen muss eine Zahl sein"})
+                return self._json(200, {"text": log_filtern(app.system.logs(zeilen), suche)})
+            if p == "/api/app/logs/live":
+                return self._logs_live(q.get("suche", [""])[0].strip()[:200])
+            self._json(404, {"fehler": "nicht gefunden"})
+
+        def _app_post(self, p: str):
+            if p == "/api/app/koppeln":
+                d = self._json_koerper(2000)
+                if d is None:
+                    return
+                ergebnis = app.geraete.koppeln(str(d.get("code", "")), str(d.get("name", "")))
+                if ergebnis is None:
+                    time.sleep(1)
+                    return self._json(401, {"fehler": "Code falsch oder abgelaufen – im Webinterface neu erzeugen"})
+                return self._json(200, {"token": ergebnis["token"],
+                                        "name": app.cfg.get("assistent", {}).get("name", "Assistent")})
+            if self._app_geraet() is None:
+                return
+            if p == "/api/app/hoeren":
+                roh = self._koerper(MAX_AUDIO)
+                if roh is None:
+                    return
+                return self._json(*app.steuerung_anfrage("/hoeren", roh=roh, art="audio/wav", timeout=60))
+            d = self._json_koerper(20_000)
+            if d is None:
+                return
+            if p == "/api/app/einkauf":
+                return self._json(*app.steuerung_anfrage("/einkauf", {"hinzufuegen": d.get("hinzufuegen") or [],
+                                                                      "entfernen": d.get("entfernen") or [],
+                                                                      "loeschen": d.get("loeschen") or []}))
+            if p == "/api/app/fragen":
+                return self._app_fragen(str(d.get("text", "")), bool(d.get("laut")), bool(d.get("kachel")),
+                                        d.get("handy_timer") if isinstance(d.get("handy_timer"), list) else None)
+            if p == "/api/app/schalten":
+                return self._json(*app.steuerung_anfrage("/schalten", {"entity": str(d.get("entity", ""))[:120]}, timeout=15))
+            if p == "/api/app/sprechen":
+                code, art, roh = app.steuerung_roh("/sprechen", {"text": str(d.get("text", ""))[:600]})
+                return self._senden(code, roh, art)
+            if p == "/api/app/vergessen":
+                return self._json(*app.steuerung_anfrage("/vergessen", {}))
+            if p == "/api/app/musik":
+                return self._json(*app.steuerung_anfrage("/musik", musik_befehl(d), timeout=15))
+            self._json(404, {"fehler": "nicht gefunden"})
+
+        def _app_fragen(self, text: str, laut: bool, kachel: bool = False, handy_timer: list | None = None):
+            """Antwortstücke des Assistenten unverändert als Server-Sent Events durchreichen."""
+            port = int(app.cfg.get("steuerung", {}).get("port", 8766))
+            daten = {"text": text, "laut": laut, "kachel": kachel}
+            if handy_timer is not None:      # Timer der App: die KI stellt/löscht dann Timer auf dem Handy
+                daten["handy_timer"] = handy_timer[:20]
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/fragen",
+                                         data=json.dumps(daten).encode(),
+                                         headers={"Content-Type": "application/json"})
+            try:
+                antwort = urllib.request.urlopen(req, timeout=FRAGE_TIMEOUT_S)
+            except HTTPError as e:
+                try:
+                    return self._json(e.code, json.loads(e.read()))
+                except ValueError:
+                    return self._json(e.code, {"fehler": f"Fehler {e.code}"})
+            except Exception as e:  # noqa: BLE001
+                return self._json(503, {"fehler": f"Assistent nicht erreichbar ({e.__class__.__name__})"})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            with antwort:   # Schließen trennt auch zum Assistenten – der bricht dann die Antwort ab
+                try:
+                    for zeile in antwort:
+                        self.wfile.write(zeile)
+                        if zeile == b"\n":
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    log.debug("App hat die Verbindung getrennt")
+                except TimeoutError:
+                    log.warning("Assistent hat %d s lang nichts geschickt – Antwort an die App abgebrochen",
+                                FRAGE_TIMEOUT_S)
+
+        def _logs_live(self, suche: str = ""):
             proc = app.system.logs_folgen()
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -338,9 +727,11 @@ def handler_fuer(app: App):
             self.close_connection = True
             try:
                 for zeile in proc.stdout:
-                    self.wfile.write(("data: " + zeile.rstrip("\n") + "\n\n").encode())
+                    if rauschen(zeile) or (suche and suche.lower() not in zeile.lower()):
+                        continue
+                    self.wfile.write(("data: " + zeit_entdoppeln(zeile.rstrip("\n")) + "\n\n").encode())
                     self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
             finally:
                 proc.kill()
@@ -348,15 +739,19 @@ def handler_fuer(app: App):
         # ---------------------------------------------------- POST
 
         def do_POST(self):
+            self._letzte_aktion = ""
             p = urlparse(self.path).path
             # Schutz gegen fremde Seiten (CSRF): nur unser eigenes JavaScript setzt diesen Header
             if self.headers.get("X-Assistent") != "1":
                 return self._json(403, {"fehler": "verboten"})
+            if p.startswith("/api/app/"):
+                return self._app_post(p)
             if p == "/api/anmelden":
                 d = self._json_koerper(2000)
                 if d is None:
                     return
                 token = app.anmelden(str(d.get("passwort", "")))
+                log.info("%s: Anmeldung %s", self._wer(), "erfolgreich" if token else "fehlgeschlagen")
                 if not token:
                     return self._json(401, {"fehler": "Passwort falsch" if app.passwort_datei.exists()
                                             else "Noch kein Passwort gesetzt – siehe Anleitung"})
@@ -365,28 +760,45 @@ def handler_fuer(app: App):
             if not self._angemeldet():
                 return
             if p == "/api/abmelden":
+                self._aktion(aktion_beschreiben(p, {}))
                 app.sitzungen.pop(self._token() or "", None)
                 return self._json(200, {"ok": True}, {"Set-Cookie": "sitzung=; Max-Age=0; Path=/"})
+            if p == "/api/kopplung":
+                self._aktion(aktion_beschreiben(p, {}))
+                k = app.geraete.kopplung_starten()
+                adresse = self._adresse()
+                inhalt = f"wohnzimmer://koppeln?u={quote(adresse, safe='')}&c={k['code']}"
+                return self._json(200, dict(k, adresse=adresse, inhalt=inhalt, qr_svg=qr.svg(inhalt)))
             if p == "/api/update":
+                self._aktion(f"Update einspielen ({int(self.headers.get('Content-Length') or 0) // 1024} KB)")
                 return self._update()
             if p == "/api/modelle/hochladen":
+                name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
+                self._aktion(f"Wake-Word-Modell hochladen: {name}")
                 roh = self._koerper(50_000_000)
                 if roh is None:
                     return
-                name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
                 e = app.modelle.wakeword_hochladen(name, roh)
                 return self._json(400 if "fehler" in e else 200, e)
             d = self._json_koerper()
             if d is None:
                 return
+            self._aktion(aktion_beschreiben(p, d))
             if p == "/api/config":
                 return self._json(200, app.config_speichern(str(d.get("text", ""))))
             if p == "/api/env":
                 name, wert = str(d.get("name", "")), str(d.get("wert", ""))
-                if not ENV_NAME.match(name) or "\n" in wert or len(wert) > 500:
+                if not ENV_NAME.match(name) or "\n" in wert or "\r" in wert or len(wert) > 500:
                     return self._json(400, {"fehler": "Ungültiger Name oder Wert"})
-                env_setzen(app.basis / ".env", name, wert)
-                return self._json(200, {"ok": True, "hinweis": "Gespeichert. Wirksam nach Neustart des Assistenten."})
+                env_setzen(app.basis / ".env", name, wert.strip())
+                if env_lesen(app.basis / ".env").get(name, "") != wert.strip().strip('"').strip("'"):   # nachlesen
+                    return self._json(500, {"fehler": f"{name} steht nach dem Speichern nicht in der .env"})
+                return self._json(200, {"ok": True, "hinweis": ("Gespeichert." if wert.strip() else f"{name} entfernt.")
+                                        + " Wirksam nach Neustart des Assistenten."})
+            if p == "/api/fragen":   # Unterhaltung in der Übersicht – derselbe Verlauf wie in der Handy-App
+                return self._app_fragen(str(d.get("text", "")), bool(d.get("laut")))
+            if p == "/api/vergessen":
+                return self._json(*app.steuerung_anfrage("/vergessen", {}))
             if p == "/api/dienst":
                 rc, aus = app.system.dienst(str(d.get("aktion", "")))
                 return self._json(200 if rc == 0 else 500, {"ok": rc == 0, "ausgabe": aus.strip()[:500]})
@@ -417,15 +829,46 @@ def handler_fuer(app: App):
                     schwelle = None if schwelle in (None, "") else float(schwelle)
                 except (TypeError, ValueError):
                     return self._json(400, {"fehler": "Schwelle muss eine Zahl sein"})
+                neustart = d.get("neustart") is not False
                 if aktion == "laden":
-                    e = app.modelle.laden_starten(art, wid, anwenden=bool(d.get("anwenden")), schwelle=schwelle)
+                    e = app.modelle.laden_starten(art, wid, anwenden=bool(d.get("anwenden")), schwelle=schwelle,
+                                                  url=str(d.get("url", "") or ""), neustart=neustart)
                 elif aktion == "abbrechen":
                     e = app.modelle.laden_abbrechen()
                 elif aktion == "anwenden":
-                    e = app.modelle.anwenden(art, wid, schwelle)
+                    e = app.modelle.anwenden(art, wid, schwelle, neustart=neustart)
                 else:
                     return self._json(400, {"fehler": "unbekannte Aktion"})
                 return self._json(400 if "fehler" in e else 200, e)
+            if p == "/api/sprachmodell":
+                e = app.modelle.sprachmodell_anwenden(str(d.get("gehirn", "")), str(d.get("modell", "")),
+                                                      str(d.get("url", "")), neustart=d.get("neustart") is not False)
+                return self._json(400 if "fehler" in e else 200, e)
+            if p == "/api/spracherkennung":
+                e = app.modelle.spracherkennung_anwenden(str(d.get("anbieter", "")), str(d.get("url", "")),
+                                                         neustart=d.get("neustart") is not False)
+                return self._json(400 if "fehler" in e else 200, e)
+            if p == "/api/schnellzugriff":
+                e = app.schnellzugriff_speichern(d)
+                return self._json(400 if "fehler" in e else 200, e)
+            if p == "/api/regler":
+                e = app.modelle.regler_speichern(d.get("werte"))
+                return self._json(400 if "fehler" in e else 200, e)
+            if p == "/api/musik":
+                aktion = str(d.get("aktion", ""))
+                if aktion == "verbinden":
+                    e = app.musik_verbinden(d)
+                elif aktion == "trennen":
+                    e = app.musik_trennen()
+                elif aktion == "einlesen":
+                    code, e = app.steuerung_anfrage("/musik", {"einlesen": True}, timeout=10)
+                else:   # Probe aus dem Webinterface: wie in der App
+                    code, e = app.steuerung_anfrage("/musik", musik_befehl(d), timeout=15)
+                return self._json(400 if "fehler" in e else 200, e)
+            if p == "/api/geraete":
+                if not app.geraete.entfernen(str(d.get("entfernen", ""))):
+                    return self._json(404, {"fehler": "Gerät nicht gefunden"})
+                return self._json(200, {"ok": True, "geraete": app.geraete.liste()})
             if p == "/api/bt":
                 aktion, mac = str(d.get("aktion", "")), str(d.get("mac", "") or "")
                 if aktion == "kopplung":

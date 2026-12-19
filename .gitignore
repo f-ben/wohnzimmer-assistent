@@ -11,6 +11,7 @@ modelle/
 *.part
 # Python
 .venv/
+stt_server/.venv/
 .cad/
 __pycache__/
 .pytest_cache/

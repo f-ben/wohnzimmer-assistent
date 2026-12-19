@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hintergrund">#FBF8F3</color>
+    <color name="symbol_hintergrund">#2F5D56</color>
+    <style name="Theme.Wohnzimmer" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/hintergrund</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

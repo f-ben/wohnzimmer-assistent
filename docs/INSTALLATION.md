@@ -62,7 +62,8 @@ nano .env
 | `GROQ_API_KEY` | Spracherkennung (Standard) | console.groq.com/keys |
 | `ANTHROPIC_API_KEY` | nur bei `gehirn: claude` | console.anthropic.com |
 | `LOKAL_API_KEY` | nur bei `gehirn: lokal`, falls der Server einen verlangt | eigener Server |
-| `OPENAI_API_KEY` | nur bei `stt.anbieter: openai` | platform.openai.com |
+| `OPENAI_API_KEY` | nur bei `gehirn: openai` und/oder `stt.anbieter: openai` | platform.openai.com |
+| `ELEVENLABS_API_KEY` | nur bei `tts.engine: elevenlabs` | elevenlabs.io → API-Keys |
 | `HA_TOKEN` | Home Assistant | HA → Profil → Sicherheit → Langlebiges Zugriffstoken |
 
 ## 5. config.yaml anpassen
@@ -80,6 +81,19 @@ Alle Einstellungen: [KONFIGURATION.md](KONFIGURATION.md).
 .venv/bin/python -m assistent --text            # Gehirn ohne Mikrofon testen
 .venv/bin/python -m assistent --test-ha         # nur mit Home Assistant
 ```
+
+## 0. Alles in einem Schritt
+
+```bash
+bash oneclickinstall.sh
+```
+
+Führt nacheinander `install.sh`, `web_einrichten.sh`, `pipewire_einrichten.sh` und `musik_einrichten.sh` aus
+(Pipewire und Musik: bei Fehlschlag nur Warnung). Das Web-Passwort wird zufällig erzeugt und am Ende zusammen mit
+der Adresse (`http://<hostname>.local:8080`) angezeigt; eigenes Passwort: `WEB_PASSWORT='…' bash oneclickinstall.sh`.
+Ein vorhandenes Passwort, `config.yaml` und `.env` bleiben unangetastet, das Skript ist mehrfach ausführbar.
+Die Umgebungsvariablen von `install.sh` (`EINGANG_KARTE`, `AUSGANG_KARTE`, `WAKEWORD`, `STIMME`) gelten auch hier.
+API-Schlüssel und alles Weitere trägst du danach im Webinterface ein; die Abschnitte unten beschreiben die Einzelschritte.
 
 ## 7. Starten
 
@@ -115,6 +129,15 @@ Dienste bekommen `XDG_RUNTIME_DIR` → `config.yaml` wird gesichert (`config.yam
 Schritt 6 kann eine Weile dauern. Details: [AUDIO_UND_BLUETOOTH.md](AUDIO_UND_BLUETOOTH.md).
 
 `bt_empfaenger.sh` und `bluetooth.sh` sind **überholt** (bluez-alsa) und nur noch für Sonderfälle da.
+
+## 9b. Musik vom NAS (optional)
+
+```bash
+bash musik_einrichten.sh
+```
+
+Installiert `mpv` und `cifs-utils`, den Einhäng-Helfer und dessen sudo-Regel. Danach im Webinterface unter
+Einstellungen → Musik vom NAS die Freigabe eintragen. Details: [MUSIK.md](MUSIK.md).
 
 ## 10. Updates
 

@@ -19,6 +19,8 @@ braucht nach außen gut 12 mm Platz.
 | `2_koerper.stl` | 1 | aufrecht, Schallwand auf dem Bett | 131 × 131 × 51 mm |
 | `3_trennplatte.stl` | 1 | flach, Dome nach oben | trägt CM4 + CM4-NANO, **zuerst drucken** |
 | `4_deckel.stl` | 1 | Lochgitter nach unten | Passung der XVF3800 prüfen |
+| `4_deckel_grosse_loecher.stl` | (1) | Lochgitter nach unten | **Alternative** zu `4_deckel.stl` – nur einen der Deckel drucken. Löcher doppelt so groß (Gitter Ø4,4 statt Ø2,2, Rand Ø4,8 statt Ø2,4, eine Reihe statt zwei), Stege gleich breit; rund 50 % mehr offene Fläche im Gitter. Schraublöcher und Kabelkerbe wie beim Original |
+| `4_deckel_sehr_grosse_loecher.stl` | (1) | Lochgitter nach unten | **Alternative** zu `4_deckel.stl`. Löcher nochmal doppelt so groß (4× Original: Gitter Ø8,8 mit 70 Löchern, Rand Ø9,6 mit 36 Löchern), Stege gleich breit; rund doppelt so viel offene Fläche im Gitter, dreimal so viel im Rand. Die großen Randlöcher drucken ohne Stützen, können oben aber leicht durchhängen |
 | `5_klemme.stl` | 3 | flach | halten die XVF3800-Platine |
 
 Alle Teile sind ohne Stützmaterial druckbar und als massive, geschlossene Körper geprüft

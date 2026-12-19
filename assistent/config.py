@@ -44,20 +44,33 @@ STANDARD: dict = {
     },
     "aufnahme": {
         "max_sekunden": 15,
-        "stille_ende_ms": 800,
+        "stille_ende_ms": 600,
+        "vorab_erkennung_ms": 300,   # schon nach so viel Stille die Spracherkennung starten (0 = aus)
+        "verstanden_ton": True,      # kurzer Ton, sobald die Aufnahme fertig ist
         "start_timeout_s": 5,
         "nachfrage_s": 5,
         "nachfrage_modus": "aus",
         "vad_aggressivitaet": 2,
     },
     "stt": {
-        "anbieter": "groq",
+        "anbieter": "groq",      # groq | openai | server (eigener Rechner) | vosk | lokal (beide auf dem Pi)
+        "server_url": "",        # nur server: z. B. http://192.168.100.100:8090/v1
+        "server_modell": "",     # nur server: falls er einen Modellnamen verlangt
         "modell": "",
         "url": "",
         "prompt": "",
         "lokal_modell": "small",
     },
-    "gehirn": "claude",          # claude | lokal
+    "gehirn": "claude",          # claude | lokal | openai
+    "openai": {                  # nur für gehirn: openai (OPENAI_API_KEY in .env)
+        "url": "https://api.openai.com/v1",
+        "modell": "gpt-4.1-mini",
+        "max_tokens": 800,       # als max_completion_tokens geschickt (zählt bei Denkmodellen das Denken mit)
+        "timeout_s": 60,
+        "verlauf_minuten": 5,
+        "max_runden": 10,
+        "extra": {},             # zusätzliche Felder für jede Anfrage, z. B. reasoning_effort bei Denkmodellen
+    },
     "lokal": {
         "url": "",               # z. B. http://192.168.100.20:8080/v1
         "modell": "",
@@ -66,6 +79,9 @@ STANDARD: dict = {
         "verlauf_minuten": 5,
         "max_runden": 10,
         "extra": {},             # zusätzliche Felder für jede Anfrage, z. B. reasoning_effort
+        "werkzeuge": "auto",     # auto | nativ | text (text: Server ignoriert "tools", z. B. llama.cpp ohne --jinja)
+        "kompakt": "auto",       # auto | true | false – kurzer Systemprompt, nur passende Werkzeuge (kleine Modelle)
+        "kompakt_bis_b": 8,      # auto: Kompaktmodus bis zu so vielen Mrd. Parametern (laut Modellname, z. B. "3B")
     },
     "claude": {
         "modell": "claude-haiku-5-5",
@@ -77,7 +93,19 @@ STANDARD: dict = {
         "websuche_max": 3,
     },
     "tts": {
-        "stimme": "de_DE-thorsten-medium",
+        "engine": "piper",                  # piper | phonon | server (Phonon im Heimnetz) | gradium | elevenlabs
+        "elevenlabs_stimme": "21m00Tcm4TlvDq8ikWAM",   # Rachel (Standardstimme von ElevenLabs); Auswahl im Webinterface
+        "elevenlabs_modell": "eleven_flash_v2_5",      # schnell und günstig (0,5 Credit je Zeichen); eleven_multilingual_v2 klingt voller
+        "elevenlabs_url": "https://api.elevenlabs.io",
+        "server_url": "",                   # nur server: z. B. http://192.168.100.30:8091/v1 (siehe stt_server/)
+        "gradium_stimme": "MxhgvuHuUER7qjmL",   # Jule
+        "gradium_url": "https://api.gradium.ai/api",
+        "stimme": "de_DE-thorsten-medium",  # Piper-Stimme
+        "phonon_stimme": "Henrik",
+        "phonon_modell": "hf://gradium/phonon-40m-de",
+        "phonon_threads": 2,
+        "server_strom": True,               # nur server: Ton stückweise holen, der Satz beginnt früher
+        "fuellsatz": "Moment, ich schau nach.",   # bei Websuchen sofort gesprochen ("" = aus)
         "tempo": 1.0,
         # vor dem Vorlesen ersetzen (ganze Wörter, Groß/klein egal)
         "aussprache": {"Showbiz": "Showgeschäft"},
@@ -102,7 +130,45 @@ STANDARD: dict = {
         "kopplung_s": 120,                 # so lange ist es nach "Bluetooth koppeln" sichtbar
         "musik_pausieren": True,           # Musik vom Handy pausieren, solange der Assistent dran ist
     },
+    "musik": {
+        # Musik vom NAS (docs/MUSIK.md). Einmalig auf dem Pi: bash musik_einrichten.sh; dann im Webinterface.
+        "aktiv": True,
+        "freigabe": "",                    # z. B. //192.168.100.250/public/Musik (\\server\freigabe geht auch)
+        "benutzer": "",                    # leer = als Gast; das Passwort kennt nur der Pi (/etc/assistent)
+        "smb_optionen": "",                # nur bei alten NAS nötig, z. B. vers=1.0
+        "ordner": "/mnt/musik",            # hier wird die Freigabe eingehängt (oder ein lokaler Ordner)
+        "lautstaerke": 60,                 # Start-Lautstärke der Musik in % (gleiche Kurve wie audio.lautstaerke;
+                                           # danach gilt die zuletzt gesagte, daten/musik.json)
+        "schritt": 10,                     # „lauter“/„leiser“ um so viele Prozentpunkte
+        "beim_sprechen": "pausieren",      # pausieren | leiser | aus – solange der Assistent zuhört/spricht
+        "leiser_prozent": 30,              # nur leiser: so viel Prozent der Lautstärke bleiben
+        "einlesen_stunden": 24,            # Sammlung so oft neu einlesen (0 = nur per Knopf)
+        "max_titel": 500,                  # höchstens so viele Titel in einer Abspielliste
+        "mpv_optionen": [],                # zusätzliche Optionen für mpv, z. B. ["--replaygain=album"]
+    },
+    "timer": {
+        # So lange piept ein abgelaufener Timer (Wohnzimmer und Handy-App), wenn ihn niemand stoppt.
+        # Im Wohnzimmer stoppt ihn das Wake Word, auf dem Handy der Knopf „Stopp“ in der Benachrichtigung.
+        "klingeldauer_s": 600,
+    },
     "steuerung": {"port": 8766},           # interne Schnittstelle für das Webinterface (nur 127.0.0.1)
+    "app": {
+        # Android-App (docs/ANDROID_APP.md). Koppeln im Webinterface unter System → Handy-App.
+        "adresse": "",                     # leer = die Adresse, über die das Webinterface geöffnet wurde
+        # Schnellbefehle: gespeicherte Sätze, die die App beim Antippen an den Assistenten schickt (die KI stellt
+        # dabei keine Rückfragen). Mit entity: light.… / switch.… schaltet die Kachel direkt um, ohne KI:
+        # an → aus, aus → an mit der zuletzt eingestellten Helligkeit; die Kachel zeigt „an · 60 %“ / „aus“.
+        # symbol: licht, mond, timer, wetter, sonne, musik, einkauf (sonst ein neutrales Symbol)
+        "befehle": [
+            {"titel": "Wetter morgen", "satz": "Wie wird das Wetter morgen?", "symbol": "wetter"},
+            {"titel": "Wäsche jetzt?", "satz": "Kann ich jetzt Wäsche waschen?", "symbol": "sonne"},
+            {"titel": "Timer 10 Minuten", "satz": "Stell einen Timer auf 10 Minuten.", "symbol": "timer"},
+            {"titel": "Licht Wohnzimmer", "symbol": "licht",
+             "satz": "Schalte das Licht im Wohnzimmer um: Ist es an, mach es aus. Ist es aus, mach es an, "
+                     "ohne eine Helligkeit anzugeben."},
+            {"titel": "Gute Nacht", "satz": "Mach alle Lichter aus.", "symbol": "mond"},
+        ],
+    },
     "web": {
         "port": 8080,
         "hotspot": True,                   # ohne Netz nach einer Weile eigenes WLAN aufmachen
@@ -136,6 +202,7 @@ STANDARD: dict = {
         "assist_agent": "conversation.home_assistant",
         "sprache": "de",
         "ssl_pruefen": True,
+        "bestaetigung": "ton",             # nach erfolgreicher Aktion: ton = nur kurzer Ton | sprache = Antwort sprechen
         "erlaubte_domains": [
             "light", "switch", "cover", "climate", "fan",
             "media_player", "scene", "script", "sensor", "binary_sensor",
@@ -149,9 +216,45 @@ STT_STANDARD = {
 }
 
 
+# Deutsches Vosk-Modell (stt.anbieter: vosk), ca. 45 MB, Apache 2.0 – das Webinterface lädt es
+VOSK_ORDNER = "modelle/vosk-de"
+VOSK_URL = "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip"
+
+# Selbst abgelegtes Phonon-Modell (ohne HF_TOKEN): diese Dateien nach modelle/phonon-de/
+PHONON_ORDNER = "modelle/phonon-de"
+PHONON_DATEIEN = ("config.json", "tokenizer.json", "model.q8.gguf", "default-voice.safetensors")
+
+
+def phonon_modell(tts: dict, basis) -> str:
+    """Liegt das Modell vollständig in modelle/phonon-de, wird es von dort genommen – sonst wie eingestellt."""
+    eingestellt = str(tts.get("phonon_modell") or STANDARD["tts"]["phonon_modell"])
+    ordner = Path(basis) / PHONON_ORDNER
+    if eingestellt == STANDARD["tts"]["phonon_modell"] and all((ordner / n).is_file() for n in PHONON_DATEIEN):
+        return str(ordner)
+    return eingestellt
+
+
+def stt_server_adresse(url: str) -> str:
+    """http://pc:8090/v1 → …/v1/audio/transcriptions (eine volle Adresse bleibt, wie sie ist)."""
+    url = str(url or "").strip().rstrip("/")
+    if not url or url.endswith(("/audio/transcriptions", "/inference")):
+        return url
+    return url + "/audio/transcriptions"
+
+
+def tts_server_adresse(url: str) -> str:
+    """http://server:8091/v1 → …/v1/audio/speech (eine volle Adresse bleibt, wie sie ist)."""
+    url = str(url or "").strip().rstrip("/")
+    if not url or url.endswith("/audio/speech"):
+        return url
+    return url + "/audio/speech"
+
+
 def _mischen(basis: dict, neu: dict) -> dict:
     ergebnis = copy.deepcopy(basis)
     for schluessel, wert in (neu or {}).items():
+        if wert is None and isinstance(ergebnis.get(schluessel), dict):
+            continue   # leerer Abschnitt („musik:“, alles darunter auskommentiert): Standardwerte behalten
         if isinstance(wert, dict) and isinstance(ergebnis.get(schluessel), dict):
             ergebnis[schluessel] = _mischen(ergebnis[schluessel], wert)
         else:
@@ -195,7 +298,12 @@ def laden(pfad: str | Path | None = None) -> dict:
     cfg = _mischen(STANDARD, daten)
 
     stt = cfg["stt"]
-    if stt["anbieter"] in STT_STANDARD:
+    if stt["anbieter"] == "server":
+        # Eigener Rechner: niemals die Schlüssel der Cloud-Anbieter dorthin schicken
+        stt["url"] = stt_server_adresse(stt.get("server_url", ""))
+        stt["modell"] = stt.get("server_modell") or "whisper-1"
+        stt["api_key"] = os.environ.get("STT_API_KEY", "")
+    elif stt["anbieter"] in STT_STANDARD:
         url, modell, env = STT_STANDARD[stt["anbieter"]]
         stt["url"] = stt["url"] or url
         stt["modell"] = stt["modell"] or modell

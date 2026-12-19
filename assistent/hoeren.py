@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import io
+import json
 import logging
 import re
+import threading
 import time
 import wave
 from collections import deque
@@ -89,6 +91,7 @@ class Aufnahme:
         self.sprache_ms = 0
         self.ignorieren = ignorieren
         self.mit_wake = bool(vorlauf)
+        self.frames_vorab = len(vorlauf or [])
         self.nach_sprache_ms = 0   # Sprache nach der Erkennung
         self.vor_sprache_ms = 0    # Sprache im Vorlauf (Wake Word + evtl. schon der Befehl)
         if vorlauf:
@@ -105,6 +108,14 @@ class Aufnahme:
     def _befehl_gehoert(self) -> bool:
         """Mit Wake Word: Wurde schon mehr gesagt als nur das Wake Word?"""
         return self.nach_sprache_ms >= 160 or self.vor_sprache_ms >= self.WAKE_MIT_BEFEHL_MS
+
+    def vorab_moeglich(self, ab_ms: int) -> bool:
+        """Lohnt es, die Spracherkennung schon jetzt zu starten? Es wurde etwas gesagt, und seit ab_ms ist Stille."""
+        # Nach dem Wake Word zählen die ersten ~160 ms Stille noch als Sprache (Nachhall des VAD) – das ist noch kein
+        # Befehl. Sonst würde schon das nackte Wake Word erkannt und gleich wieder verworfen.
+        befehl = self.nach_sprache_ms >= 320 or self.vor_sprache_ms >= self.WAKE_MIT_BEFEHL_MS
+        return (ab_ms > 0 and self.gestartet and self.stille_ms >= ab_ms and self.sprache_ms >= self.MIN_SPRACHE_MS
+                and (not self.mit_wake or befehl))
 
     def abgelaufen(self) -> bool:
         wartet = not self.gestartet or (self.mit_wake and not self._befehl_gehoert())
@@ -148,13 +159,24 @@ class Aufnahme:
         else:
             self.stille_ms += 80
         if len(self.bloecke) >= self.max_frames:
-            return "fertig" if self.sprache_ms >= self.MIN_SPRACHE_MS else "leer"
+            return self._ende("die Höchstdauer")
         if self.mit_wake and not self._befehl_gehoert():
             # bisher nur das Wake Word: auf den Befehl warten (Pause nach dem Piep ist erlaubt)
             return "timeout" if time.monotonic() - self.t0 > self.start_timeout else "aufnahme"
         if self.stille_ms >= self.stille_ende_ms:
-            return "fertig" if self.sprache_ms >= self.MIN_SPRACHE_MS else "leer"
+            return self._ende(f"{self.stille_ms / 1000:.1f}s Pause")
         return "aufnahme"
+
+    def _ende(self, grund: str) -> str:
+        """Schließt die Aufnahme ab und protokolliert, woraus sie bestand (zur Suche nach Wartezeiten)."""
+        status = "fertig" if self.sprache_ms >= self.MIN_SPRACHE_MS else "leer"
+        sekunden = FRAME / RATE_IN
+        # Weicht die Uhr deutlich vom Ton ab, kommt der Pi mit dem Verarbeiten nicht hinterher.
+        # "Als Sprache erkannt" weit über der Sprechzeit heißt: Geräusche halten die Aufnahme offen.
+        log.info("Aufnahme %s nach %.1fs: %.1fs Ton (davon %.1fs vor der Erkennung), %.1fs als Sprache erkannt, "
+                 "Ende durch %s", status, time.monotonic() - self.t0, len(self.bloecke) * sekunden,
+                 self.frames_vorab * sekunden, self.sprache_ms / 1000, grund)
+        return status
 
     @property
     def audio(self) -> np.ndarray:
@@ -181,6 +203,35 @@ def _als_wav(pcm: np.ndarray) -> bytes:
     return puffer.getvalue()
 
 
+class VorabErkennung:
+    """Spracherkennung, die schon in der Sprechpause läuft, während die Aufnahme noch auf ihr Ende wartet.
+    Kommt danach keine Sprache mehr dazu, ist das Ergebnis dasselbe – und schon (fast) fertig."""
+
+    def __init__(self, stt, pcm: np.ndarray, sprache_ms: int):
+        self.sprache_ms = sprache_ms     # so viel Sprache war drin – kommt mehr dazu, gilt das Ergebnis nicht
+        self.t0 = time.monotonic()
+        self._fertig = threading.Event()
+        self.text: str | None = None
+        self.fehler: Exception | None = None
+        threading.Thread(target=self._lauf, args=(stt, pcm), name="stt-vorab", daemon=True).start()
+
+    def _lauf(self, stt, pcm):
+        try:
+            self.text = stt.transkribieren(pcm)
+        except Exception as e:  # noqa: BLE001
+            self.fehler = e
+        finally:
+            self._fertig.set()
+
+    def ergebnis(self, timeout: float = 60) -> str | None:
+        """Text, oder None, wenn es nicht geklappt hat (dann normal erkennen)."""
+        if not self._fertig.wait(timeout) or self.fehler is not None:
+            if self.fehler is not None:
+                log.warning("Vorab-Erkennung fehlgeschlagen (%s) – erkenne neu", self.fehler)
+            return None
+        return self.text
+
+
 def bereinigen(text: str) -> str:
     text = (text or "").strip()
     if not text or _HALLUZINATIONEN.search(text):
@@ -193,13 +244,23 @@ def bereinigen(text: str) -> str:
 class CloudSTT:
     """OpenAI-kompatibler Transkriptions-Endpunkt (Groq, OpenAI, …)."""
 
-    def __init__(self, url: str, modell: str, api_key: str, prompt: str = ""):
+    vorab_geeignet = True   # rechnet woanders: darf schon in der Sprechpause loslegen (auf dem Pi nicht)
+
+    def __init__(self, url: str, modell: str, api_key: str, prompt: str = "", eigener_server: bool = False,
+                 name: str = ""):
         import httpx
 
-        if not api_key:
+        from .protokoll import ziel
+
+        if eigener_server and not url:
+            raise RuntimeError("Für stt.anbieter: server muss in config.yaml unter stt.server_url die Adresse stehen.")
+        if not api_key and not eigener_server:
             raise RuntimeError("Kein API-Schlüssel für die Spracherkennung in .env gefunden.")
         self.url, self.modell, self.prompt = url, modell, prompt
-        self.client = httpx.Client(timeout=30, headers={"Authorization": f"Bearer {api_key}"})
+        name = name or ("Eigener Server" if eigener_server else "Cloud")
+        self.beschreibung = f"{name} → {ziel(url)}, Modell {modell}"
+        kopf = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self.client = httpx.Client(timeout=httpx.Timeout(30.0, connect=5.0), headers=kopf)
 
     def transkribieren(self, pcm: np.ndarray) -> str:
         daten = {"model": self.modell, "language": "de", "response_format": "json", "temperature": "0"}
@@ -211,7 +272,7 @@ class CloudSTT:
         )
         antwort.raise_for_status()
         text = antwort.json().get("text", "")
-        log.info("STT (%.1fs): %r", time.monotonic() - t, text)
+        log.info("STT %s: %.1fs für %.1fs Ton: %r", self.beschreibung, time.monotonic() - t, len(pcm) / 16000, text)
         return bereinigen(text)
 
 
@@ -223,6 +284,7 @@ class LokalesSTT:
 
         self.modell = WhisperModel(modell, device="cpu", compute_type="int8")
         self.prompt = prompt or None
+        self.beschreibung = f"Whisper auf dem Pi, Modell {modell}"
 
     def transkribieren(self, pcm: np.ndarray) -> str:
         t = time.monotonic()
@@ -231,7 +293,37 @@ class LokalesSTT:
             audio, language="de", beam_size=1, vad_filter=False, initial_prompt=self.prompt
         )
         text = " ".join(s.text for s in segmente)
-        log.info("STT lokal (%.1fs): %r", time.monotonic() - t, text)
+        log.info("STT %s: %.1fs für %.1fs Ton: %r", self.beschreibung, time.monotonic() - t, len(pcm) / 16000, text)
+        return bereinigen(text)
+
+
+class VoskSTT:
+    """Kleines deutsches Modell direkt auf dem Pi – schnell, aber ungenauer als Whisper."""
+
+    BLOCK = 4000   # Abtastwerte je Schritt (0,25 s)
+
+    def __init__(self, ordner):
+        if not (Path(ordner) / "am" / "final.mdl").is_file():
+            raise RuntimeError(f"Vosk-Modell fehlt in {ordner} – im Webinterface unter Spracherkennung wählen.")
+        import vosk   # lazy: nur laden, wenn Vosk auch benutzt wird
+
+        vosk.SetLogLevel(-1)
+        self._vosk = vosk
+        self.modell = vosk.Model(str(ordner))
+        self.beschreibung = f"Vosk auf dem Pi, Modell {Path(ordner).name}"
+
+    def transkribieren(self, pcm: np.ndarray) -> str:
+        t = time.monotonic()
+        erkenner = self._vosk.KaldiRecognizer(self.modell, 16000)
+        teile = []
+        roh = np.asarray(pcm, dtype="<i2")
+        for i in range(0, len(roh), self.BLOCK):
+            # True = Sprechpause erkannt: dieses Stück sofort abholen, sonst fehlt es am Ende
+            if erkenner.AcceptWaveform(roh[i:i + self.BLOCK].tobytes()):
+                teile.append(json.loads(erkenner.Result()).get("text", ""))
+        teile.append(json.loads(erkenner.FinalResult()).get("text", ""))
+        text = " ".join(x for x in teile if x)
+        log.info("STT %s: %.1fs für %.1fs Ton: %r", self.beschreibung, time.monotonic() - t, len(pcm) / 16000, text)
         return bereinigen(text)
 
 
@@ -239,4 +331,10 @@ def stt_erstellen(cfg: dict):
     stt = cfg["stt"]
     if stt["anbieter"] == "lokal":
         return LokalesSTT(stt.get("lokal_modell", "small"), stt.get("prompt", ""))
-    return CloudSTT(stt["url"], stt["modell"], stt.get("api_key", ""), stt.get("prompt", ""))
+    if stt["anbieter"] == "vosk":
+        from .config import BASIS, VOSK_ORDNER
+
+        return VoskSTT(Path(cfg.get("basis_ordner", BASIS)) / VOSK_ORDNER)
+    namen = {"groq": "Groq (Cloud)", "openai": "OpenAI (Cloud)", "server": "Eigener Server"}
+    return CloudSTT(stt["url"], stt["modell"], stt.get("api_key", ""), stt.get("prompt", ""),
+                    eigener_server=stt["anbieter"] == "server", name=namen.get(stt["anbieter"], stt["anbieter"]))

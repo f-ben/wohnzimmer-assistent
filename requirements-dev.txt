@@ -1,1 +1,2 @@
 pytest>=8
+tzdata; sys_platform == "win32"   # Zeitzonen für die Tests unter Windows

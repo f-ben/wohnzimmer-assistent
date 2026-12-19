@@ -6,14 +6,52 @@ Nur Python-Standardbibliothek (kein Flask), damit es auf dem 1-GB-Pi klein bleib
 
 ## Reiter
 
+Oben rechts neben „Abmelden“ wechselt der Sonne/Mond-Schalter zwischen Tag- und Nachtmodus. Die Wahl wird im Browser gemerkt (pro Gerät); ohne Wahl richtet sich die Seite nach dem System.
+
 | Reiter | Inhalt |
 |---|---|
-| **Übersicht** | Zustand (bereit/hört zu/denkt/spricht), Mikro-Pegel und Wake-Word-Score live mit Schwelle, letzte Frage/Antwort, Pi: Last, RAM, Swap, Temperatur, Drosselung, Speicherplatz, IP, Laufzeit |
-| **Logs** | `journalctl -u assistent` live (Server-Sent Events), Warnungen/Fehler farbig |
-| **Einstellungen** | **Wake Word** (Auswahl, Empfindlichkeit, eigenes `.onnx` hochladen) · **Stimme** (deutsche Piper-Stimmen, Download mit Fortschrittsbalken, Probe hören) · `config.yaml` bearbeiten (wird vor dem Speichern geprüft, `config.yaml.vorher` als Sicherung) · Schlüssel in `.env` (maskiert) · fertigen Systemprompt ansehen · Assistent stoppen/starten |
+| **Übersicht** | Drei gleich hohe Kacheln: Zustand (bereit/hört zu/denkt/spricht), Mikro-Pegel und Wake-Word-Score live mit Schwelle · letzte Frage/Antwort, Probesatz · Pi: Last, RAM, Swap, Temperatur, Drosselung, Speicherplatz, IP, Laufzeit. Darunter die **Unterhaltung** wie in der Handy-App (getippt, Antwort erscheint stückweise, Bilder der Bildersuche, „im Wohnzimmer vorlesen“, „Neue Unterhaltung“) – derselbe Verlauf wie in der App |
+| **Schnellzugriff** | Kacheln der Handy-App (`app.befehle`) bearbeiten: Titel, Symbol, **Satz an die KI** oder **Gerät direkt umschalten** (Licht/Schalter aus Home Assistant zur Auswahl), Reihenfolge, entfernen, hinzufügen; Vorschau wie in der App. Gespeichert wird mit „Speichern“ in der Leiste: nur der Block `app.befehle` in `config.yaml` (Kommentare bleiben, `config.yaml.vorher` als Sicherung), gilt **sofort, ohne Neustart**. „Standard wiederherstellen“ zeigt die Standard-Kacheln, „Speichern“ entfernt dann den Block |
+| **Einstellungen** | **Wake Word** (Auswahl, Empfindlichkeit, eigenes `.onnx` hochladen) · **Spracherkennung** · **KI-Agent** (Claude oder eigener Server, Modell wählen) · **Stimme** (Piper, Phonon, eigener Server, Gradium, ElevenLabs; Probe hören) · **Regler** mit Kurzbeschreibung für alle Zahlen, Schalter und Auswahlen aus `config.yaml` · fertigen Systemprompt ansehen; unter „Websuche“ auch die **SearXNG-Adresse** · **Musik vom NAS** (Freigabe, Benutzer, Passwort, Verbinden, Jetzt einlesen, Trennen, Probe abspielen; siehe [MUSIK.md](MUSIK.md)) |
 | **WLAN** | aktuelle Verbindung, Netze suchen, verbinden **mit automatischem Rückfall** aufs alte Netz, Notfall-Hotspot an/aus |
 | **Bluetooth** | Ausgabe wählen (USB/HDMI/Boxen), neue Box suchen und koppeln, Handy-Kopplung mit Countdown, Geräteliste (trennen/entfernen) |
-| **System** | Dienste neu starten, **Update einspielen** (ZIP), Pi neu starten |
+| **System** | **Handy-App koppeln** (QR-Code und 6-stelliger Code, Liste gekoppelter Handys mit Entfernen), `config.yaml` bearbeiten (wird vor dem Speichern geprüft, `config.yaml.vorher` als Sicherung), Schlüssel in `.env` (maskiert, je Schlüssel „Entfernen“), **Update einspielen** (ZIP), Pi neu starten |
+| **Logs** | `journalctl -u assistent -u assistent-web` live (Server-Sent Events), Warnungen/Fehler farbig – also auch, was im Webinterface gedrückt und gespeichert wurde |
+
+## Leiste unten: Speichern, Neustart, Start, Stopp
+
+Unten auf jeder Seite steht eine feste Leiste. **„Speichern“ ist der einzige Speichern-Knopf** der ganzen Seite; daneben
+**Neustart**, **Start** und **Stopp** für den Assistenten (Start/Stopp je nach Zustand ausgegraut) und was gerade
+ungespeichert ist, z. B. „Ungespeichert: KI-Agent, 2 Regler, Schlüssel HA_TOKEN.“
+
+Nichts wird sofort übernommen. Geänderte Karten werden markiert. „Speichern“ speichert alles nacheinander: zuerst eine
+von Hand geänderte `config.yaml` (Reiter System), dann Regler, Wake Word, Spracherkennung, KI-Agent, Stimme,
+Schnellzugriff und Schlüssel. Fehlende Wake Words und Stimmen werden dabei geladen, eigene Server und Gradium vorher
+getestet. Danach wird **nachgeprüft**: Server und Seite lesen das Gespeicherte neu ein; was danach noch anders ist,
+meldet die Leiste („Nach dem Speichern trotzdem noch anders: …“). Zum Schluss startet der Assistent **einmal** neu –
+nur Schnellzugriff allein braucht keinen Neustart. Geht ein Teil nicht (Server aus, Download abgebrochen, ungültige
+Adresse), steht der Grund auf der Seite; der Rest wird trotzdem gespeichert und das Fehlgeschlagene bleibt zum
+Korrigieren stehen. Ungespeichertes geht auch beim Wechsel der Reiter nicht verloren; beim Schließen der Seite fragt
+der Browser nach.
+
+Schlüssel: neuen Wert eintippen oder „Entfernen“ drücken (leert das Feld; ein gespeicherter Schlüssel wird beim
+Speichern aus `.env` gelöscht, „Behalten“ macht das rückgängig).
+
+Die Regler kommen aus `assistent/web/regler.py` (Bereich, Schrittweite, Kurzbeschreibung). Sie schreiben nur die
+eine Zeile in `config.yaml`, Kommentare bleiben stehen. Auswahlfelder zeigen immer den Wert, der in `config.yaml`
+steht – auch einen selbst eingetragenen, den die Liste sonst nicht kennt.
+
+## Log
+
+Im Log (Reiter Logs oder `journalctl -u assistent -u assistent-web`) steht:
+
+- beim Start, womit gearbeitet wird: `Einstellung Spracherkennung: Eigener Server → 192.168.100.30:8090, Modell …`,
+  ebenso Gehirn, Sprachausgabe, Wake Word, Mikrofon, Aufnahme, Lautsprecher;
+- je Frage: `STT …: 0.6s für 3.1s Ton`, `Gehirn …: erstes Wort nach …`, `Sprachausgabe <Engine → Rechner (IP)>, Stimme …`
+  (bei Ausfall des Servers `Piper … (Reserve für Sprachserver)`) und eine Zeile
+  `Zeiten: erster Ton 3.4s nach Ende der Aufnahme – Spracherkennung …, Gehirn bis zum ersten Wort …, …`;
+- im Webinterface: `Web 192.168.100.5: <was gedrückt wurde>`, bei `config.yaml` jede geänderte Einstellung als
+  `abschnitt.schluessel: alt → neu`, fehlgeschlagene Aktionen mit Grund. Passwörter und Schlüsselwerte nie.
 
 ## Wake Word und Stimme
 
@@ -25,6 +63,48 @@ Nur Python-Standardbibliothek (kein Flask), damit es auf dem 1-GB-Pi klein bleib
   „Probe hören“ erzeugt die Probe auf dem Pi in einem kurzen eigenen Prozess (`assistent/web/probe.py`)
   und spielt sie im Browser – geht also auch offline, braucht aber kurz RAM.
 - Auf dem CM4 keine `high`-Stimmen wählen (zu langsam).
+
+## KI-Agent
+
+- **Eigener Server** oder **Claude**. Die Modelle werden beim Server (`<url>/models`) bzw. bei Anthropic abgefragt;
+  nicht gelistete Namen lassen sich über „Anderes Modell …“ eintragen.
+- Speichern setzt `gehirn`, `lokal.modell`/`lokal.url` bzw. `claude.modell` in `config.yaml` (Kommentare bleiben,
+  Sicherung `config.yaml.vorher`); der Assistent startet danach einmal neu.
+- Eine neue Serveradresse wird auch gespeichert, wenn der Server gerade keine Modellliste liefert – das bisherige
+  Modell bleibt dann gewählt (früher ging die Adresse in dem Fall still verloren).
+- Für Claude muss `ANTHROPIC_API_KEY` unter Schlüssel eingetragen sein.
+
+## Phonon
+
+Unter „Stimme“ lässt sich statt Piper **Phonon** wählen. „Testen und übernehmen“ lädt das Modell, erzeugt in einem
+eigenen Prozess einen Testsatz und stellt erst um, wenn das geklappt hat. Die Meldung nennt die Rechenzeit.
+
+Einmalig nötig: auf huggingface.co/gradium/phonon-40m-de den Bedingungen zustimmen, im eigenen Konto unter
+huggingface.co/settings/tokens ein Token (Read) anlegen und bei den Schlüsseln als `HF_TOKEN` eintragen. Das deutsche Modell steht unter CC BY-NC 4.0 (nur nicht-kommerziell).
+
+**Ohne Token:** `config.json`, `tokenizer.json`, `model.q8.gguf` und `default-voice.safetensors` von der Modellseite im
+Browser herunterladen und auf dem Pi nach `modelle/phonon-de/` legen. Liegen alle vier dort, werden sie genommen,
+ohne Eintrag in `config.yaml`. Die Stimme lädt der Pi selbst aus dem frei zugänglichen Katalog `gradium/phonon-voices`.
+
+## Stimme vom eigenen Server
+
+„Eigener Server“ unter „Stimme“: Serveradresse eintragen (`http://<server>:8091/v1`), Stimme wählen, speichern – der
+Server wird dabei getestet. Einrichtung des Servers: [SPRACHSERVER.md](SPRACHSERVER.md). Ist der Server aus, spricht Piper.
+
+## Gradium Cloud
+
+Dritte Wahl unter „Stimme“. Braucht `GRADIUM_API_KEY` bei den Schlüsseln. Jede Antwort geht als Text an Gradium und
+verbraucht Guthaben (1 Guthabenpunkt je Zeichen). Ist die Cloud nicht erreichbar, spricht Piper.
+
+## ElevenLabs Cloud
+
+Vierte Wahl unter „Stimme“. Braucht `ELEVENLABS_API_KEY` bei den Schlüsseln (elevenlabs.io → Einstellungen → API-Keys).
+Die Stimmenliste kommt aus deinem Konto. Beim Speichern wird die Stimme mit einem Testsatz geprüft; lehnt ElevenLabs sie
+ab (z. B. Bibliotheksstimmen im Gratis-Tarif), steht dessen Meldung in der Karte. Jede Antwort geht als Text an
+ElevenLabs und kostet Credits: mit `eleven_flash_v2_5` (Standard) 0,5 je Zeichen, im Log steht je Satz der Verbrauch
+(`ElevenLabs: 12.5 Credits für 25 Zeichen`). Der Gratis-Tarif (10.000 Credits im Monat) ist nur nicht-kommerziell und
+verlangt eine Namensnennung. Sind die Credits leer oder fehlt das Internet, spricht Piper (nach einem Fehler eine Minute
+lang ohne neuen Versuch).
 
 ## Updates per ZIP
 
@@ -46,6 +126,10 @@ am Hotspot, prüft der Pi alle 10 Minuten, ob das normale WLAN wieder da ist, un
 `systemctl start|stop|restart assistent`, `systemctl restart assistent-web`, `systemctl reboot`, `nmcli`,
 `iw dev wlan0 station dump`, `journalctl -u assistent *`.
 
+`musik_einrichten.sh` legt zusätzlich `/etc/sudoers.d/assistent-musik` an: nur der root-eigene Einhäng-Helfer
+`/usr/local/sbin/assistent-musik-einhaengen` (Freigabe für die Musik einhängen, aushängen, Status). Das Passwort
+der Freigabe bekommt er über stdin, nicht auf der Befehlszeile.
+
 ## Sicherheit
 
 Passwort mind. 7 Zeichen (scrypt-Hash in `daten/web_passwort`, ändern: `.venv/bin/python -m assistent.web --passwort`).
@@ -53,27 +137,6 @@ Sitzungs-Cookie `HttpOnly; SameSite=Strict`, 7 Tage. Schreibende Anfragen brauch
 (Schutz gegen fremde Seiten). Nach 10 Fehlversuchen pro Minute wird gesperrt. Nur HTTP – nicht ins Internet
 freigeben. Mehr: [SICHERHEIT.md](SICHERHEIT.md).
 
-## API (für eigene Erweiterungen)
+## API
 
-Alle unter `/api/`, angemeldet per Cookie; POST mit JSON und `X-Assistent: 1`.
-
-| Pfad | GET | POST |
-|---|---|---|
-| `/api/anmelden`, `/api/abmelden` | | `{passwort}` |
-| `/api/status`, `/api/assistent` | System + Assistenten-Zustand | |
-| `/api/logs?zeilen=`, `/api/logs/live` | Text / SSE | |
-| `/api/config` | `{text}` | `{text}` speichern (geprüft) |
-| `/api/env` | Schlüssel maskiert | `{name, wert}` |
-| `/api/dienst` | | `{aktion: start\|stop\|restart}` |
-| `/api/sagen` | | `{text}` – Assistent spricht |
-| `/api/systemprompt` | fertiger Prompt | |
-| `/api/wlan`, `/api/wlan/netze`, `/api/wlan/hotspot` | Zustand / Netze | verbinden / `{an}` |
-| `/api/bt` | Geräte | `{aktion: kopplung\|kopplung_beenden\|trennen\|entfernen, mac}` |
-| `/api/ausgabe` | Ausgaben | `{aktion: suchen}`, `{aktion: koppeln, mac}`, `{mac}`, `{name}` |
-| `/api/modelle`, `/api/modelle/fortschritt` | Wake Words, Stimmen, Download | `{aktion: laden\|anwenden\|abbrechen, art, id, schwelle, anwenden}` |
-| `/api/modelle/probe?stimme=` | WAV | |
-| `/api/modelle/hochladen?name=` | | rohe `.onnx`-Datei |
-| `/api/update` | | rohe ZIP |
-| `/api/system/neustart` | | Pi neu starten |
-
-Der Assistent selbst bietet dem Webinterface intern `http://127.0.0.1:8766` (`/zustand`, `/sagen`) an.
+Die Schnittstellen der Verwaltung, der Handy-App und des Assistenten selbst stehen in [API.md](API.md).

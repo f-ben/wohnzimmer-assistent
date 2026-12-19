@@ -3,6 +3,7 @@ damit es sich ohne echten Pi testen lässt. Rechte über /etc/sudoers.d/assisten
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -11,6 +12,21 @@ from pathlib import Path
 from typing import Callable
 
 DIENST = "assistent"
+# sudo protokolliert jeden Aufruf (der WLAN-Wächter fragt alle 15 s nmcli) – im Webinterface nur Rauschen
+RAUSCHEN = re.compile(r" sudo\[\d+\]: | pam_unix\(sudo:session\)")
+
+
+def rauschen(zeile: str) -> bool:
+    return bool(RAUSCHEN.search(zeile))
+
+
+# journalctl setzt Datum+Uhrzeit vor die Zeile, der Assistent schreibt seine Uhrzeit aber selbst dahinter –
+# dann steht sie doppelt da. Nur dann den Journal-Zeitstempel weglassen (Zeilen anderer Programme behalten ihn).
+DOPPELTE_ZEIT = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+(?:[+-]\d\d:?\d\d|Z)? (?=\S+ [^\s:]+(?:\[\d+\])?: \d\d:\d\d:\d\d )")
+
+
+def zeit_entdoppeln(zeile: str) -> str:
+    return DOPPELTE_ZEIT.sub("", zeile, count=1)
 
 
 def ausfuehren(befehl: list[str], timeout: float = 20.0) -> tuple[int, str]:
@@ -84,7 +100,8 @@ class System:
     # ------------------------------------------------------------ Logs
 
     def _journal_befehl(self, *argumente: str) -> list[str]:
-        befehl = ["journalctl", "-u", DIENST, "--no-pager", "-o", "short-iso", *argumente]
+        # Assistent und Webinterface zusammen: so steht im Log auch, was im Webinterface geändert wurde
+        befehl = ["journalctl", "-u", DIENST, "-u", "assistent-web", "--no-pager", "-o", "short-iso", *argumente]
         return ["sudo", "-n", "/usr/bin/" + befehl[0], *befehl[1:]] if self._journal_sudo else befehl
 
     def logs(self, zeilen: int = 300) -> str:
@@ -94,8 +111,10 @@ class System:
             rc, aus = self._run(self._journal_befehl("-n", "1"), 10)
             if rc != 0 or "insufficient permissions" in aus or "Keine Journal" in aus:
                 self._journal_sudo = True
-        rc, aus = self._run(self._journal_befehl("-n", str(zeilen)), 20)
-        return aus
+        # Mehr holen und das sudo-Rauschen herausfiltern, damit trotzdem etwa so viele echte Zeilen kommen
+        rc, aus = self._run(self._journal_befehl("-n", str(min(zeilen * 4, 20000))), 20)
+        echte = [zeit_entdoppeln(z) for z in aus.splitlines() if not rauschen(z)]
+        return "\n".join(echte[-zeilen:]) + ("\n" if echte else "")
 
     def logs_folgen(self) -> subprocess.Popen:
         if self._journal_sudo is None:

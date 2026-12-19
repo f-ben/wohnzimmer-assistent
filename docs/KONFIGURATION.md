@@ -6,7 +6,7 @@ Zwei Dateien im Projektordner, beide **nicht** im Paket enthalten (bleiben bei U
   Was fehlt, kommt aus den Standardwerten in `assistent/config.py` (`STANDARD`).
 - `.env` – API-Schlüssel und Token (`chmod 600`). Vorlage: `.env.example`.
 
-Nach Änderungen: `sudo systemctl restart assistent` – oder im Webinterface „Speichern und Assistent neu starten“
+Nach Änderungen: `sudo systemctl restart assistent` – oder im Webinterface „Speichern“ in der Leiste unten (startet den Assistenten danach neu)
 (prüft die Datei vorher und legt `config.yaml.vorher` an).
 
 **YAML-Fallen:** Einrückung mit Leerzeichen (2), keine Tabs. Jeder Abschnitt nur **einmal** – Doppelte werden
@@ -57,7 +57,9 @@ Umstellen geht bequem im Webinterface (lädt fehlende Modelle mit Fortschrittsba
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
 | `max_sekunden` | 15 | längste Frage |
-| `stille_ende_ms` | 800 | so lange Pause = Frage zu Ende |
+| `stille_ende_ms` | 600 | so lange Pause = Frage zu Ende |
+| `vorab_erkennung_ms` | 300 | schon nach so viel Stille die Spracherkennung starten, während noch aufs Ende gewartet wird; spricht man weiter, wird das Ergebnis verworfen. 0 = aus. Nur für Server/Cloud, nicht für Vosk/Whisper auf dem Pi |
+| `verstanden_ton` | true | kurzer leiser Ton, sobald die Frage aufgenommen ist |
 | `start_timeout_s` | 5 | nach dem Wake Word so lange auf Sprache warten |
 | `nachfrage_modus` | aus | `aus`: nach jeder Antwort Mikro aus · `aktion`: weiter zuhören außer nach ausgeführten Befehlen · `frage`: nur nach Rückfragen · `immer` |
 | `nachfrage_s` | 5 | so lange wird im Nachfrage-Fenster zugehört |
@@ -67,13 +69,14 @@ Umstellen geht bequem im Webinterface (lädt fehlende Modelle mit Fortschrittsba
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `anbieter` | groq | `groq` (schnell, günstig), `openai`, `lokal` (faster-whisper – auf dem CM4 zu langsam) |
+| `anbieter` | groq | `groq` (schnell, günstig), `openai`, `server` (eigener Rechner), `vosk` (auf dem Pi), `lokal` (faster-whisper – auf dem CM4 zu langsam) |
+| `server_url`, `server_modell` | leer | nur `server`, siehe [SPRACHERKENNUNG.md](SPRACHERKENNUNG.md) |
 | `modell` | leer | leer = `whisper-large-v3-turbo` (Groq) bzw. `gpt-4o-mini-transcribe` |
 | `prompt` | leer | häufige Namen/Wörter, verbessert die Erkennung |
 
-## gehirn, lokal, claude
+## gehirn, lokal, claude, openai
 
-`gehirn: claude` oder `gehirn: lokal`. Details und Empfehlungen: [GEHIRN_UND_WEBSUCHE.md](GEHIRN_UND_WEBSUCHE.md).
+`gehirn: claude`, `gehirn: lokal` oder `gehirn: openai` – umstellbar auch im Webinterface (Einstellungen → KI-Agent, dort auch die Modellwahl). Details und Empfehlungen: [GEHIRN_UND_WEBSUCHE.md](GEHIRN_UND_WEBSUCHE.md).
 
 | lokal | Standard | |
 |---|---|---|
@@ -82,30 +85,52 @@ Umstellen geht bequem im Webinterface (lädt fehlende Modelle mit Fortschrittsba
 | `max_tokens`, `timeout_s` | 800, 90 | |
 | `verlauf_minuten`, `max_runden` | 5, 10 | Gesprächsgedächtnis |
 | `extra` | {} | wird jeder Anfrage beigefügt, z. B. `reasoning_effort: none` |
+| `werkzeuge` | auto | `auto`: beim ersten Mal prüfen, ob der Server die Werkzeugliste nutzt; `nativ`: immer als `tools`; `text`: Werkzeuge im Systemprompt, Aufrufe als `<tool_call>` im Text (für Server, die `tools` ignorieren) |
+| `kompakt` | auto | `auto`: kleine Modelle (bis `kompakt_bis_b` Mrd. Parameter laut Modellname) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen; `true`/`false` erzwingt es |
+| `kompakt_bis_b` | 8 | Grenze für `kompakt: auto` |
 
 | claude | Standard | |
 |---|---|---|
 | `modell` | claude-haiku-5-5 | klüger: claude-sonnet-5-5 |
 | `websuche`, `websuche_max` | true, 3 | Anthropic-Websuche (kostet pro Suche) |
 
+| openai | Standard | |
+|---|---|---|
+| `modell` | gpt-4.1-mini | Auswahl im Webinterface (Liste von OpenAI, braucht `OPENAI_API_KEY`). Besser ein schnelles Modell ohne Denkphase |
+| `url` | https://api.openai.com/v1 | nur ändern, wenn ein Zwischenserver davorsitzt |
+| `max_tokens`, `timeout_s` | 800, 60 | `max_tokens` geht als `max_completion_tokens` raus; bei Denkmodellen zählt das Nachdenken mit |
+| `verlauf_minuten`, `max_runden` | 5, 10 | Gesprächsgedächtnis |
+| `extra` | {} | wird jeder Anfrage beigefügt, z. B. `reasoning_effort: minimal` bei Denkmodellen |
+
+Die Websuche läuft wie beim eigenen Server über DuckDuckGo oder SearXNG (Abschnitt `websuche`).
+
 ## tts (Sprachausgabe)
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
+| `engine` | piper | `piper` (auf dem Pi), `phonon` (auf dem Pi), `server` (Phonon im Heimnetz), `gradium` oder `elevenlabs` (Clouds). Geht die Wahl nicht, spricht Piper |
+| `elevenlabs_stimme`, `elevenlabs_modell`, `elevenlabs_url` | Rachel, eleven_flash_v2_5, api.elevenlabs.io | braucht `ELEVENLABS_API_KEY` in `.env`. Flash kostet 0,5 Credit je Zeichen, `eleven_multilingual_v2` 1 Credit. Im Gratis-Tarif 10.000 Credits im Monat, nur nicht-kommerziell und mit Namensnennung |
+| `server_url` | leer | nur `server`, z. B. `http://192.168.100.30:8091/v1`, optional `TTS_API_KEY` in `.env`; siehe [SPRACHSERVER.md](SPRACHSERVER.md) |
+| `gradium_stimme`, `gradium_url` | Jule, api.gradium.ai | braucht `GRADIUM_API_KEY` in `.env` |
 | `stimme` | de_DE-thorsten-medium | Piper-Stimme in `stimmen/` – auf dem CM4 kein `high` |
-| `tempo` | 1.0 | >1 schneller |
+| `phonon_stimme` | Henrik | deutsche Stimme, Auswahl im Webinterface |
+| `phonon_modell` | hf://gradium/phonon-40m-de | braucht `HF_TOKEN` in `.env`, nur nicht-kommerziell (CC BY-NC 4.0) |
+| `phonon_threads` | 2 | Rechenkerne für Phonon |
+| `server_strom` | true | nur `engine: server`: Ton stückweise holen und sofort abspielen. Kann der Server das noch nicht (alte Fassung), kommt der Satz am Stück |
+| `fuellsatz` | „Moment, ich schau nach.“ | beim Start einmal vorab gerechnet, sofort gespielt, wenn eine Websuche startet und noch nichts gesagt wurde. `""` = aus |
+| `tempo` | 1.0 | >1 schneller (nur Piper) |
 | `aussprache` | Showbiz → Showgeschäft | Wörter vor dem Vorlesen ersetzen (ganze Wörter, Groß/klein egal) |
 
 Jahreszahlen 1100–1999, Uhrzeiten („18:25 Uhr“) und Daten („am 3. Januar“ → „am dritten Januar“) wandelt der
 Pi selbst um. Das Modell soll Zahlen deshalb als **Ziffern** schreiben (steht so im Systemprompt).
 
-## websuche (nur lokales Gehirn)
+## websuche (eigener Server und OpenAI)
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
 | `anbieter` | duckduckgo | `duckduckgo`, `searxng`, `aus` oder Reserve-Kette `"searxng, duckduckgo"` |
 | `vorab` | true | Fakten-Fragen (Personen, Daten, Zahlen, Lotto, Öffnungszeiten …) **immer** erst suchen |
-| `searxng_url` | | z. B. `http://192.168.100.100:8888` – dort `json` als Format erlauben |
+| `searxng_url` | | z. B. `http://192.168.100.100:8888` – dort `json` als Format erlauben. Auch im Webinterface unter Einstellungen → Websuche |
 | `max_ergebnisse`, `region`, `seite_max_zeichen` | 5, de-de, 6000 | |
 
 ## bluetooth, web, steuerung
@@ -121,6 +146,43 @@ Pi selbst um. Das Modell soll Zahlen deshalb als **Ziffern** schreiben (steht so
 | `web.hotspot_ssid`, `hotspot_passwort` | Assistent-Einrichtung / … | **Passwort ändern** (mind. 8 Zeichen, WPA) |
 | `steuerung.port` | 8766 | interne Schnittstelle Assistent ↔ Webinterface, nur 127.0.0.1 |
 
+## musik
+
+Musik vom NAS, siehe [MUSIK.md](MUSIK.md). Freigabe, Benutzer und Passwort am bequemsten im Webinterface unter
+Einstellungen → Musik vom NAS eintragen; das Passwort steht dann nur in `/etc/assistent/musik-zugang` (root).
+
+| Schlüssel | Standard | Bedeutung |
+|---|---|---|
+| `aktiv` | true | false = keine Musik-Werkzeuge |
+| `freigabe` | leer | z. B. `//192.168.100.250/public/Musik`; leer = keine Freigabe (ein lokaler `ordner` geht trotzdem) |
+| `benutzer` | leer | leer = Gastzugang |
+| `smb_optionen` | leer | zusätzliche mount-Optionen für alte NAS, z. B. `vers=1.0` |
+| `ordner` | /mnt/musik | hier wird die Freigabe eingehängt bzw. liegt die Musik |
+| `lautstaerke` | 60 | Start-Lautstärke der Musik in %, mit derselben Kurve wie `audio.lautstaerke` (60 % Musik ist etwas leiser als 70 % Stimme); danach gilt die zuletzt gesagte (`daten/musik.json`) |
+| `schritt` | 10 | „lauter“/„leiser“ um so viele Prozentpunkte |
+| `beim_sprechen` | pausieren | `pausieren` \| `leiser` \| `aus` – solange der Assistent zuhört oder spricht |
+| `leiser_prozent` | 30 | nur `leiser`: so viel der Lautstärke bleibt |
+| `einlesen_stunden` | 24 | Sammlung so oft neu einlesen (0 = nur per Knopf) |
+| `max_titel` | 500 | höchstens so viele Titel in einer Abspielliste |
+| `mpv_optionen` | [] | zusätzliche Optionen für mpv, z. B. `["--replaygain=album"]` |
+
+Die meisten davon gibt es auch als Regler (Einstellungen → Regler → „Musik“).
+
+## timer
+
+| Schlüssel | Standard | Bedeutung |
+|---|---|---|
+| `klingeldauer_s` | 600 | So lange piept ein abgelaufener Timer, wenn ihn niemand stoppt (Sekunden) – im Wohnzimmer und auf dem Handy. Im Wohnzimmer stoppt ihn das Wake Word, auf dem Handy „Stopp“ in der Benachrichtigung. Im Webinterface unter Einstellungen → Regler → „Timer“ |
+
+## app
+
+Android-App, siehe [ANDROID_APP.md](ANDROID_APP.md). Koppeln im Webinterface unter System → Handy-App.
+
+| Schlüssel | Standard | Bedeutung |
+|---|---|---|
+| `adresse` | leer | Adresse, die beim Koppeln an die App geht. Leer = die, über die das Webinterface geöffnet wurde (z. B. `http://192.168.100.20:8080`). Setzen, wenn die App den Pi unter einer anderen Adresse erreicht |
+| `befehle` | Wetter morgen, Wäsche jetzt?, Timer 10 Minuten, Licht Wohnzimmer, Gute Nacht | Schnellbefehle als Liste `{titel, satz, symbol, entity}`; `satz` wird beim Antippen an den Assistenten geschickt – als Kachel markiert, die KI stellt dann keine Rückfragen. Mit `entity: light.…`/`switch.…` (statt `satz`) schaltet die Kachel direkt um: an → aus, aus → an ohne Helligkeit (Hue/HA nimmt die zuletzt eingestellte), die Kachel zeigt den Zustand („an · 60 %“). Ohne `entity` schickt „Licht Wohnzimmer“ einen Umschalt-Satz an die KI. `symbol`: `licht`, `mond`, `timer`, `wetter`, `sonne`, `musik`, `einkauf`. Eine eigene Liste ersetzt die Standardliste ganz, `befehle: []` = keine. Am bequemsten im Webinterface unter **Schnellzugriff** bearbeiten (ohne Neustart) |
+
 ## leds
 
 `aktiv`, `helligkeit` – LED-Ring der XVF3800 (ohne XVF3800 wirkungslos).
@@ -128,6 +190,9 @@ Pi selbst um. Das Modell soll Zahlen deshalb als **Ziffern** schreiben (steht so
 ## einkaufsliste, pv, homeassistant
 
 Siehe [HOME_ASSISTANT.md](HOME_ASSISTANT.md).
+
+`homeassistant.bestaetigung` (Standard `ton`): nach erfolgreichem Schalten nur ein kurzer Ton, `sprache` = gesprochene
+Bestätigung. Siehe [HOME_ASSISTANT.md](HOME_ASSISTANT.md).
 
 ## .env
 
@@ -143,3 +208,6 @@ Einstellungen setzbar (werden dort nur maskiert angezeigt).
 | `einkaufsliste.json` | nur bei lokaler Liste |
 | `ausgabe.json` | gewählte Audioausgabe (PipeWire) |
 | `piper_voices.json` | zwischengespeicherter Stimmenkatalog |
+| `musik.db` | Verzeichnis der Musiksammlung (SQLite) |
+| `musik.json` | zuletzt gewählte Musiklautstärke |
+| `warteschlange.m3u`, `mpv.sock` | aktuelle Abspielliste und Steuer-Socket von mpv |

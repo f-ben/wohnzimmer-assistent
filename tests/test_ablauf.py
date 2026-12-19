@@ -109,7 +109,8 @@ class FakeLeds:
 
 def baue(frames, wake_bei, stt_texte, nachfrage_s=0.6):
     cfg = _mischen(STANDARD, {"aufnahme": {"nachfrage_s": nachfrage_s, "start_timeout_s": 2,
-                                           "nachfrage_modus": "aktion"}})
+                                           "nachfrage_modus": "aktion"},
+                              "tts": {"fuellsatz": ""}})   # sonst steht der vorab gerechnete Füllsatz in tts.texte
     a = Assistent.__new__(Assistent)
     a.cfg = cfg
     a.leds = FakeLeds()
@@ -147,6 +148,31 @@ def test_frage_antwort_und_nachfrage():
     # Wake → zuhören → denken → sprechen → Nachfrage-Fenster → bereit
     assert a.leds.verlauf[:5] == ["zuhoeren", "denken", "sprechen", "zuhoeren", "bereit"]
     assert a.zustand == "bereit"
+
+
+def test_stoppwoerter_auch_wiederholt_aber_keine_befehle():
+    from assistent.__main__ import STOPPWOERTER
+
+    for text in ["Stopp", "Stop!", "Stopp, stopp.", "Stopp jetzt!", "Bitte aufhören", "Sei still", "Danke dir"]:
+        assert STOPPWOERTER.match(text), text
+    for text in ["Stopp die Musik", "Stopp den Timer", "Halt mal die Heizung an", "Danke, und wie spät ist es?"]:
+        assert not STOPPWOERTER.match(text), text
+
+
+def test_nach_abbruch_wird_nichts_mehr_gesprochen():
+    a = baue([], wake_bei=[], stt_texte=["Erzähl mir was"])
+    abbruch = threading.Event()
+
+    class AbbruchGehirn:
+        def fragen(self, text, bei_text, abbruch=None):
+            abbruch.set()                              # "Stopp", während die Antwort entsteht
+            bei_text("Das darf keiner mehr hören. ")
+            return "Das darf keiner mehr hören."
+
+    a.gehirn = AbbruchGehirn()
+    a._durchgang(np.zeros(32000, dtype=np.int16), abbruch)
+    time.sleep(0.2)
+    assert a.tts.texte == [] and not a.nachfrage_erlaubt
 
 
 def test_stoppwort_fragt_claude_nicht():
@@ -389,6 +415,23 @@ def test_wakeword_wird_aus_dem_text_entfernt():
     assert w("Wann wurde Alexa gegründet?", "alexa") == "Wann wurde Alexa gegründet?"   # nur am Anfang
     assert w("Alexander der Große", "alexa") == "Alexander der Große"                  # kein Teilwort
     assert w("Alexa.", "alexa") == ""
+    # Regression: Vosk/Parakeet schreiben "Hey Jarvis" als "hey jahr bis" – das stand dann in der Frage
+    assert w("hey jahr bis erzähl mir was über michael schumacher", "hey_jarvis") == "Erzähl mir was über michael schumacher"
+    assert w("Hei Jarwis, wie spät ist es", "hey_jarvis") == "Wie spät ist es"
+    assert w("Jahr bis wann gilt das?", "hey_jarvis") == "Wann gilt das?"
+    assert w("Jahresbilanz vorlesen", "hey_jarvis") == "Jahresbilanz vorlesen"          # kein Teilwort
+    assert w("Ja wisst ihr was", "hey_jarvis") == "Ja wisst ihr was"
+    # Gespräch per Wake Word: auch ähnlich klingende Verschreibungen weg (aus Bens Log)
+    for roh, frage in [("herr jahres wie spät ist es", "Wie spät ist es"),
+                       ("hey genres mach das licht im büro an", "Mach das licht im büro an"),
+                       ("hey jahres wie wird das wetter morgen", "Wie wird das wetter morgen"),
+                       ("Hallo Jarvis, wie spät?", "Wie spät?")]:
+        assert w(roh, "hey_jarvis", unscharf=True) == frage
+        assert w(roh, "hey_jarvis") != frage or roh.startswith("Hallo")   # ohne Wake Word (Nachfrage) bleibt es
+    # Hat die Spracherkennung das Wake Word verschluckt, bleiben normale Satzanfänge stehen
+    for frage in ["Wie spät ist es", "Wer war der erste Bundeskanzler", "Mach das Licht an", "Heute Abend wird es kalt",
+                  "Erzähl mir einen Witz", "Jahresbilanz vorlesen", "Jetzt aber schnell", "Licht"]:
+        assert w(frage, "hey_jarvis", unscharf=True) == frage
 
 
 def test_spaet_erkanntes_wakeword_verliert_die_ersten_woerter_nicht():
@@ -444,3 +487,36 @@ def test_nur_wakeword_ohne_befehl_laeuft_ab():
     vor = np.concatenate([stille] * 8 + [_vokal(0.5), stille])
     auf, status, n = _aufnahme_mit_wake(vor, np.zeros(1280 * 8, dtype=np.int16), start_timeout=0.0)
     assert status == "timeout"
+
+
+def test_bestaetigungston_statt_antwort():
+    from assistent import audio as au
+
+    a = baue([], wake_bei=[], stt_texte=["Mach das Licht an"])
+
+    class TonGehirn:
+        quittung = True
+
+        def fragen(self, text, bei_text, abbruch=None):
+            return ""
+
+    a.gehirn = TonGehirn()
+    a._durchgang(np.zeros(32000, dtype=np.int16), threading.Event())
+    time.sleep(0.2)
+    assert a.tts.texte == [] and not a.nachfrage_erlaubt
+    assert a.lautsprecher.gespielt == [len(au.ton_bestaetigung(a.tts.rate))]
+    assert a.letzte_antwort == "(Bestätigungston)"
+
+
+def test_unscharf_nur_nach_dem_wake_word():
+    """Nur ein per Wake Word gestartetes Gespräch beginnt sicher mit dem Wake Word – bei der Nachfrage nicht."""
+    a = baue([], [], [])
+    a._ton = lambda *x: None
+    a._zuhoeren(nachfrage=False)
+    assert a._mit_wakeword is True
+    a._zuhoeren(nachfrage=True)
+    assert a._mit_wakeword is False
+    a._mit_wakeword = True
+    a.stt = FakeSTT(["herr jahres wie spät ist es"])
+    a._durchgang(np.zeros(20000, dtype=np.int16), threading.Event())
+    assert a.gehirn.fragen_liste == ["Wie spät ist es"]

@@ -1,4 +1,7 @@
-"""Vorschaubilder: zusammengebaut, Schnitt, Explosionszeichnung, Druckteile."""
+"""Vorschaubilder: zusammengebaut, Schnitt, Explosionszeichnung, Druckteile.
+
+Aufruf:  python render/bilder.py [d118|d131]   (Standard d118) → Bilder in <ordner>/bilder/
+"""
 import math
 import struct
 import subprocess
@@ -10,11 +13,12 @@ from PIL import Image, ImageDraw, ImageFont
 import matplotlib
 
 HIER = Path(__file__).resolve().parent
-sys.path.insert(0, str(HIER.parent))
+ORDNER = HIER.parent / (sys.argv[1] if len(sys.argv) > 1 else "d118")
+sys.path.insert(0, str(ORDNER))
 import gehaeuse as G  # noqa: E402
 from manifold3d import Manifold  # noqa: E402
 
-AUS = HIER.parent / "bilder"
+AUS = ORDNER / "bilder"
 AUS.mkdir(exist_ok=True)
 FONT = str(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf")
 FONT_B = str(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans-Bold.ttf")

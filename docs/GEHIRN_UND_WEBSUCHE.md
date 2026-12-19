@@ -1,14 +1,34 @@
 # Gehirn, Websuche und Systemprompt
 
-## Claude oder eigener Server
+## Claude, OpenAI oder eigener Server
 
-| | `gehirn: claude` | `gehirn: lokal` |
-|---|---|---|
-| Qualität | sehr gut, versteht auch vage Wünsche | hängt vom Modell ab |
-| Kosten | pro Anfrage (API), Websuche extra | Strom |
-| Websuche | Anthropic-Websuche eingebaut (`claude.websuche`) | eigene: DuckDuckGo oder SearXNG |
-| Datenschutz | Text geht zu Anthropic | bleibt im Haus (STT trotzdem bei Groq, falls nicht lokal) |
-| Schlüssel | `ANTHROPIC_API_KEY` | ggf. `LOKAL_API_KEY` |
+| | `gehirn: claude` | `gehirn: openai` | `gehirn: lokal` |
+|---|---|---|---|
+| Qualität | sehr gut, versteht auch vage Wünsche | gut bis sehr gut, je nach Modell | hängt vom Modell ab |
+| Kosten | pro Anfrage (API), Websuche extra | pro Anfrage (API) | Strom |
+| Websuche | Anthropic-Websuche eingebaut (`claude.websuche`) | eigene: DuckDuckGo oder SearXNG | eigene: DuckDuckGo oder SearXNG |
+| Datenschutz | Text geht zu Anthropic | Text geht zu OpenAI | bleibt im Haus (STT trotzdem bei Groq, falls nicht lokal) |
+| Schlüssel | `ANTHROPIC_API_KEY` | `OPENAI_API_KEY` | ggf. `LOKAL_API_KEY` |
+
+**Modell wählen:** Im Webinterface unter Einstellungen → KI-Agent gibt es das Feld „Modell“. Die Liste fragt der
+Pi bei Anthropic bzw. OpenAI ab (braucht den Schlüssel; ohne ihn steht eine kurze Standardliste da), unter
+„Anderes Modell …“ geht auch ein eigener Name. Ohne eigene Wahl gelten `claude-haiku-5-5` bzw. `gpt-4.1-mini`.
+
+### OpenAI (Cloud)
+
+```yaml
+gehirn: openai
+openai:
+  modell: gpt-4.1-mini
+  max_tokens: 800
+```
+
+Der Pi spricht die offizielle Schnittstelle `https://api.openai.com/v1/chat/completions` (Streaming und
+Werkzeuge wie beim eigenen Server). Unterschiede: Die Antwortlänge geht als `max_completion_tokens` raus (Denkmodelle
+lehnen `max_tokens` ab), und es wird nicht vorab aufgewärmt. **Für Sprache ein schnelles Modell ohne Denkphase
+nehmen:** Denkmodelle (o-Reihe, gpt-5 …) überlegen erst still, das dauert; ihr Nachdenken zählt zudem in `max_tokens`
+mit, bei zu kleinem Wert kommt keine Antwort. Mit `openai.extra: {reasoning_effort: minimal}` lässt sich das
+abmildern (nicht jedes Modell nimmt das Feld an).
 
 ### Eigener Server (OpenAI-kompatibel)
 
@@ -22,9 +42,57 @@ lokal:
     reasoning_effort: none           # schnell; "low" = sorgfältiger, 1–2 s langsamer
 ```
 
-Anforderungen an den Server: `/v1/chat/completions` mit **Streaming** und **Tool-Calling** (`tools`,
-`tool_calls`). Getestet mit Basalt + Qwen (MoE, ~3 B aktiv). `<think>…</think>` im Text und `reasoning_content`
-werden herausgefiltert und nie vorgelesen.
+Anforderungen an den Server: `/v1/chat/completions` mit **Streaming**. Getestet mit Basalt + Qwen4 (MoE,
+~3 B aktiv) und auf Unsloth Studio (llama.cpp) mit SmolLM3-3B, Nemotron-3.5-Bolt-E4B, Qwen2.5-1.5B und
+LFM2.5-24B-A2B. `<think>…</think>` im Text und `reasoning_content` werden herausgefiltert und nie vorgelesen.
+
+#### Andere und kleine Modelle
+
+Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [KONFIGURATION.md](KONFIGURATION.md)):
+
+- **Werkzeuge als Text** (`werkzeuge: auto`): Einmal beim Start (beim Aufwärmen, bei Basalt rund 2 s) schickt es
+  dieselbe kurze Anfrage mit und ohne Werkzeugliste. Rechnet der Server beide Male gleich viele Tokens, gibt er die Werkzeuge gar nicht ans Modell
+  (z. B. llama.cpp ohne `--jinja`, Unsloth Studio mit SmolLM3). Dann stehen sie im Systemprompt, und Aufrufe werden
+  aus dem Text gelesen. Auch sonst erkennt es Aufrufe im Text: `<tool_call>{…}</tool_call>` (auch `< tool_call >`),
+  nacktes JSON und `name{schluessel: wert}`. Nichts davon wird vorgelesen, ebenso wenig nachgeplapperte Hinweise
+  wie „[Stand jetzt …]“ oder „Ergebnis von websuche“. Gleiche Aufrufe in einer Antwort laufen nur einmal (höchstens 6).
+- **Kompaktmodus** (`kompakt: auto`): Modelle bis 8 Mrd. Parameter (laut Modellname: `SmolLM3-3B`, `…-E4B`,
+  `Qwen2.5-1.5B`) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen. Mit dem vollen
+  Prompt übernahm SmolLM3 Beispielsätze und rief bei „Licht im Büro aus“ 24-mal „Heizung im Flur auf 18 Grad“ auf.
+  Eine eigene `systemprompt.txt` gilt im Kompaktmodus nicht, `zusatz_regeln` schon.
+- **Denkmodelle**: Kommt eine leere Antwort (alle Tokens fürs Denken verbraucht), fragt es einmal ohne Denkphase
+  nach (`chat_template_kwargs: {enable_thinking: false}`, `/no_think`, vierfaches Token-Budget). Hilft das, bleibt
+  es für dieses Modell dabei.
+- **Aufträge mit Pflicht-Werkzeug**: „… auf die Einkaufsliste“, „Licht … an/aus“, „Such im Internet …“ und in der
+  App „Zeig mir ein Bild …“ sind erst erledigt, wenn das passende Werkzeug lief. Bis dahin wird Text
+  zurückgehalten. Behauptet das Modell „Steht auf der Liste“, ohne aufzurufen, wird das nicht vorgelesen. Es
+  bekommt eine Erinnerung. Klappt es auch dann nicht, macht das Gehirn den Aufruf selbst (Notweg): den Satz an
+  Home Assistant Assist, eine Websuche mit dem Thema aus dem Satz, eine Bildersuche oder, für die Einkaufsliste, eine
+  zweite Anfrage nur nach einer JSON-Liste der Artikel. Ohne Notweg sagt es ehrlich, dass es nicht geklappt hat.
+  Rückfragen („Welches Licht?“) gehen sofort durch.
+- **Richtungsprüfung**: Schickt das Modell bei „Licht im Büro aus“ den Befehl „… an“ (einmal bei LFM 2.5
+  passiert), geht der gesagte Satz an Home Assistant. Gilt nur für Sätze mit einer einzigen Aktion.
+
+Prüfstand mit echten Modellen (Dezember 2026) – einfache Frage, Websuche mit Zusammenfassung, Licht an/aus,
+„Rezept für Apfelkuchen suchen und Zutaten auf die Einkaufsliste“, Bilder in der App:
+
+| Modell | Ergebnis |
+|---|---|
+| Qwen4-35B (Basalt) | alles ohne Erinnerung oder Notweg; Werkzeuge nativ, voller Prompt, erstes Wort nach rund 1 s |
+| Nemotron-3.5-Bolt-E4B | alles; Werkzeuge nativ, Kompaktmodus |
+| SmolLM3-3B | alles; Werkzeuge als Text, Kompaktmodus; Licht teils erst über den Notweg; Mengen landen mit auf der Liste |
+| LFM2.5-24B-A2B | alles; denkt sehr lange (zweiter Versuch mit mehr Tokens), vertauschte einmal an/aus (Richtungsprüfung) |
+| Qwen2.5-1.5B | alles, Suche und Einkaufsliste aber meist erst über den Notweg; in der App erfindet es Bild-Links und verwechselt mal das Tier im Text (die Bilder selbst stimmen) |
+
+Selbst prüfen (nimmt `config.yaml`/`.env`; schaltet wirklich, Einkaufsliste wird danach aufgeräumt):
+
+```bash
+python -m assistent.pruefstand --licht light.buro                 # einfach, suche, an, aus, rezept
+python -m assistent.pruefstand --app bild "Wie sieht ein Pangolin aus?"
+python -m assistent.pruefstand --url http://192.168.100.100:1337/v1 --modell unsloth/SmolLM3-3B-128K-GGUF
+```
+
+Für `--url` mit Schlüssel: `LOKAL_API_KEY` in der `.env` bzw. als Umgebungsvariable setzen.
 
 Im Log pro Anfrage: `Lokal (2.8s, erstes Wort nach 2.6s, stop, 0 Werkzeugaufrufe)`.
 „Erstes Wort“ ≈ Gesamtzeit heißt: das Modell hat erst still nachgedacht (reasoning) oder der Server puffert.
@@ -32,13 +100,21 @@ Im Log pro Anfrage: `Lokal (2.8s, erstes Wort nach 2.6s, stop, 0 Werkzeugaufrufe
 **Server im LAN absichern:** Lauscht er auf `0.0.0.0`, entweder einen API-Key verlangen (dann `LOKAL_API_KEY`)
 oder per Firewall nur den Pi zulassen.
 
-## Websuche (nur lokales Gehirn)
+## Websuche (eigener Server und OpenAI)
 
 - `duckduckgo` über das Paket `ddgs`: ohne Schlüssel, probiert mehrere Backends nacheinander
   (auto → brave, mojeek, yahoo, startpage, duckduckgo). Wird gelegentlich gedrosselt („No results found“).
 - `searxng`: eigene Metasuchmaschine, zuverlässiger. **Auf dem Server, nicht auf dem Pi** (RAM).
 - Reserve-Kette: `anbieter: "searxng, duckduckgo"`.
+- Im Log steht nach jeder Suche, wer geliefert hat, z. B.
+  `Websuche: 5 Treffer von searxng (duckduckgo; google cse)` oder
+  `Websuche: 5 Treffer von duckduckgo (ddgs-Backend auto)`.
 - `webseite_lesen` holt eine Seite als Text (max. `seite_max_zeichen`), **blockiert LAN-Adressen**.
+- **Bilder (nur Handy-App):** Das Gehirn der App bekommt zusätzlich `bild_suchen` – auch mit Claude, solange
+  `websuche.anbieter` nicht `aus` ist. Gesucht wird mit denselben Anbietern (SearXNG `categories=images`,
+  `safesearch=1`, sonst `ddgs` Bildsuche, `safesearch=moderate`), Bild-Proxy-Adressen von SearXNG werden absolut.
+  Die Bilder gehen als Ereignis `bilder` an die App; das Modell bekommt nur Anzahl und Titel, keine Adressen.
+  Log: `Bildersuche: 8 Bilder von searxng für 'Hund'`.
 
 ### SearXNG einrichten (Docker auf dem Server)
 
@@ -51,7 +127,8 @@ docker restart searxng
 curl "http://localhost:8888/search?q=test&format=json" | head -c 300
 ```
 
-Dann in `config.yaml`: `websuche.anbieter: "searxng, duckduckgo"`, `searxng_url: http://<server>:8888`.
+Dann in `config.yaml`: `websuche.anbieter: "searxng, duckduckgo"`, `searxng_url: http://<server>:8888` – oder im
+Webinterface unter Einstellungen → Websuche (Suchmaschine und SearXNG-Adresse).
 Ein Treffer kommt typischerweise in 1–2 s.
 
 ### Vorab-Suche
@@ -62,11 +139,26 @@ Verlauf gespeichert. Ohne Treffer bekommt das Modell den Hinweis, aus dem Wissen
 Fragen, die durchrutschen oder fälschlich suchen: Regex in `assistent/gehirn.py` erweitern + Test in
 `tests/test_lokal.py`.
 
+### Währungsfragen
+
+Erkennt `waehrung.erkennen` eine Umrechnung („Wie viel Euro sind 60 Dollar?“, „Wie steht der Franken?“), holt
+der Assistent den Kurs **vor** dem Modellaufruf bei der Europäischen Zentralbank und hängt ihn samt Ergebnis an
+die Frage. Dazu steht der Auftrag, kein Werkzeug mehr aufzurufen und nur das Ergebnis zu nennen. So reicht ein
+Modellaufruf. Ruft das Modell im Log trotzdem `wechselkurs` auf, befolgt es den Auftrag nicht.
+
+Die Zentralbank veröffentlicht an Werktagen gegen 16 Uhr neue Kurse, am Wochenende gilt der vom Freitag. Im Log:
+`Wechselkurs (0.3s): …`. Ist der Kurs nicht abrufbar, läuft die Frage wie bisher über die Websuche.
+
 ## Systemprompt
 
 Der fertige Prompt besteht aus einer Vorlage (`SYSTEM_VORLAGE` in `gehirn.py`) mit Platzhaltern
 `{name} {ort_text} {persoenlichkeit} {websuche} {smarthome} {notizen}`, den Notizen und `zusatz_regeln`.
-Dazu kommt pro Anfrage ein Kontext (Datum/Uhrzeit, Lautstärke, laufende Timer).
+**Je Weg verschieden:** Für die Handy-App fällt die Zeile „Du hast keinen Bildschirm …“ (`OHNE_BILDSCHIRM`) weg,
+dafür kommen `APP_HINWEIS` (gelesen statt gehört) und `APP_BILDER_HINWEIS` (Bilder mit `bild_suchen` zeigen) dazu.
+Eine eigene `systemprompt.txt` behält diese Zeile am besten wörtlich, dann wird sie in der App ebenso entfernt.
+Dazu kommt pro Anfrage ein Kontext (Datum/Uhrzeit, Lautstärke, laufende Timer). Das lokale Gehirn hängt ihn an
+die Frage, nicht an die Systemnachricht: Die bleibt so von Frage zu Frage gleich, und der Server kann sie aus dem
+Zwischenspeicher nehmen. Ob das hilft, zeigt im Log `erstes Wort nach`.
 
 | Ziel | Weg |
 |---|---|
@@ -77,7 +169,8 @@ Dazu kommt pro Anfrage ein Kontext (Datum/Uhrzeit, Lautstärke, laufende Timer).
 Achtung: Eine eigene `systemprompt.txt` bekommt Verbesserungen an der eingebauten Vorlage **nicht** mit
 (z. B. „Zahlen als Ziffern schreiben“). Nach Updates vergleichen oder Datei löschen und neu anlegen.
 
-Wichtige Regeln, die bereits drin stehen: kurz antworten, kein Markdown, **Zahlen/Uhrzeiten/Daten als Ziffern**
+Wichtige Regeln, die bereits drin stehen: **mit dem Ergebnis in einem ganz kurzen Satz beginnen** (die
+Sprachausgabe startet erst, wenn der erste Satz fertig ist), kurz antworten, kein Markdown, **Zahlen/Uhrzeiten/Daten als Ziffern**
 (der Pi spricht sie richtig aus), **keine Anglizismen** (die deutsche Stimme spricht sie falsch), Fakten nachschauen
 statt raten, nach ausgeführten Aktionen keine Anschlussfrage.
 

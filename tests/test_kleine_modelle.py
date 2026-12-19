@@ -1,0 +1,389 @@
+"""Kleine und andere Modelle am lokalen Gehirn: SmolLM3, Nemotron, Qwen 2.5, LFM – Werkzeuge als Text,
+Denkmodelle, Aufträge ohne Werkzeugaufruf, Kompaktmodus. Qwen4 (groß, Werkzeuge nativ) muss dabei unverändert laufen."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from assistent.config import STANDARD, _mischen
+from assistent.gehirn import (AufrufFilter, GehirnLokal, GehirnOpenAI, als_text_verlauf, aufrufe_aus_text,
+                              bild_suchbegriff, modell_groesse, such_begriff)
+from assistent.werkzeuge import Werkzeuge, _zeitraum
+
+from .test_lokal import Attrappe, _aufrufe, _sse, _text
+
+NAMEN = {"smarthome_befehl", "websuche", "einkaufsliste_hinzufuegen", "timer_stellen"}
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    c = _mischen(STANDARD, {"gehirn": "lokal", "lokal": {"modell": "Qwen4-35B-A3B"}})
+    c["daten_ordner"] = tmp_path
+    c["websuche"]["anbieter"] = "aus"
+    c["einkaufsliste"]["quelle"] = "lokal"
+    return c
+
+
+def _gehirn(cfg, antworten, modell=None, werkzeuge=None, ha=False):
+    api = Attrappe(antworten)
+    cfg["lokal"]["url"] = api.url
+    if modell:
+        cfg["lokal"]["modell"] = modell
+    if werkzeuge:
+        cfg["lokal"]["werkzeuge"] = werkzeuge
+    befehle = []
+    if ha:
+        cfg["homeassistant"] = dict(cfg["homeassistant"], url="http://ha.invalid", token="t")
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    if ha:
+        def ha_antwort(methode, pfad, json=None, **_):
+            befehle.append(json["text"])
+            return {"response": {"response_type": "action_done", "data": {"success": [{"name": "Büro"}]},
+                                 "speech": {"plain": {"speech": "Licht eingeschaltet"}}}}
+        w._ha = ha_antwort
+    return GehirnLokal(cfg, w), api, w, befehle
+
+
+def _json(obj) -> bytes:
+    return json.dumps(obj).encode()
+
+
+def _antwort(inhalt: str) -> bytes:
+    return _json({"choices": [{"message": {"role": "assistant", "content": inhalt}}]})
+
+
+# ---------------------------------------------------------------- Aufrufe im Text
+
+def _filtern(*stuecke):
+    f = AufrufFilter()
+    raus = "".join(f.feed(s) for s in stuecke) + f.flush()
+    return raus, f
+
+
+def test_filter_versteckt_tool_call_auch_mit_leerzeichen_und_ueber_stueckgrenzen():
+    # SmolLM3 (quantisiert) schrieb "< tool_call >" und "< /tool_call>"
+    raus, f = _filtern("Moment, ich schau nach.\n< too", "l_call >\n{\"name\": \"websuche\", ",
+                       "\"arguments\": {\"anfrage\": \"Raumfahrt\"}}\n< /tool", "_call>")
+    assert raus.strip() == "Moment, ich schau nach."
+    assert aufrufe_aus_text(f.aufrufe_text[0], NAMEN) == [("websuche", {"anfrage": "Raumfahrt"})]
+
+
+def test_filter_laesst_normalen_text_und_kleiner_zeichen_durch():
+    raus, f = _filtern("Spinnen haben ", "8 Beine, ", "und 3 < 5 stimmt auch.")
+    assert raus == "Spinnen haben 8 Beine, und 3 < 5 stimmt auch."
+    assert f.aufrufe_text == [] and f.roh_text == ""
+
+
+def test_filter_verschluckt_nachgeahmte_ergebnisse_und_hinweise():
+    raus, _ = _filtern("<tool_response>\n{\"treffer\": []}\n</tool_response>\n",
+                       "[Stand jetzt, nicht Teil der Frage: 11:33 Uhr.]\n",
+                       "Ergebnis von smarthome_befehl: erledigt\n", "Das Licht ist aus.")
+    assert raus.strip() == "Das Licht ist aus."
+
+
+def test_filter_haelt_zeile_zurueck_die_wie_ein_aufruf_beginnt():
+    # Nemotron ohne Denkphase: "websuche{anfrage:<|"|>…<|"|>}"
+    raus, f = _filtern("Moment.\n", 'websuche{anfrage:<|"|>raumfahrt<|"|>,zeitraum:<|"|>woche<|"|>}')
+    assert raus.strip() == "Moment."
+    assert aufrufe_aus_text(f.roh_text, NAMEN) == [("websuche", {"anfrage": "raumfahrt", "zeitraum": "woche"})]
+
+
+def test_aufrufe_aus_text_formate():
+    assert aufrufe_aus_text('```json\n{"name": "timer_stellen", "arguments": {"sekunden": 60, "name": "Ei"}}\n```',
+                            NAMEN) == [("timer_stellen", {"sekunden": 60, "name": "Ei"})]
+    zwei = '{"name": "websuche", "arguments": {"anfrage": "a"}}\n{"name": "websuche", "parameters": {"anfrage": "b"}}'
+    assert [a[1]["anfrage"] for a in aufrufe_aus_text(zwei, NAMEN)] == ["a", "b"]
+    assert aufrufe_aus_text('{"function": {"name": "websuche", "arguments": "{\\"anfrage\\": \\"x\\"}"}}',
+                            NAMEN) == [("websuche", {"anfrage": "x"})]
+    # Unbekannte Werkzeuge oder bloßes JSON werden nie ausgeführt
+    assert aufrufe_aus_text('{"name": "rm_rf", "arguments": {}}', NAMEN) == []
+    assert aufrufe_aus_text('{"temperatur": 21}', NAMEN) == []
+
+
+def test_text_verlauf_ohne_tool_rolle():
+    verlauf = als_text_verlauf([
+        {"role": "system", "content": "S"}, {"role": "user", "content": "Frage"},
+        {"role": "assistant", "content": "Moment.", "tool_calls": [
+            {"id": "a", "type": "function", "function": {"name": "websuche", "arguments": '{"anfrage": "x"}'}},
+            {"id": "b", "type": "function", "function": {"name": "wetter", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "a", "content": "T1"}, {"role": "tool", "tool_call_id": "b", "content": "T2"},
+    ])
+    assert [m["role"] for m in verlauf] == ["system", "user", "assistant", "user"]
+    assert '<tool_call>\n{"name": "websuche", "arguments": {"anfrage": "x"}}\n</tool_call>' in verlauf[2]["content"]
+    assert "Ergebnis von websuche:\nT1" in verlauf[3]["content"] and "Ergebnis von wetter:\nT2" in verlauf[3]["content"]
+    assert verlauf[3]["content"].count("Antworte jetzt") == 1 and "<tool_response>" not in verlauf[3]["content"]
+
+
+# ---------------------------------------------------------------- Werkzeuge nativ oder als Text
+
+@pytest.mark.werkzeuge_pruefen
+@pytest.mark.parametrize("tokens, modus", [((249, 249), "text"), ((17, 208), "nativ")])
+def test_pruefung_ob_der_server_werkzeuge_nutzt(cfg, tokens, modus):
+    # Unsloth Studio mit SmolLM3 rechnete mit und ohne Werkzeugliste 249 Tokens: es gab sie nicht ans Modell
+    g, api, _, _ = _gehirn(cfg, [_json({"usage": {"prompt_tokens": t}}) for t in tokens] + [_text("Hallo.")])
+    g.fragen("Hallo", lambda t: None)
+    assert "tools" not in api.anfragen[0] and "tools" in api.anfragen[1]
+    assert g._werkzeuge_modus() == modus
+    assert ("tools" in api.anfragen[2]) == (modus == "nativ")
+    assert ("<tools>" in api.anfragen[2]["messages"][0]["content"]) == (modus == "text")
+
+
+@pytest.mark.werkzeuge_pruefen
+def test_pruefung_im_zweifel_nativ(cfg):
+    g, api, _, _ = _gehirn(cfg, [b"kein json", b"kein json", _text("Hallo.")])
+    g.fragen("Hallo", lambda t: None)
+    assert g._werkzeuge_modus() == "nativ"
+
+
+@pytest.mark.werkzeuge_pruefen
+def test_openai_wird_nie_geprueft(cfg):
+    cfg["openai"]["url"] = "http://127.0.0.1:9/v1"
+    g = GehirnOpenAI(cfg, Werkzeuge(cfg, ansage=lambda t: None))
+    assert g._werkzeuge_modus() == "nativ" and g.OHNE_DENKEN == {}
+
+
+def test_textmodus_ganzer_ablauf(cfg):
+    g, api, w, _ = _gehirn(cfg, [
+        _text("Mach ich.\n<tool_call>\n", '{"name": "timer_stellen", "arguments": {"sekunden": 60, "name": "Ei"}}',
+              "\n</tool_call>"),
+        _text("Der Timer läuft."),
+    ], werkzeuge="text")
+    gesagt = []
+    antwort = g.fragen("Stell einen Timer für das Ei auf eine Minute", gesagt.append)
+    assert "Ei" in w.timer
+    assert "tool_call" not in "".join(gesagt) and "Der Timer läuft." in antwort
+    erste, zweite = api.anfragen
+    assert "tools" not in erste and '"name": "timer_stellen"' in erste["messages"][0]["content"]
+    assert [m["role"] for m in zweite["messages"]] == ["system", "user", "assistant", "user"]
+    assert zweite["messages"][-1]["content"].startswith("Ergebnis von timer_stellen:")
+    w.ausfuehren("timer_loeschen", {"name": "alle"})
+
+
+def test_gleiche_aufrufe_nur_einmal(cfg):
+    # SmolLM3 schrieb denselben Aufruf 24-mal in eine Antwort
+    aufruf = '<tool_call>{"name": "notiz_merken", "arguments": {"text": "Ben mag Tee"}}</tool_call>\n'
+    g, api, w, _ = _gehirn(cfg, [_text(aufruf * 24), _text("Gemerkt.")], werkzeuge="text")
+    g.fragen("Merk dir, dass Ben Tee mag", lambda t: None)
+    assert w.notizen() == ["Ben mag Tee"]
+
+
+# ---------------------------------------------------------------- Denkmodelle
+
+def test_leere_antwort_zweiter_versuch_ohne_denken_mit_mehr_platz(cfg):
+    # Nemotron/LFM: alle Tokens gingen ins Denken (reasoning_content), Antwort leer, Ende "length"
+    denken = _sse([{"choices": [{"index": 0, "delta": {"reasoning_content": "hmm " * 50}}]},
+                   {"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}])
+    g, api, _, _ = _gehirn(cfg, [denken, _text("Acht Beine."), _text("Sechs.")])
+    assert g.fragen("Wie viele Beine hat eine Spinne?", lambda t: None) == "Acht Beine."
+    zweite = api.anfragen[1]
+    assert zweite["chat_template_kwargs"] == {"enable_thinking": False}
+    assert zweite["max_tokens"] == 4 * api.anfragen[0]["max_tokens"]
+    assert zweite["messages"][0]["content"].endswith("/no_think")
+    # hat geholfen → bleibt so, kein leerer erster Versuch mehr
+    g.fragen("Und ein Käfer?", lambda t: None)
+    assert len(api.anfragen) == 3 and api.anfragen[2]["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_normale_antwort_ohne_denk_zusatz(cfg):
+    # Qwen4 auf Basalt: nichts davon darf in normale Anfragen geraten
+    g, api, _, _ = _gehirn(cfg, [_text("Acht.")])
+    g.fragen("Wie viele Beine hat eine Spinne?", lambda t: None)
+    a = api.anfragen[0]
+    assert "chat_template_kwargs" not in a and a["max_tokens"] == 800
+    assert not a["messages"][0]["content"].endswith("/no_think") and "tools" in a
+
+
+# ---------------------------------------------------------------- Aufträge ohne Werkzeugaufruf
+
+def test_einkaufsliste_behauptet_aber_nicht_aufgerufen_wird_erinnert(cfg):
+    # Nemotron: "Ja, Zutaten sind hinzugefügt." – ohne einkaufsliste_hinzufuegen aufzurufen
+    g, api, w, _ = _gehirn(cfg, [
+        _text("Ja, Zutaten sind hinzugefügt."),
+        _aufrufe(("einkaufsliste_hinzufuegen", {"artikel": ["Mehl", "Zucker"]})),
+        _text("Mehl und Zucker stehen drauf."),
+    ])
+    gesagt = []
+    g.fragen("Setz Mehl und Zucker auf die Einkaufsliste", gesagt.append)
+    assert "hinzugefügt" not in "".join(gesagt)          # die falsche Behauptung wurde nie vorgelesen
+    assert "Mehl und Zucker stehen drauf." in "".join(gesagt)
+    assert "NICHT erledigt" in api.anfragen[1]["messages"][-1]["content"]
+    assert set(w._w_einkaufsliste_anzeigen()["artikel"]) >= {"Mehl", "Zucker"}
+
+
+def test_rueckfrage_geht_ohne_erinnerung_durch(cfg):
+    g, api, _, _ = _gehirn(cfg, [_text("Welches Licht meinst du?")], ha=True)
+    gesagt = []
+    g.fragen("Mach das Licht an", gesagt.append)
+    assert "".join(gesagt) == "Welches Licht meinst du?" and len(api.anfragen) == 1
+
+
+def test_licht_notweg_ueber_home_assistant(cfg):
+    # SmolLM3: "Das Licht im Büro ist an." und nach der Erinnerung "Schalte das Licht im Büro an." – ohne Aufruf
+    g, api, _, befehle = _gehirn(cfg, [_text("Das Licht im Büro ist an."), _text("Schalte das Licht im Büro an.")],
+                                 ha=True)
+    gesagt = []
+    g.fragen("Licht im Büro an", gesagt.append)
+    assert befehle == ["Licht im Büro an"]
+    assert g.quittung and "".join(gesagt).strip() == ""   # Ton wie sonst auch, nichts Falsches vorgelesen
+
+
+def test_suchauftrag_notweg_sucht_selbst_und_laesst_zusammenfassen(cfg, monkeypatch):
+    # Qwen 2.5 1,5B erfand Raumfahrt-Nachrichten, statt zu suchen
+    g, api, w, _ = _gehirn(cfg, [_text("Die NASA hat Perseverance gestartet."), _text("Ich suche gleich."),
+                                 _text("Laut tagesschau.de hat BepiColombo den Merkur erreicht.")])
+    w.web_aktiv = True
+    gesucht = []
+    monkeypatch.setattr(w, "_w_websuche", lambda anfrage, zeitraum=None: gesucht.append(anfrage) or {
+        "treffer": [{"titel": "Raumfahrt", "url": "https://tagesschau.de", "auszug": "BepiColombo am Merkur"}]})
+    gesagt = []
+    g.fragen("Was gibt es Neues bei der Raumfahrt? Such im Internet und fass es zusammen.", gesagt.append)
+    assert gesucht == ["Neuigkeiten bei der Raumfahrt"]
+    assert "".join(gesagt).strip() == "Laut tagesschau.de hat BepiColombo den Merkur erreicht."
+
+
+def test_einkaufsliste_notweg_fragt_nur_nach_json_liste(cfg):
+    # Qwen 2.5 1,5B kam mit dem Werkzeug nicht klar, eine JSON-Liste schafft es (und trennt Mengen ab)
+    g, api, w, _ = _gehirn(cfg, [
+        _text("Ich füge die Zutaten hinzu."), _text("Ich werde sie hinzufügen."),
+        _antwort('Hier: ["Äpfel", "2 kg", "120g Butter", "100g", "oder Zucker", "Butter"]'),
+        _text("Äpfel, Butter und Zucker stehen auf der Liste."),
+    ])
+    g.fragen("Setz die Zutaten für Apfelkuchen auf die Einkaufsliste", lambda t: None)
+    assert api.anfragen[2]["stream"] is False and "tools" not in api.anfragen[2]
+    assert w._w_einkaufsliste_anzeigen()["artikel"] == ["Äpfel", "Butter", "Zucker"]
+
+
+def test_ohne_notweg_ehrlich_statt_erfunden(cfg):
+    g, api, w, _ = _gehirn(cfg, [_text("Erledigt."), _text("Erledigt."), _antwort("weiß nicht")])
+    gesagt = []
+    g.fragen("Setz was Leckeres auf die Einkaufsliste", gesagt.append)
+    assert "".join(gesagt) == "Das hat leider nicht geklappt, ich konnte es nicht ausführen."
+
+
+@pytest.mark.parametrize("satz, auftrag", [
+    ("Suche mir ein Rezept für Apfelkuchen", "websuche"),
+    ("Was gibt es Neues? Such im Internet.", "websuche"),
+    ("Kannst du nach dem Ergebnis suchen?", "websuche"),
+    ("Ich suche mein Handy", None),
+    ("Setz Milch auf die Einkaufsliste", "einkaufsliste_hinzufuegen"),
+    ("Was steht auf der Einkaufsliste?", None),
+    ("Lies mir die Einkaufsliste vor", None),
+    ("Licht im Büro aus", "smarthome_befehl"),
+    ("Ist das Licht im Büro an?", None),
+])
+def test_welche_saetze_auftraege_sind(satz, auftrag):
+    from assistent.gehirn import _FRAGE, AUFTRAEGE
+
+    frage = bool(_FRAGE.search(satz))
+    gefunden = [w[0] for muster, w, bei_frage in AUFTRAEGE if muster.search(satz) and (bei_frage or not frage)]
+    assert gefunden == ([auftrag] if auftrag else [])
+
+
+def test_fragen_loesen_keinen_auftrag_aus(cfg):
+    g, api, _, _ = _gehirn(cfg, [_text("Ja, es ist an.")], ha=True)
+    g.fragen("Ist das Licht im Büro an?", lambda t: None)
+    assert len(api.anfragen) == 1
+
+
+# ---------------------------------------------------------------- Kompaktmodus
+
+def test_modellgroesse_aus_dem_namen():
+    assert modell_groesse("unsloth/SmolLM3-3B-128K-GGUF") == 3
+    assert modell_groesse("Qwen4-35B-NVFP4") == 35
+    assert modell_groesse("Qwen4-35B-A3B") == 35
+    assert modell_groesse("unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF") == 4
+    assert modell_groesse("Qwen/Qwen2.5-1.5B-Instruct-GGUF") == 1.5
+    assert modell_groesse("gpt-4.1-mini") is None
+
+
+def test_kompakt_fuer_kleine_modelle_kurz_und_passende_werkzeuge(cfg):
+    g, api, _, _ = _gehirn(cfg, [_aufrufe(("smarthome_befehl", {"befehl": "Licht im Büro an"}))], modell="unsloth/SmolLM3-3B-128K-GGUF", ha=True)
+    assert g.kompakt()
+    g.fragen("Licht im Büro an", lambda t: None)
+    a = api.anfragen[0]
+    namen = {t["function"]["name"] for t in a["tools"]}
+    assert "smarthome_befehl" in namen and "timer_stellen" not in namen and "bluetooth_koppeln" not in namen
+    system = a["messages"][0]["content"]
+    assert "smarthome_befehl" in system and "Etwa 55 Euro" not in system and len(system) < 1500
+
+
+def test_grosses_modell_bleibt_wie_bisher(cfg):
+    # Qwen4: voller Systemprompt, alle Werkzeuge – der Kompaktmodus darf hier nichts ändern
+    g, api, _, _ = _gehirn(cfg, [_aufrufe(("smarthome_befehl", {"befehl": "Licht im Büro an"}))], modell="Qwen4-35B-NVFP4", ha=True)
+    assert not g.kompakt()
+    g.fragen("Licht im Büro an", lambda t: None)
+    a = api.anfragen[0]
+    assert len(a["tools"]) == len(g.werkzeuge.definitionen())
+    assert "Etwa 55 Euro" in a["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("wert, erwartet", [(True, True), ("nein", False), (False, False)])
+def test_kompakt_einstellbar(cfg, wert, erwartet):
+    cfg["lokal"]["kompakt"] = wert
+    g, _, _, _ = _gehirn(cfg, [], modell="unsloth/SmolLM3-3B-128K-GGUF")
+    assert g.kompakt() is erwartet
+
+
+def test_kompakt_folgefrage_behaelt_benutzte_werkzeuge(cfg):
+    g, api, _, _ = _gehirn(cfg, [_aufrufe(("smarthome_befehl", {"befehl": "Licht im Büro an"})), _text("Gut."),
+                                 _text("Okay.")], modell="SmolLM3-3B", ha=True)
+    g.cfg["homeassistant"]["bestaetigung"] = "sprache"
+    g.fragen("Licht im Büro an", lambda t: None)
+    g.fragen("Und wieder zurück", lambda t: None)
+    assert "smarthome_befehl" in {t["function"]["name"] for t in api.anfragen[-1]["tools"]}
+
+
+# ---------------------------------------------------------------- kleine Helfer
+
+def test_zeitraum_wird_verstanden():
+    assert [_zeitraum(x) for x in ("woche", "wöchentlich", "week", "Tag", "heute", "monat", "y", "", None, "egal")] \
+        == ["woche", "woche", "woche", "tag", "tag", "monat", "jahr", None, None, None]
+
+
+def test_suchbegriffe_aus_dem_satz():
+    assert such_begriff("Suche mir im Internet ein Rezept für Apfelkuchen und setze alle Zutaten auf die "
+                        "Einkaufsliste") == "ein Rezept für Apfelkuchen"
+    assert bild_suchbegriff("Zeig mir Fotos vom Eiffelturm bei Nacht") == "Eiffelturm bei Nacht"
+    assert bild_suchbegriff("Wie sieht ein Pangolin aus?") == "Pangolin"
+    assert bild_suchbegriff("Kannst du mir Bilder von Katzen zeigen?") == "Katzen"
+
+
+def test_pruefstand_schreibt_aufrufe_und_antwort_mit(cfg):
+    from assistent.pruefstand import pruefen
+
+    g, api, w, befehle = _gehirn(cfg, [_aufrufe(("smarthome_befehl", {"befehl": "Licht im Büro an"})),
+                                       _text("Acht Beine.")], ha=True)
+    zeilen = []
+    an, einfach = pruefen(g, ["an", "einfach"], zeilen.append)
+    assert an["quittung"] and an["aufrufe"][0][0] == "smarthome_befehl" and befehle == ["Licht im Büro an"]
+    assert einfach["antwort"] == "Acht Beine." and not einfach["aufrufe"]
+    assert any("(nur Bestätigungston)" in z for z in zeilen)
+    assert g._ausfuehren.__func__ is GehirnLokal._ausfuehren   # wieder wie vorher
+
+
+@pytest.mark.parametrize("frage, befehl, erwartet", [
+    ("Licht im Büro aus", "Schalte das Licht im Büro an", "Licht im Büro aus"),   # LFM 2.5, Dezember 2026
+    ("Licht im Büro an", "Schalte das Licht im Büro an", "Schalte das Licht im Büro an"),
+    ("Mach das Büro an und die Küche aus", "Schalte die Küche an", "Schalte die Küche an"),  # mehrteilig: nicht raten
+    ("Dimm das Büro auf 30 Prozent", "Dimme das Licht im Büro auf 30 Prozent", "Dimme das Licht im Büro auf 30 Prozent"),
+])
+def test_befehl_mit_falscher_richtung_wird_korrigiert(frage, befehl, erwartet):
+    from assistent.gehirn import befehl_pruefen
+
+    assert befehl_pruefen(frage, befehl) == erwartet
+
+
+def test_falsche_richtung_im_ablauf(cfg):
+    g, api, _, befehle = _gehirn(cfg, [_aufrufe(("smarthome_befehl", {"befehl": "Schalte das Licht im Büro an"}))],
+                                 ha=True)
+    g.fragen("Licht im Büro aus", lambda t: None)
+    assert befehle == ["Licht im Büro aus"]
+
+
+def test_artikel_aus_verschiedenen_antworten():
+    from assistent.gehirn import artikel_aus_text
+
+    assert artikel_aus_text('Siehe [1]: ["Mehl", "Zucker"]') == ["Mehl", "Zucker"]
+    assert artikel_aus_text("['Mehl', 'Eier']") == ["Mehl", "Eier"]
+    assert artikel_aus_text("Zutaten:\n- **Butter**\n1. Mehl") == ["Butter", "Mehl"]

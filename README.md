@@ -21,14 +21,23 @@ Mikrofon ─► Wake Word (openWakeWord, lokal) ─► Aufnahme bis zur Pause (W
 - **Frei reden** – Fragen, Erklärungen, Rückfragen, kurzes Gesprächsgedächtnis (5 Minuten)
 - **Home Assistant** – Licht, Rollos, Heizung, Szenen … über HA Assist (kennt Räume und Aliase) oder direkt
 - **Timer, Erinnerungen, zeitversetzte Aktionen** („in 10 Minuten Licht aus“)
-- **Wetter** (Open-Meteo, ohne Schlüssel), **Websuche** und **Webseiten lesen**
+- **Währungen umrechnen** (Europäische Zentralbank), **Wetter** (Open-Meteo, ohne Schlüssel), **Websuche** und **Webseiten lesen**
 - **Einkaufsliste** als To-do-Liste in Home Assistant (damit auch in der Companion-App am Handy)
 - **„Kann ich jetzt Wäsche waschen?“** – PV-Überschuss aus Home Assistant
 - **Notizen** über den Haushalt, die er sich dauerhaft merkt
+- **Musik vom NAS** – „Spiel Queen“, „nächstes Lied“, „das letzte Lied nochmal“, „lauter“; auch im Reiter „Musik“ der Handy-App
 - **Bluetooth**: Handy koppeln und Musik zuspielen; Ton wahlweise über USB-Lautsprecher oder eine Bluetooth-Box
-- **Webinterface** – Status, Logs live, Einstellungen, Wake Word und Stimme wählen, WLAN, Bluetooth, Updates
+- **Webinterface** – Status, Unterhaltung wie in der App, Logs live, Einstellungen (ein „Speichern“ für alles), Wake Word und Stimme wählen, WLAN, Bluetooth, Updates
 
 ## Schnellstart
+
+**Ein Befehl für alles** (Pi mit Raspberry Pi OS 64-bit, Projekt nach `~/wohnzimmer-assistent` kopiert):
+
+```bash
+bash oneclickinstall.sh   # führt alle Installationsskripte aus und zeigt am Ende die Adresse des Webinterfaces
+```
+
+Danach im Browser anmelden und API-Schlüssel/Einstellungen eintragen. Oder Schritt für Schritt:
 
 ```bash
 # auf dem Pi (Raspberry Pi OS 64-bit Lite), Projekt nach ~/wohnzimmer-assistent kopieren
@@ -55,13 +64,18 @@ Ausführlich: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 | [docs/FUNKTIONEN.md](docs/FUNKTIONEN.md) | Was man sagen kann, alle Werkzeuge des Gehirns |
 | [docs/GEHIRN_UND_WEBSUCHE.md](docs/GEHIRN_UND_WEBSUCHE.md) | Claude vs. lokaler Server, Websuche, Systemprompt, Aussprache |
 | [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) | Anbindung, Assist, erlaubte Domains, Einkaufsliste, Wäsche/PV |
+| [docs/MUSIK.md](docs/MUSIK.md) | Musik vom NAS: einrichten, Sprachbefehle, App, Fehlersuche |
 | [docs/AUDIO_UND_BLUETOOTH.md](docs/AUDIO_UND_BLUETOOTH.md) | ALSA vs. PipeWire, Halbduplex, Bluetooth-Boxen, Handy als Quelle |
+| [docs/SPRACHSERVER.md](docs/SPRACHSERVER.md) | Phonon und Parakeet auf einem Debian-Server im Heimnetz |
 | [docs/WEBINTERFACE.md](docs/WEBINTERFACE.md) | Funktionen, Updates per ZIP, Notfall-Hotspot |
+| [docs/API.md](docs/API.md) | HTTP-Schnittstellen: Handy-App und eigene Skripte, Verwaltung, intern |
+| [docs/ANDROID_APP.md](docs/ANDROID_APP.md) | Android-App: Plan, Stand, Koppeln, bauen und installieren |
 | [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) | Aufbau des Codes, Abläufe, Threads, Schnittstellen |
 | [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) | Tests, Konventionen, eigenes Werkzeug, Paket bauen |
 | [docs/FEHLERSUCHE.md](docs/FEHLERSUCHE.md) | Bekannte Probleme und ihre Lösung |
 | [docs/SICHERHEIT.md](docs/SICHERHEIT.md) | Schlüssel, Passwörter, Netz, Rechte |
 | [docs/OFFENE_PUNKTE.md](docs/OFFENE_PUNKTE.md) | Ideen und angefangene Themen |
+| [docs/GESCHWINDIGKEIT.md](docs/GESCHWINDIGKEIT.md) | Messwerte, was schon schneller gemacht wurde, weitere Ideen |
 | [hardware/README.md](hardware/README.md) | 3D-Druck-Gehäuse (CM4 flach und Pi-5-Version) |
 | [CLAUDE.md](CLAUDE.md) | Hinweise für die Weiterentwicklung mit Claude Code |
 

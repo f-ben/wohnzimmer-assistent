@@ -106,4 +106,7 @@ Nächste Schritte:
        $PY -m assistent --text
   4. Starten:                     sudo systemctl start assistent
      Log ansehen:                 journalctl -u assistent -f
+  5. Webinterface (einmalig):     ./web_einrichten.sh
+     Nur Passwort fürs Web neu:   $PY -m assistent.web --passwort
+     (install.sh selbst setzt kein Web-Passwort – eine Passwortabfrage hier war sudo.)
 EOF

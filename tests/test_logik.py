@@ -46,7 +46,11 @@ def test_splitter_teilt_saetze_auch_gestreamt():
 
 
 def test_splitter_kurze_saetze_werden_zusammengefasst():
-    assert saetze(["Ja. Klar. Das mache ich gern für dich."]) == ["Ja. Klar. Das mache ich gern für dich."]
+    # Der erste Satz geht früh raus (ab 6 Zeichen, damit "51 Euro." nicht wartet), "Ja." allein aber nicht
+    assert saetze(["Ja. Klar. Das mache ich gern für dich."]) == ["Ja. Klar.", "Das mache ich gern für dich."]
+    # Danach werden kurze Sätze weiter zusammengefasst
+    assert saetze(["Das mache ich gern für dich. Ja. Klar. Bis gleich dann."]) == \
+        ["Das mache ich gern für dich.", "Ja. Klar. Bis gleich dann."]
 
 
 def test_splitter_zeilenumbruch_flusht_sofort():
@@ -96,6 +100,23 @@ def test_aufnahme_start_und_ende():
     assert status.index("aufnahme") <= 6
     dauer = len(a.audio) / 16000
     assert 1.5 <= dauer <= 3.2
+
+
+def test_aufnahme_protokolliert_dauer_und_ende(caplog, monkeypatch):
+    a = Aufnahme(vad_modus=1, stille_ende_ms=800, max_sekunden=4)
+    monkeypatch.setattr(a, "_ist_sprache", lambda f: bool(f.any()))
+    sprache, stille = np.ones(1280, dtype=np.int16), np.zeros(1280, dtype=np.int16)
+    caplog.set_level("INFO", logger="assistent.hoeren")
+    a.starten(5.0, vorlauf=[sprache] * 15)
+    status = [a.feed(f) for f in [sprache] * 10 + [stille] * 10]
+    assert status[-1] == "fertig"
+    assert "2.8s Ton (davon 1.2s vor der Erkennung), 2.0s als Sprache erkannt, Ende durch 0.8s Pause" in caplog.text
+    caplog.clear()
+    a.starten(5.0)
+    for _ in range(50):
+        if a.feed(sprache) == "fertig":
+            break
+    assert "4.0s Ton (davon 0.0s vor der Erkennung)" in caplog.text and "Ende durch die Höchstdauer" in caplog.text
 
 
 def test_aufnahme_timeout_ohne_sprache():

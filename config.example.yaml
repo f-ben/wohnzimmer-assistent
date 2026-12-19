@@ -2,22 +2,23 @@
 # Kopie davon ist config.yaml (macht install.sh). Nach Änderungen:  sudo systemctl restart assistent
 
 assistent:
-  # Systemprompt anpassen: kurze Ergänzungen hier in zusatz_regeln, für den ganzen Text
-  #   .venv/bin/python -m assistent --systemprompt-anlegen   → systemprompt.txt bearbeiten
-  zusatz_regeln: ""
-  name: Jarvis                 # So stellt er sich vor (Wake Word separat unten)
-  ort: "Leipzig"               # Für Websuche-Lokalisierung und Antworten
-  region: "Sachsen"
+  name: Jarvis
+  ort: "Frankfurt"
+  region: "Hessen"
   land: DE
-  breitengrad: 51.34           # Für das Wetter (Open-Meteo, kostenlos)
-  laengengrad: 12.37
+  breitengrad: 50.11
+  laengengrad: 8.68
   zeitzone: Europe/Berlin
-  persoenlichkeit: >
-    Freundlich, locker, mit trockenem Humor. Du duzt alle im Haushalt.
-    Du kommst schnell auf den Punkt.
+  persoenlichkeit: |
+    Freundlich, locker, mit trockenem Humor, aber nicht zu verspielt.
+    Du duzt alle im Haushalt.
+  zusatz_regeln: |
+    Antworte immer besonders kurz und komm schnell auf den Punkt.
+    Sprich ausschließlich Deutsch, auch keine englischen Wörter (Schlüssel statt Key, erweitert statt advanced).
 
 audio:
-  eingang: default             # install.sh legt 'default' auf die Karten (XVF3800 oder EINGANG_KARTE/AUSGANG_KARTE)
+  system: pipewire
+  eingang: default
   ausgang: default
   eingangskanaele: 2           # XVF3800-Standardfirmware liefert 2 Kanäle
   kanal: 0                     # XVF3800: 0 = aufbereitetes Sprachsignal. Tascam: 0 = links, 1 = rechts
@@ -27,46 +28,52 @@ audio:
   halbduplex: false            # true bei Mikrofonen OHNE Echounterdrückung (z. B. Tascam DR-05X):
                                # Mikrofon ist taub, solange der Lautsprecher spielt. Unterbrechen per
                                # Wake Word geht dann nicht, Nachfragen schon.
-  system: alsa                 # alsa | pipewire (pipewire_einrichten.sh setzt pipewire)
-  halbduplex_nachlauf_s: 0.2   # so lange bleibt das Mikro nach dem letzten Ton noch taub
-  halbduplex_nachlauf_bt_s: 0.6  # … wenn der Ton gerade an eine Bluetooth-Box geht (nur pipewire)
-  wachhalten: false            # true bei Bluetooth-Boxen: spielt im Leerlauf Stille, damit die Box wach bleibt
+  halbduplex_nachlauf_s: 0.5   # so lange bleibt das Mikro nach dem letzten Ton noch taub
 
 wakeword:
-  modell: hey_jarvis           # Vorinstalliert: hey_jarvis, alexa, hey_mycroft, hey_rhasspy
+  modell: "hey_jarvis"           # Vorinstalliert: hey_jarvis, alexa, hey_mycroft, hey_rhasspy
                                # oder Pfad zu eigenem Modell: /home/pi/wohnzimmer-assistent/modelle/hey_claude.onnx
-  schwelle: 0.5                # höher = weniger Fehlauslösungen, niedriger = reagiert leichter
-  vad_schwelle: 0.0            # z. B. 0.5 = Wake Word nur bei erkannter Sprache (gegen TV-Fehlauslöser)
+  schwelle: 0.75                # höher = weniger Fehlauslösungen, niedriger = reagiert leichter
+  vad_schwelle: 0.2            # z. B. 0.5 = Wake Word nur bei erkannter Sprache (gegen TV-Fehlauslöser)
   unterbrechen: true           # Wake Word während einer Antwort bricht sie ab
 
 aufnahme:
   max_sekunden: 15
-  stille_ende_ms: 800          # so lange Pause = Frage zu Ende
+  stille_ende_ms: 600          # so lange Pause = Frage zu Ende
+  vorab_erkennung_ms: 300      # schon nach so viel Stille die Spracherkennung starten (0 = aus, nur Server/Cloud)
+  verstanden_ton: true         # kurzer leiser Ton, sobald die Frage aufgenommen ist
   start_timeout_s: 5           # nach dem Wake Word so lange auf Sprache warten
   nachfrage_s: 5               # nach der Antwort so lange ohne Wake Word weiterreden (0 = aus)
-  nachfrage_modus: aus         # aus = nach jeder Antwort Schluss, immer Wake Word
-                               # aktion = weiter zuhören, außer nach einem ausgeführten Befehl
-                               # frage = nur nach Rückfragen · immer = nach jeder Antwort · aus = nie
   vad_aggressivitaet: 2        # 0–3, höher = filtert Geräusche stärker
 
 stt:
-  anbieter: groq               # groq (schnell, sehr günstig) | openai | lokal (faster-whisper, offline, langsam)
+  anbieter: groq               # groq (schnell, sehr günstig) | openai | server (eigener Rechner) | vosk (auf dem Pi) | lokal (Whisper auf dem Pi, langsam)
+  server_url: ""               # nur server, z. B. http://192.168.100.100:8090/v1  (siehe stt_server/)
   modell: ""                   # leer = Standard: whisper-large-v3-turbo (groq) / gpt-4o-mini-transcribe (openai)
-  prompt: "Jarvis, Claude, Wohnzimmer"   # Wörter/Namen, die oft vorkommen – verbessert die Erkennung
+  prompt: ""   # Wörter/Namen, die oft vorkommen – verbessert die Erkennung
   lokal_modell: small
 
-gehirn: claude                 # claude | lokal  (lokal = eigener OpenAI-kompatibler Server)
+gehirn: lokal                 # claude | openai | lokal  (lokal = eigener OpenAI-kompatibler Server)
+
+openai:                        # nur für gehirn: openai (OPENAI_API_KEY in .env); Modellwahl auch im Webinterface
+  modell: gpt-4.1-mini         # ein schnelles Modell ohne Denkphase passt am besten zu Sprache
+  max_tokens: 800              # wird als max_completion_tokens geschickt; bei Denkmodellen zählt das Nachdenken mit
+  timeout_s: 60
+  extra: {}                    # wird jeder Anfrage beigefügt, z. B. reasoning_effort: minimal bei Denkmodellen
 
 lokal:                         # nur für gehirn: lokal
-  url: ""                      # z. B. http://192.168.100.20:8080/v1  (Schlüssel in .env: LOKAL_API_KEY)
-  modell: ""                   # Modellname wie beim Server, z. B. Qwen4-35B-A3B
+  url: "http://192.168.100.100:8080/v1"                      # z. B. http://192.168.100.20:8080/v1  (Schlüssel in .env: LOKAL_API_KEY)
+  modell: "Qwen4-35B-NVFP4"                   # Modellname wie beim Server, z. B. Qwen4-35B-A3B
   max_tokens: 800
   timeout_s: 90
   extra:                       # wird jeder Anfrage beigefügt
     reasoning_effort: none     # Denken aus → schnelle Antworten (Basalt, viele Server)
+  # werkzeuge: auto            # auto | nativ | text – auto erkennt Server, die die Werkzeugliste ignorieren
+  # kompakt: auto              # auto | true | false – kleine Modelle (bis kompakt_bis_b Mrd. Parameter laut
+  # kompakt_bis_b: 8           #   Modellname, z. B. SmolLM3-3B) bekommen einen kurzen Prompt und weniger Werkzeuge
 
 claude:
-  modell: claude-haiku-5-5     # schnell & günstig. Klüger: claude-sonnet-5-5
+  modell: claude-sonnet-5-5     # schnell & günstig. Klüger: claude-sonnet-5-5
   max_tokens: 1024
   verlauf_minuten: 5           # so lange erinnert er sich an den Gesprächsverlauf
   max_runden: 10
@@ -75,66 +82,70 @@ claude:
   websuche_max: 3              # max. Suchen pro Frage (je 1 Cent)
 
 tts:
-  stimme: de_DE-thorsten-medium   # Alternativen: de_DE-thorsten-high, de_DE-kerstin-low, de_DE-ramona-low
-  tempo: 1.05                  # >1 schneller
-  aussprache:                  # vor dem Vorlesen ersetzen – deutsches Wort oder Lautschrift
-    Showbiz: Showgeschäft
-    # Toyota: Tojota
-    # Williams: Williems
+  engine: piper                # piper | phonon (lokal, HF_TOKEN in .env) | server (Phonon im Heimnetz) | gradium (Cloud, GRADIUM_API_KEY in .env) | elevenlabs (Cloud, ELEVENLABS_API_KEY in .env)
+  elevenlabs_stimme: 21m00Tcm4TlvDq8ikWAM   # Rachel; Auswahl im Webinterface
+  elevenlabs_modell: eleven_flash_v2_5      # 0,5 Credit je Zeichen; eleven_multilingual_v2 = 1 Credit, klingt voller
+  server_url: ""               # nur server, z. B. http://192.168.100.30:8091/v1  (siehe stt_server/einrichten_debian.sh)
+  gradium_stimme: MxhgvuHuUER7qjmL   # Jule; Auswahl im Webinterface
+  phonon_stimme: Henrik        # weitere Namen: Webinterface → Stimme
+  phonon_threads: 2            # Rechenkerne für Phonon
+  server_strom: true           # nur server: Ton stückweise holen, der Satz beginnt früher
+  fuellsatz: "Moment, ich schau nach."   # sofort gesprochen, wenn eine Websuche startet ("" = aus)
+  stimme: "de_DE-thorsten-medium"   # Alternativen: de_DE-thorsten-high, de_DE-kerstin-low, de_DE-ramona-low
+  tempo: 0.95                  # >1 schneller
 
 leds:
-  aktiv: true
+  aktiv: false
   helligkeit: 60
 
-# Websuche für das lokale Gehirn (gehirn: lokal). Claude nutzt seine eigene Suche.
-websuche:
-  anbieter: duckduckgo         # duckduckgo (ohne Schlüssel) | searxng (eigener Server) | aus
-                               # mehrere = Reserve, z. B. "searxng, duckduckgo"
-  vorab: true                  # Fragen zu Personen, Daten, Zahlen: immer erst suchen, Treffer mitschicken
-  searxng_url: ""              # z. B. http://192.168.100.20:8888 – dort format json erlauben
-  max_ergebnisse: 5
-  region: de-de
-  seite_max_zeichen: 6000      # so viel Text liest webseite_lesen höchstens
-
-# Bluetooth-Lautsprecher fürs Handy – einrichten mit ./pipewire_einrichten.sh
-bluetooth:
-  empfaenger: false            # setzt pipewire_einrichten.sh auf true
-  name: Wohnzimmer-Assistent   # so erscheint das Gerät am Handy
-  kopplung_s: 120              # "Alexa, Bluetooth koppeln" macht es so lange sichtbar
-  musik_pausieren: true        # Musik vom Handy pausiert, solange der Assistent zuhört/spricht
-
-# Webinterface – einrichten mit ./web_einrichten.sh, dann http://<name-des-pi>.local:8080
-web:
-  port: 8080
-  hotspot: true                # ohne WLAN nach hotspot_nach_s eigenes WLAN zum Einrichten öffnen
-  hotspot_nach_s: 180
-  hotspot_ssid: Assistent-Einrichtung
-  hotspot_passwort: assistent-einrichten   # mind. 8 Zeichen – bitte ändern
-
-# Einkaufsliste – in Home Assistant liegt sie als To-do-Liste und ist so auch in der Companion-App am Handy
-einkaufsliste:
-  quelle: auto                 # auto = Home Assistant, wenn eingerichtet, sonst lokal (daten/einkaufsliste.json)
-  entity: todo.shopping_list   # Entity der To-do-Liste in Home Assistant
-
-# "Kann ich jetzt Wäsche waschen?" – braucht Home Assistant (unten)
-pv:
-  modus: schwelle              # schwelle = wie der Alexa-Skill (Schwelle + HA-Wetter) | prognose = Sonnenprognose
-  ueberschuss_sensor: ""       # Leistung am Netzzähler in W, z. B. sensor.zahler_411_kpl_leistung
-  vorzeichen: bezug_positiv    # bezug_positiv: + = Netzbezug, − = Einspeisung | einspeisung_positiv: umgekehrt
-  pv_sensor: ""                # optional: aktuelle PV-Leistung (SolarEdge), macht die Prognose genauer
-  speicher_sensor: ""          # optional: Ladestand des Speichers in %
-  wetter_entity: ""            # schwelle: Wetter-Entity mit Stundenvorhersage, z. B. weather.forecast_home_2
-  schwelle_entity: ""          # schwelle: input_number der Waschmaschine, z. B. input_number.waesche_schwelle_watt
-  mittel_minuten: 10           # prognose: Mittelwert über so viele Minuten
-  flaechen:                    # Dachflächen für die Sonnenprognose (ausrichtung 0 = Süd, -90 = Ost, 90 = West)
-    - {kwp: 17, neigung: 30, ausrichtung: 0}
-  geraete:                     # Verbrauch je Durchgang – eigene Geräte einfach ergänzen
-    waschmaschine: {text: die Waschmaschine, schwelle_w: 1500, kwh: 1.0, stunden: 2.0, spitze_w: 2000}
-    trockner: {text: den Trockner, schwelle_w: 800, kwh: 1.5, stunden: 2.5, spitze_w: 700}
-    spuelmaschine: {text: die Spülmaschine, schwelle_w: 1500, kwh: 1.0, stunden: 3.0, spitze_w: 2000}
-
 homeassistant:
-  url: ""                      # z. B. http://homeassistant.local:8123  (Token in .env: HA_TOKEN)
+  url: "http://192.168.100.51:8123"                      # z. B. http://homeassistant.local:8123  (Token in .env: HA_TOKEN)
   assist_agent: conversation.home_assistant   # HAs eingebaute Sprachsteuerung (lokal, kennt Räume und Aliase)
   ssl_pruefen: true            # false nur bei https mit selbst signiertem Zertifikat
+  bestaetigung: ton            # nach erfolgreichem Schalten: ton = nur kurzer Ton | sprache = Antwort sprechen
   erlaubte_domains: [light, switch, cover, climate, fan, media_player, scene, script, sensor, binary_sensor]
+
+pv:
+  modus: schwelle
+  ueberschuss_sensor: sensor.zahler_411_kpl_leistung
+  vorzeichen: bezug_positiv
+  wetter_entity: weather.forecast_home_2
+  schwelle_entity: input_number.waesche_schwelle_watt
+
+einkaufsliste:
+  entity: todo.einkaufsliste
+
+bluetooth:
+  empfaenger: true
+
+# Musik vom NAS (docs/MUSIK.md). Einmalig: bash musik_einrichten.sh – danach am bequemsten im Webinterface unter
+# Einstellungen → Musik vom NAS eintragen (das Passwort speichert dann nur der Pi selbst, nicht diese Datei).
+musik:
+  aktiv: true                  # false = keine Musik-Werkzeuge, auch wenn eine Freigabe eingetragen ist
+  # freigabe: "//192.168.100.250/public/Musik"   # Windows-Schreibweise \\server\freigabe geht im Webinterface auch
+  # benutzer: ""               # leer = als Gast
+  # smb_optionen: vers=1.0     # nur bei alten NAS nötig
+  # ordner: /mnt/musik         # hier wird die Freigabe eingehängt
+  # lautstaerke: 60            # Start-Lautstärke der Musik in % (gleiche Kurve wie audio.lautstaerke)
+  # schritt: 10                # „lauter“/„leiser“ um so viele Prozentpunkte
+  # beim_sprechen: pausieren   # pausieren | leiser | aus – solange der Assistent zuhört oder spricht
+  # leiser_prozent: 30         # nur „leiser“: so viel der Lautstärke bleibt
+  # einlesen_stunden: 24       # Sammlung so oft neu einlesen (0 = nur per Knopf)
+  # max_titel: 500             # höchstens so viele Titel in einer Abspielliste
+  # mpv_optionen: ["--replaygain=album"]
+
+websuche:
+  anbieter: "searxng, duckduckgo"
+  searxng_url: http://searxng.fey.local/searxng/
+
+timer:
+  klingeldauer_s: 600          # so lange piept ein abgelaufener Timer (Wohnzimmer und Handy), wenn ihn niemand stoppt;
+                               # im Wohnzimmer stoppt ihn das Wake Word, am Handy „Stopp“ in der Benachrichtigung
+
+app:
+  befehle:
+    - {titel: "Wetter morgen", satz: "Wie wird das Wetter morgen?", symbol: wetter}
+    - {titel: "Aktueller Stromverbrauch", satz: "Wie viel Strom wird gerade verbraucht?", symbol: sonne}
+    - {titel: "Timer 10 Minuten", satz: "Stell einen Timer auf 10 Minuten.", symbol: timer}
+    - {titel: "Licht Wohnzimmer", satz: "Schalte das Licht im Wohnzimmer um: Ist es an, mach es aus. Ist es aus, mach es an, ohne eine Helligkeit anzugeben.", symbol: licht}
+    - {titel: "Gute Nacht", satz: "Mach alle Lichter aus.", symbol: mond}

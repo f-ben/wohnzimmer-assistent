@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Assistent</title>
+<script>try { const t = localStorage.getItem("thema"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <style>
   :root {
     --bg: #f4f2ee; --karte: #ffffff; --text: #1d1c1a; --leise: #6b6760; --linie: #e3dfd7;
@@ -11,9 +12,23 @@
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --radius: 14px;
   }
+  :root { color-scheme: light; }
+  /* Nachtmodus: ohne gemerkte Wahl nach dem System, mit Wahl (data-theme) nach dem Schalter oben rechts */
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #151614; --karte: #1f211e; --text: #ecebe7; --leise: #9a978f; --linie: #30332e;
+    :root:not([data-theme="light"]) { color-scheme: dark; --bg: #151614; --karte: #1f211e; --text: #ecebe7; --leise: #9a978f; --linie: #30332e;
             --akzent: #6fc2a6; --akzent-hell: #1f3a32; --warn: #e48a62; --warn-hell: #3d2419; }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #151614; --karte: #1f211e; --text: #ecebe7; --leise: #9a978f; --linie: #30332e;
+          --akzent: #6fc2a6; --akzent-hell: #1f3a32; --warn: #e48a62; --warn-hell: #3d2419; }
+  .kopf .rechts { display: flex; gap: 8px; align-items: center; }
+  #thema { padding: 7px 9px; line-height: 0; }
+  #thema svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #thema .mond { display: none; }
+  :root[data-theme="dark"] #thema .sonne { display: none; }
+  :root[data-theme="dark"] #thema .mond { display: inline; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) #thema .sonne { display: none; }
+    :root:not([data-theme="light"]) #thema .mond { display: inline; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
@@ -28,10 +43,11 @@
   nav button { background: none; border: 0; color: var(--leise); padding: 8px 12px 10px; font: inherit; cursor: pointer;
                border-bottom: 2px solid transparent; white-space: nowrap; }
   nav button.aktiv { color: var(--text); border-bottom-color: var(--akzent); font-weight: 600; }
-  main { max-width: 1100px; margin: 0 auto; padding: 18px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 18px 18px 120px; }
   section { display: none; } section.aktiv { display: block; }
   .raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
   .raster > .karte { margin-bottom: 0; }
+  .raster.gleich { align-items: stretch; margin-bottom: 14px; }   /* Übersicht: Kacheln gleich hoch */
   .karte { background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px; }
   .karte h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--leise); margin: 0 0 12px; font-weight: 600; }
   .werte { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; }
@@ -57,6 +73,9 @@
   pre.log { font: 12px/1.5 var(--mono); background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius);
             padding: 12px; height: 65vh; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
   .log .w { color: var(--gelb); } .log .e { color: var(--warn); } .log .du { color: var(--akzent); font-weight: 600; }
+  /* Logs: keine Umbrüche, lange Zeilen waagerecht scrollen */
+  #logtext { white-space: pre; word-break: normal; overflow-wrap: normal; overflow-x: auto; }
+  #logtext > div { width: max-content; min-width: 100%; }
   .liste { list-style: none; padding: 0; margin: 0; }
   .liste li { display: flex; align-items: center; gap: 8px 10px; padding: 10px 0; border-top: 1px solid var(--linie); flex-wrap: wrap; }
   .liste .knopf { padding: 6px 11px; font-size: 14px; }
@@ -82,6 +101,67 @@
   .laden .ladetext { font-variant-numeric: tabular-nums; }
   .knopf.klein { padding: 4px 10px; font-size: 13px; }
   details summary { cursor: pointer; }
+  .kopplung { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .kopplung[hidden] { display: none; }
+  .qr { width: 200px; height: 200px; border-radius: 10px; overflow: hidden; border: 1px solid var(--linie); flex: none; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .code { font: 600 26px/1.2 var(--mono); letter-spacing: .12em; }
+  .karte.geaendert { border-color: var(--akzent); }
+  .karte.geaendert > h2::after { content: " · geändert"; color: var(--akzent); text-transform: none; letter-spacing: 0; }
+  .regler { padding: 10px 0; border-top: 1px solid var(--linie); }
+  .regler:first-of-type { border-top: 0; padding-top: 0; }
+  .regler .spreiz { align-items: baseline; }
+  .regler .wert { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  .regler input[type=range] { width: 100%; margin: 6px 0 2px; }
+  .regler select { margin-top: 6px; }
+  .regler.geaendert .wert { color: var(--akzent); }
+  .regler input[type=text] { margin-top: 6px; }
+  /* Feste Leiste unten auf jeder Seite: der einzige Speichern-Knopf, dazu Neustart, Start, Stopp */
+  #leiste { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--bg); border-top: 1px solid var(--linie); }
+  #leiste .innen { max-width: 1100px; margin: 0 auto; padding: 10px 18px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #leiste #stand { flex: 1 1 220px; }
+  #leiste .meldung { flex-basis: 100%; margin: 0; max-height: 30vh; overflow-y: auto; }
+  /* Schlüssel */
+  table.env td:last-child { white-space: nowrap; }
+  table.env tr.entfernen input { text-decoration: line-through; }
+  /* Unterhaltung */
+  .chatkopf { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .chatkopf h2 { margin: 0; }
+  .chatkopf .knopf { margin-left: auto; }
+  #chatverlauf { height: 46vh; min-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+                 padding: 10px; background: var(--bg); border: 1px solid var(--linie); border-radius: 10px; }
+  .blase { max-width: 80%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .blase.du { align-self: flex-end; background: var(--akzent); color: #fff; border-bottom-right-radius: 4px; }
+  .blase.er { align-self: flex-start; background: var(--karte); border: 1px solid var(--linie); border-bottom-left-radius: 4px; }
+  .blase.fehler { background: var(--warn-hell); color: var(--warn); border-color: transparent; }
+  .blase.tippt .text:empty::after { content: "…"; color: var(--leise); }
+  .chatbilder { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; margin-top: 8px; }
+  .chatbilder img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+  #chatleer { margin: auto; text-align: center; max-width: 420px; }
+  #chatform { margin-top: 10px; }
+  #chatform input[type=text] { flex: 1 1 240px; min-width: 0; }
+  /* Schnellzugriff */
+  .szraster { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
+  .szraster > .karte { margin-bottom: 0; }
+  @media (max-width: 820px) { .szraster { grid-template-columns: 1fr; } }
+  .szkachel { border-top: 1px solid var(--linie); padding: 12px 0; display: grid; gap: 8px; }
+  .szkachel:first-child { border-top: 0; padding-top: 4px; }
+  .szzeile { display: flex; gap: 8px; align-items: center; }
+  .szzeile input { flex: 1 1 auto; min-width: 0; }
+  .szzeile select { width: auto; flex: none; }
+  .szzeile .knopf { flex: none; padding: 8px 11px; }
+  @media (max-width: 560px) {
+    .szzeile { flex-wrap: wrap; }
+    .szzeile input { flex-basis: 100%; }
+    .szzeile select { flex: 1 1 auto; }
+  }
+  .szvorschau { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .szvk { border: 1px solid var(--linie); border-radius: 16px; padding: 12px; background: var(--bg); min-width: 0; }
+  .szsym { width: 34px; height: 34px; border-radius: 10px; background: var(--linie); display: grid; place-items: center; margin-bottom: 8px; }
+  .szsym svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .szvt { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .szvu { font-size: 12px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .szvk.leer { grid-column: 1 / -1; text-align: center; color: var(--leise); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -101,22 +181,29 @@
     <span class="punkt" id="dienstpunkt"></span>
     <h1 id="titel">Assistent</h1>
     <span class="klein" id="diensttext"></span>
-    <span class="rechts"><button class="knopf zweit" id="abmelden">Abmelden</button></span>
+    <span class="rechts">
+      <button class="knopf zweit" id="thema" type="button" title="Zwischen Tag- und Nachtmodus wechseln" aria-label="Tag-/Nachtmodus">
+        <svg class="sonne" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="mond" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <button class="knopf zweit" id="abmelden">Abmelden</button>
+    </span>
   </div>
   <nav id="reiter">
     <button data-ziel="uebersicht" class="aktiv">Übersicht</button>
-    <button data-ziel="logs">Logs</button>
+    <button data-ziel="schnellzugriff">Schnellzugriff</button>
     <button data-ziel="einstellungen">Einstellungen</button>
     <button data-ziel="wlan">WLAN</button>
     <button data-ziel="bluetooth">Bluetooth</button>
     <button data-ziel="system">System</button>
+    <button data-ziel="logs">Logs</button>
   </nav>
 </header>
 
 <main>
   <!-- Übersicht -->
   <section id="uebersicht" class="aktiv">
-    <div class="raster">
+    <div class="raster gleich">
       <div class="karte">
         <h2>Assistent</h2>
         <div class="zustand" id="zustand">–</div>
@@ -141,6 +228,18 @@
         <dl class="werte" id="systemwerte"></dl>
       </div>
     </div>
+    <div class="karte" id="karte-chat">
+      <div class="chatkopf">
+        <h2>Unterhaltung</h2>
+        <button class="knopf zweit klein" id="chatneu" type="button">Neue Unterhaltung</button>
+      </div>
+      <div id="chatverlauf"><div class="klein" id="chatleer">Frag etwas – wie in der Handy-App.<br>Zum Beispiel „Wie wird das Wetter morgen?“ oder „Stell einen Timer auf 12 Minuten“.</div></div>
+      <form id="chatform" class="reihe">
+        <input type="text" id="chattext" placeholder="Frag etwas …" maxlength="1000" autocomplete="off">
+        <label class="klein"><input type="checkbox" id="chatlaut"> im Wohnzimmer vorlesen</label>
+        <button class="knopf" type="submit" id="chatknopf">Senden</button>
+      </form>
+    </div>
   </section>
 
   <!-- Logs -->
@@ -155,62 +254,152 @@
 
   <!-- Einstellungen -->
   <section id="einstellungen">
-    <div class="raster" style="margin-bottom:14px">
-      <div class="karte">
-        <h2>Wake Word</h2>
-        <select id="wwwahl"></select>
-        <label class="klein" for="wwschwelle" style="display:block;margin-top:12px">Empfindlichkeit (Schwelle): <b id="wwschwellewert"></b></label>
-        <input type="range" id="wwschwelle" min="0.3" max="0.95" step="0.05" style="width:100%">
-        <div class="klein spreiz"><span>reagiert leichter</span><span>weniger Fehlauslösungen</span></div>
-        <div class="reihe" style="margin-top:12px"><button class="knopf" id="wwuebernehmen">Übernehmen</button></div>
-        <div class="laden" id="laden-wakeword" hidden>
-          <div class="balken"><i></i></div>
-          <div class="reihe klein"><span class="ladetext"></span><button class="knopf zweit klein ladestopp">Abbrechen</button></div>
-        </div>
-        <details style="margin-top:12px"><summary class="klein">Eigenes Modell hochladen (z. B. hey_claude.onnx)</summary>
-          <div class="reihe" style="margin-top:8px"><input type="file" id="wwdatei" accept=".onnx">
-            <button class="knopf zweit" id="wwhochladen">Hochladen</button></div>
-        </details>
-        <div class="meldung" id="wwmeldung"></div>
+    <div class="karte" id="karte-ww">
+      <h2>Wake Word</h2>
+      <select id="wwwahl"></select>
+      <label class="klein" for="wwschwelle" style="display:block;margin-top:12px">Empfindlichkeit (Schwelle): <b id="wwschwellewert"></b></label>
+      <input type="range" id="wwschwelle" min="0.3" max="0.95" step="0.05" style="width:100%">
+      <div class="klein spreiz"><span>reagiert leichter</span><span>weniger Fehlauslösungen</span></div>
+      <div class="klein" id="wwinfo" style="margin-top:6px"></div>
+      <div class="laden" id="laden-wakeword" hidden>
+        <div class="balken"><i></i></div>
+        <div class="reihe klein"><span class="ladetext"></span><button class="knopf zweit klein ladestopp">Abbrechen</button></div>
       </div>
+      <details style="margin-top:12px"><summary class="klein">Eigenes Modell hochladen (z. B. hey_claude.onnx)</summary>
+        <div class="reihe" style="margin-top:8px"><input type="file" id="wwdatei" accept=".onnx">
+          <button class="knopf zweit" id="wwhochladen">Hochladen</button></div>
+      </details>
+      <div class="meldung" id="wwmeldung"></div>
+    </div>
+    <div class="karte" id="karte-stt">
+      <h2>Spracherkennung</h2>
+      <select id="sttwahl">
+        <option value="groq">Groq (Cloud)</option>
+        <option value="openai">OpenAI (Cloud)</option>
+        <option value="server">Eigener Server</option>
+        <option value="vosk">Vosk (auf dem Pi)</option>
+      </select>
+      <div id="sttfeld" hidden>
+        <label class="klein" for="stturl" style="display:block;margin-top:12px">Serveradresse</label>
+        <input type="text" id="stturl" placeholder="http://192.168.1.10:8090/v1" autocapitalize="off" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="klein" id="sttinfo" style="margin-top:6px"></div>
+      <div class="laden" id="laden-stt" hidden>
+        <div class="balken"><i></i></div>
+        <div class="reihe klein"><span class="ladetext"></span><button class="knopf zweit klein ladestopp">Abbrechen</button></div>
+      </div>
+      <div class="meldung" id="sttmeldung"></div>
+    </div>
+    <div class="karte" id="karte-gehirn">
+      <h2>KI-Agent</h2>
+      <select id="gehirnwahl">
+        <option value="lokal">Eigener Server</option>
+        <option value="claude">Claude (Anthropic, Cloud)</option>
+        <option value="openai">OpenAI (Cloud)</option>
+      </select>
+      <div id="lokalfeld" hidden>
+        <label class="klein" for="lokalurl" style="display:block;margin-top:12px">Serveradresse</label>
+        <input type="text" id="lokalurl" placeholder="http://192.168.1.10:8080/v1" autocapitalize="off" autocomplete="off" spellcheck="false">
+      </div>
+      <label class="klein" for="modellwahl" style="display:block;margin-top:12px">Modell</label>
+      <select id="modellwahl"></select>
+      <input type="text" id="modellfrei" placeholder="Modellname" autocapitalize="off" autocomplete="off" spellcheck="false" style="margin-top:8px" hidden>
+      <div class="klein" id="modellinfo" style="margin-top:6px"></div>
+      <div class="reihe" style="margin-top:12px">
+        <button class="knopf zweit" id="modellabfragen">Modelle abfragen</button>
+      </div>
+      <div class="meldung" id="modellmeldung"></div>
+    </div>
+    <div class="karte" id="karte-stimme">
+      <h2>Stimme</h2>
+      <select id="enginewahl" style="margin-bottom:8px">
+        <option value="piper">Piper (auf dem Pi)</option>
+        <option value="phonon">Phonon (auf dem Pi)</option>
+        <option value="server">Eigener Server</option>
+        <option value="gradium">Gradium Cloud</option>
+        <option value="elevenlabs">ElevenLabs Cloud</option>
+      </select>
+      <select id="stimmewahl"></select>
+      <div id="stimmeurlfeld" hidden>
+        <label class="klein" for="stimmeurl" style="display:block;margin-top:12px">Serveradresse</label>
+        <input type="text" id="stimmeurl" placeholder="http://192.168.1.30:8091/v1" autocapitalize="off" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="klein" id="stimmeinfo" style="margin-top:6px"></div>
+      <div class="reihe" style="margin-top:12px">
+        <button class="knopf zweit" id="stimmeprobe">Probe hören</button>
+      </div>
+      <audio id="stimmeaudio" hidden></audio>
+      <div class="laden" id="laden-stimme" hidden>
+        <div class="balken"><i></i></div>
+        <div class="reihe klein"><span class="ladetext"></span><button class="knopf zweit klein ladestopp">Abbrechen</button></div>
+      </div>
+      <div class="meldung" id="stimmemeldung"></div>
+    </div>
+    <div class="karte" id="karte-musik">
+      <h2>Musik vom NAS</h2>
+      <div class="klein" id="musikeinrichten" hidden>Einmalig auf dem Pi ausführen: <code>bash musik_einrichten.sh</code>
+        (installiert den Abspieler mpv, die Unterstützung für Netzwerkfreigaben und die nötigen Rechte).</div>
+      <label class="klein" for="musikfreigabe" style="display:block;margin-top:12px">Freigabe</label>
+      <input type="text" id="musikfreigabe" placeholder="\\192.168.100.250\public\Musik" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <label class="klein" for="musikbenutzer" style="display:block;margin-top:12px">Benutzer (leer = Gast)</label>
+      <input type="text" id="musikbenutzer" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <label class="klein" for="musikpasswort" style="display:block;margin-top:12px">Passwort</label>
+      <input type="password" id="musikpasswort" autocomplete="new-password" placeholder="leer = bisheriges behalten">
+      <details style="margin-top:10px"><summary class="klein">Optionen für alte NAS</summary>
+        <input type="text" id="musikoptionen" placeholder="z. B. vers=1.0" autocapitalize="off" autocomplete="off" spellcheck="false" style="margin-top:8px">
+      </details>
+      <div class="reihe" style="margin-top:12px">
+        <button class="knopf" id="musikverbinden">Verbinden</button>
+        <button class="knopf zweit" id="musikeinlesen">Jetzt einlesen</button>
+        <button class="knopf zweit" id="musiktrennen">Trennen</button>
+      </div>
+      <div class="klein" id="musikstatus" style="margin-top:10px"></div>
+      <details style="margin-top:10px"><summary class="klein">Probe: etwas abspielen</summary>
+        <div class="reihe" style="margin-top:8px">
+          <input type="text" id="musiksuche" placeholder="Künstler, Album oder Titel" style="flex:1 1 200px;min-width:0">
+          <button class="knopf zweit" id="musikspielen">Spielen</button>
+          <button class="knopf zweit" id="musikstopp">Stopp</button>
+        </div>
+      </details>
+      <div class="meldung" id="musikmeldung"></div>
+    </div>
+    <div id="reglerwebsuche"></div>
+    <div id="reglerkarten"></div>
+    <div class="karte">
+      <h2>Systemprompt</h2>
+      <button class="knopf zweit" id="promptzeigen">Fertigen Systemprompt anzeigen</button>
+      <pre class="log" id="prompttext" style="height:auto;max-height:60vh;margin-top:10px" hidden></pre>
+    </div>
+    <div class="meldung" id="reglermeldung"></div>
+  </section>
+
+  <!-- Schnellzugriff: Kacheln der Handy-App (app.befehle) -->
+  <section id="schnellzugriff">
+    <div class="szraster">
       <div class="karte">
-        <h2>Stimme</h2>
-        <select id="stimmewahl"></select>
-        <div class="klein" id="stimmeinfo" style="margin-top:6px"></div>
+        <h2>Kacheln der Handy-App</h2>
+        <div class="klein" style="margin-bottom:12px">Erscheinen in der App unter <b>Befehle</b>, auf allen gekoppelten Handys.
+          <b>Satz an die KI</b>: Antippen schickt den Satz an den Assistenten – ohne Rückfragen, weil niemand antworten kann.
+          <b>Gerät direkt umschalten</b>: ein Licht oder Schalter aus Home Assistant, ohne KI (an → aus, aus → an mit der
+          zuletzt eingestellten Helligkeit).</div>
+        <div id="szliste"></div>
+        <datalist id="szgeraete"></datalist>
         <div class="reihe" style="margin-top:12px">
-          <button class="knopf" id="stimmeuebernehmen">Übernehmen</button>
-          <button class="knopf zweit" id="stimmeprobe">Probe hören</button>
+          <button class="knopf zweit" id="szneu">+ Kachel hinzufügen</button>
+          <span class="klein" id="szherkunft"></span>
         </div>
-        <audio id="stimmeaudio" hidden></audio>
-        <div class="laden" id="laden-stimme" hidden>
-          <div class="balken"><i></i></div>
-          <div class="reihe klein"><span class="ladetext"></span><button class="knopf zweit klein ladestopp">Abbrechen</button></div>
-        </div>
-        <div class="meldung" id="stimmemeldung"></div>
+      </div>
+      <div class="karte">
+        <h2>Vorschau</h2>
+        <div class="szvorschau" id="szvorschau"></div>
+        <div class="klein" style="margin-top:10px">Kacheln, die auf einem Handy selbst angelegt wurden, kommen dort noch dazu.</div>
       </div>
     </div>
-    <div class="karte">
-      <h2>config.yaml</h2>
-      <textarea id="configtext" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off"></textarea>
-      <div class="reihe" style="margin-top:10px">
-        <button class="knopf" id="configspeichern">Speichern</button>
-        <button class="knopf zweit" id="configneustart">Speichern und Assistent neu starten</button>
-        <button class="knopf zweit" id="configneu">Neu laden</button>
-        <button class="knopf gefahr" id="dienstschalter">Assistent stoppen</button>
-      </div>
-      <div class="klein" style="margin-top:6px">Vor dem Speichern wird geprüft, ob der Assistent die Datei laden kann. Die vorige Fassung liegt als config.yaml.vorher daneben.</div>
-      <div class="meldung" id="configmeldung"></div>
+    <div class="reihe" style="margin-top:14px">
+      <button class="knopf zweit" id="szstandard">Standard wiederherstellen</button>
+      <span class="klein" id="szstand">Keine Änderungen.</span>
     </div>
-    <div class="karte">
-      <h2>Schlüssel (.env)</h2>
-      <table class="env" id="envtabelle"></table>
-      <div class="meldung" id="envmeldung"></div>
-    </div>
-    <div class="karte">
-      <h2>Systemprompt</h2>
-      <button class="knopf zweit" id="promptzeigen">Fertigen Systemprompt anzeigen</button>
-      <pre class="log" id="prompttext" style="height:auto;max-height:60vh;margin-top:10px" hidden></pre>
-    </div>
+    <div class="meldung" id="szmeldung"></div>
   </section>
 
   <!-- WLAN -->
@@ -271,13 +460,34 @@
   <!-- System -->
   <section id="system">
     <div class="karte">
-      <h2>Assistent</h2>
-      <div class="reihe">
-        <button class="knopf zweit" data-dienst="restart">Neu starten</button>
-        <button class="knopf zweit" data-dienst="stop">Stoppen</button>
-        <button class="knopf zweit" data-dienst="start">Starten</button>
+      <h2>Handy-App</h2>
+      <div class="klein">Code erzeugen und in der Wohnzimmer-App den QR-Code scannen – oder Adresse und Code eintippen. Der Code gilt 10 Minuten und nur für ein Handy.</div>
+      <div class="reihe" style="margin-top:10px">
+        <button class="knopf" id="appkoppeln">Handy koppeln</button>
+        <span class="klein" id="appcountdown"></span>
       </div>
-      <div class="meldung" id="dienstmeldung"></div>
+      <div class="kopplung" id="appkopplung" hidden>
+        <div class="qr" id="appqr"></div>
+        <dl class="werte"><dt>Adresse</dt><dd id="appadresse"></dd><dt>Code</dt><dd class="code" id="appcode"></dd></dl>
+      </div>
+      <div class="meldung" id="appmeldung"></div>
+      <h2 style="margin-top:18px">Gekoppelte Handys</h2>
+      <ul class="liste" id="appliste"><li class="klein">Lade …</li></ul>
+    </div>
+    <div class="karte">
+      <h2>config.yaml</h2>
+      <textarea id="configtext" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="reihe" style="margin-top:10px">
+        <button class="knopf zweit" id="configneu">Änderungen verwerfen und neu laden</button>
+      </div>
+      <div class="klein" style="margin-top:6px">Gespeichert wird mit „Speichern“ unten. Vorher wird geprüft, ob der Assistent die Datei laden kann. Die vorige Fassung liegt als config.yaml.vorher daneben.</div>
+      <div class="meldung" id="configmeldung"></div>
+    </div>
+    <div class="karte">
+      <h2>Schlüssel (.env)</h2>
+      <div class="klein">Neuen Wert eintippen oder „Entfernen“ drücken – übernommen wird mit „Speichern“ unten.</div>
+      <table class="env" id="envtabelle"></table>
+      <div class="meldung" id="envmeldung"></div>
     </div>
     <div class="karte">
       <h2>Update einspielen</h2>
@@ -295,6 +505,16 @@
     </div>
   </section>
 </main>
+<footer id="leiste">
+  <div class="innen">
+    <button class="knopf" id="speichern" disabled>Speichern</button>
+    <button class="knopf zweit" id="neustart">Neustart</button>
+    <button class="knopf zweit" id="dienststart">Start</button>
+    <button class="knopf gefahr" id="dienststopp">Stopp</button>
+    <span class="klein" id="stand">Keine Änderungen.</span>
+    <div class="meldung" id="leistenmeldung"></div>
+  </div>
+</footer>
 </div>
 
 <script>
@@ -326,6 +546,13 @@ $("anmeldeform").onsubmit = async (e) => {
   if (j.fehler) return meldung("anmeldemeldung", j);
   $("passwort").value = ""; start();
 };
+$("thema").onclick = () => {   // wechselt zwischen Tag und Nacht; die Wahl bleibt im Browser gespeichert
+  const dunkel = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const neu = dunkel ? "light" : "dark";
+  document.documentElement.dataset.theme = neu;
+  try { localStorage.setItem("thema", neu); } catch (e) {}
+};
 $("abmelden").onclick = async () => { await api("/api/abmelden", {}); zeigeAnmeldung(); };
 
 /* ---------- Reiter ---------- */
@@ -335,9 +562,13 @@ document.querySelectorAll("#reiter button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("main section").forEach((s) => s.classList.toggle("aktiv", s.id === b.dataset.ziel));
   reiter = b.dataset.ziel;
   if (reiter === "logs") starteLogs(); else stoppeLogs();
-  if (reiter === "einstellungen") { ladeConfig(); ladeEnv(); ladeModelle(); }
+  // Ungespeichertes nie durch Neuladen verwerfen (so ging früher eine eben eingetippte Serveradresse verloren)
+  if (reiter === "einstellungen" && !Object.keys(aenderungen()).length) { ladeModelle(); ladeSprachmodell(); ladeStt(); ladeRegler(); }
+  if (reiter === "einstellungen") ladeMusik();
+  if (reiter === "schnellzugriff" && szJson() === sz.geladen) ladeSchnellzugriff();   // Ungespeichertes nicht verwerfen
   if (reiter === "wlan") ladeWlan();
   if (reiter === "bluetooth") { ladeAusgabe(); ladeBt(); }
+  if (reiter === "system") { ladeGeraete(); if (!configGeaendert()) ladeConfig(); if (!Object.keys(env.neu).length) ladeEnv(); }
 });
 
 /* ---------- Übersicht ---------- */
@@ -350,8 +581,7 @@ async function ladeStatus() {
   $("titel").textContent = j.name || "Assistent";
   const an = s.dienst === "active";
   dienstLaeuft = an;
-  $("dienstschalter").textContent = an ? "Assistent stoppen" : "Assistent starten";
-  $("dienstschalter").className = "knopf " + (an ? "gefahr" : "zweit");
+  $("dienststart").disabled = an; $("dienststopp").disabled = !an;
   $("dienstpunkt").className = "punkt " + (an ? "an" : "aus");
   $("diensttext").textContent = an ? "läuft" : "Dienst: " + (s.dienst || "?");
   const zeilen = [
@@ -383,6 +613,75 @@ async function ladeAssistent() {
 }
 $("sagenform").onsubmit = async (e) => { e.preventDefault(); const t = $("sagentext").value.trim(); if (t) await api("/api/sagen", { text: t }); };
 
+/* ---------- Unterhaltung (derselbe Verlauf wie in der Handy-App) ---------- */
+let chatLauf = null;
+function chatBlase(wer, text) {
+  $("chatleer").hidden = true;
+  const b = el("div", { className: "blase " + wer }, el("span", { className: "text", textContent: text }));
+  $("chatverlauf").append(b); $("chatverlauf").scrollTop = $("chatverlauf").scrollHeight;
+  return b;
+}
+function chatBilder(blase, bilder) {
+  const box = el("div", { className: "chatbilder" });
+  (bilder || []).forEach((b) => {
+    if (!/^https?:\/\//.test(b.bild || "")) return;
+    const link = el("a", { href: /^https?:\/\//.test(b.seite || "") ? b.seite : b.bild, target: "_blank", rel: "noopener noreferrer", title: b.titel || "" },
+                    el("img", { src: b.vorschau || b.bild, alt: b.titel || "", loading: "lazy", referrerPolicy: "no-referrer" }));
+    box.append(link);
+  });
+  if (box.childElementCount) blase.append(box);
+}
+function chatKnopf() { $("chatknopf").textContent = chatLauf ? "Abbrechen" : "Senden"; $("chatknopf").className = "knopf" + (chatLauf ? " gefahr" : ""); }
+$("chatform").onsubmit = async (e) => {
+  e.preventDefault();
+  if (chatLauf) return chatLauf.abort();
+  const frage = $("chattext").value.trim();
+  if (!frage) return;
+  $("chattext").value = "";
+  chatBlase("du", frage);
+  const blase = chatBlase("er", ""), text = blase.querySelector(".text");
+  blase.classList.add("tippt");
+  chatLauf = new AbortController(); chatKnopf();
+  try {
+    const r = await fetch("/api/fragen", { method: "POST", credentials: "same-origin", signal: chatLauf.signal,
+      headers: { "X-Assistent": "1", "Content-Type": "application/json" }, body: JSON.stringify({ text: frage, laut: $("chatlaut").checked }) });
+    if (r.status === 401) { zeigeAnmeldung(); throw new Error("abgemeldet"); }
+    if (!r.ok) { let j = {}; try { j = await r.json(); } catch (_) {} throw new Error(j.fehler || "Fehler " + r.status); }
+    const leser = r.body.getReader(), dekoder = new TextDecoder();
+    let puffer = "", gesammelt = "";
+    for (;;) {
+      const { value, done } = await leser.read();
+      if (done) break;
+      puffer += dekoder.decode(value, { stream: true });
+      let i;
+      while ((i = puffer.indexOf("\n\n")) >= 0) {   // Server-Sent Events: Blöcke durch Leerzeile getrennt
+        const block = puffer.slice(0, i); puffer = puffer.slice(i + 2);
+        let ereignis = "message", daten = "";
+        block.split("\n").forEach((z) => { if (z.startsWith("event:")) ereignis = z.slice(6).trim(); else if (z.startsWith("data:")) daten += z.slice(5).trim(); });
+        let d = {}; try { d = JSON.parse(daten); } catch (_) {}
+        if (ereignis === "text") { gesammelt += d.text || ""; text.textContent = gesammelt; }
+        else if (ereignis === "fertig" && d.antwort) text.textContent = d.antwort;
+        else if (ereignis === "bilder") chatBilder(blase, d.bilder);
+        else if (ereignis === "fehler") throw new Error(d.fehler || "Fehler");
+        $("chatverlauf").scrollTop = $("chatverlauf").scrollHeight;
+      }
+    }
+  } catch (err) {
+    if (err.name === "AbortError") text.textContent += (text.textContent ? " " : "") + "(abgebrochen)";
+    else { blase.classList.add("fehler"); text.textContent = err.message; }
+  } finally {
+    blase.classList.remove("tippt");
+    if (!text.textContent) text.textContent = "(keine Antwort)";
+    chatLauf = null; chatKnopf(); $("chattext").focus();
+  }
+};
+$("chatneu").onclick = async () => {
+  if (chatLauf) chatLauf.abort();
+  const j = await api("/api/vergessen", {});
+  if (j.fehler) return chatBlase("er fehler", j.fehler);
+  $("chatverlauf").replaceChildren($("chatleer")); $("chatleer").hidden = false;
+};
+
 /* ---------- Logs ---------- */
 let quelle = null, logPause = false;
 function logZeile(text) {
@@ -406,40 +705,111 @@ function stoppeLogs() { if (quelle) { quelle.close(); quelle = null; } }
 $("logpause").onclick = () => { logPause = !logPause; $("logpause").textContent = logPause ? "Weiter" : "Anhalten"; };
 $("logneu").onclick = ladeLogs;
 
-/* ---------- Einstellungen ---------- */
-let dienstLaeuft = true;
-$("dienstschalter").onclick = async () => {
-  const aktion = dienstLaeuft ? "stop" : "start";
-  if (aktion === "stop" && !confirm("Assistent stoppen? Er hört dann nicht mehr zu, bis du ihn wieder startest oder der Pi neu startet.")) return;
-  $("dienstschalter").disabled = true;
-  const j = await api("/api/dienst", { aktion });
-  meldung("configmeldung", j.ok ? { hinweis: aktion === "stop" ? "Assistent gestoppt." : "Assistent startet (dauert etwa 30 Sekunden)." }
-                                : { fehler: j.ausgabe || j.fehler });
-  await ladeStatus().catch(() => {});
-  $("dienstschalter").disabled = false;
-};
-async function ladeConfig() { const j = await api("/api/config"); $("configtext").value = j.text || ""; }
-async function speichereConfig(neustart) {
-  const j = await api("/api/config", { text: $("configtext").value });
-  if (!j.fehler && neustart) { const d = await api("/api/dienst", { aktion: "restart" }); j.hinweis = d.ok ? "Gespeichert, Assistent startet neu." : "Gespeichert, aber Neustart fehlgeschlagen: " + d.ausgabe; }
-  meldung("configmeldung", j);
+/* ---------- config.yaml (System) ---------- */
+let dienstLaeuft = true, configGeladen = null;
+async function ladeConfig() {
+  const j = await api("/api/config");
+  if (j.fehler) return meldung("configmeldung", j);
+  $("configtext").value = configGeladen = j.text || "";
+  zeigeStand();
 }
-$("configspeichern").onclick = () => speichereConfig(false);
-$("configneustart").onclick = () => speichereConfig(true);
-$("configneu").onclick = ladeConfig;
+const configGeaendert = () => configGeladen !== null && $("configtext").value !== configGeladen;
+$("configneu").onclick = () => { $("configmeldung").className = "meldung"; ladeConfig(); };
+$("configtext").addEventListener("input", () => zeigeStand());
 $("configtext").addEventListener("keydown", (e) => {
-  if (e.key === "Tab") { e.preventDefault(); const t = e.target, a = t.selectionStart; t.setRangeText("  ", a, t.selectionEnd, "end"); }
+  if (e.key === "Tab") { e.preventDefault(); const t = e.target, a = t.selectionStart; t.setRangeText("  ", a, t.selectionEnd, "end"); zeigeStand(); }
 });
+
+/* ---------- Schlüssel (.env) ---------- */
+const env = { liste: [], neu: {} };   // neu: {NAME: "wert"} – "" heißt entfernen
 async function ladeEnv() {
   const j = await api("/api/env");
-  $("envtabelle").replaceChildren(...(j.schluessel || []).map((s) => {
-    const eingabe = el("input", { type: "password", placeholder: s.gesetzt ? s.vorschau : "leer", autocomplete: "off" });
-    const knopf = el("button", { className: "knopf zweit", textContent: "Setzen" });
-    knopf.onclick = async () => { if (!eingabe.value) return; meldung("envmeldung", await api("/api/env", { name: s.name, wert: eingabe.value })); ladeEnv(); };
-    return el("tr", {}, el("td", { textContent: s.name }), el("td", {}, eingabe), el("td", {}, knopf));
+  if (j.fehler) return meldung("envmeldung", j);
+  env.liste = j.schluessel || []; env.neu = {};
+  $("envtabelle").replaceChildren(...env.liste.map((s) => {
+    const eingabe = el("input", { type: "password", placeholder: s.gesetzt ? s.vorschau : "leer", autocomplete: "new-password" });
+    const weg = el("button", { className: "knopf gefahr", textContent: "Entfernen", type: "button" });
+    const zeile = el("tr", {}, el("td", { textContent: s.name }), el("td", {}, eingabe), el("td", {}, weg));
+    const zeigen = () => {
+      const entfernen = env.neu[s.name] === "";
+      zeile.classList.toggle("entfernen", entfernen);
+      eingabe.placeholder = entfernen ? "wird beim Speichern entfernt" : s.gesetzt ? s.vorschau : "leer";
+      weg.textContent = entfernen ? "Behalten" : "Entfernen";
+      weg.className = "knopf " + (entfernen ? "zweit" : "gefahr");
+      weg.disabled = !s.gesetzt && !eingabe.value;
+      zeigeStand();
+    };
+    eingabe.oninput = () => {
+      if (eingabe.value.trim()) env.neu[s.name] = eingabe.value.trim(); else delete env.neu[s.name];
+      zeigen();
+    };
+    weg.onclick = () => {   // leert das Feld; ein gespeicherter Schlüssel wird beim Speichern entfernt
+      const entfernen = env.neu[s.name] === "";
+      eingabe.value = "";
+      if (s.gesetzt && !entfernen) env.neu[s.name] = ""; else delete env.neu[s.name];
+      zeigen();
+    };
+    zeigen();
+    return zeile;
   }));
+  zeigeStand();
 }
 $("promptzeigen").onclick = async () => { $("prompttext").hidden = false; $("prompttext").textContent = "Lade …"; const j = await api("/api/systemprompt"); $("prompttext").textContent = j.text || j.fehler; };
+
+/* ---------- Musik vom NAS ---------- */
+let musikGeladen = {}, musikUhr = null;
+function musikStatusText(j) {
+  const teile = [];
+  if (j.einhaengen && j.einhaengen.text) teile.push((j.einhaengen.ok ? "✓ " : "✗ ") + j.einhaengen.text.split("\n")[0]);
+  const m = j.musik || {}, b = m.bibliothek;
+  if (b) {
+    if (b.laeuft) teile.push(`Lese ein … ${b.gelesen} Dateien bisher`);
+    else if (b.titel) teile.push(`${b.titel} Titel` + (b.listen ? `, ${b.listen} Playlists` : "")
+      + (b.eingelesen_um ? `, eingelesen ${new Date(b.eingelesen_um * 1000).toLocaleString("de-DE")}` : ""));
+    if (b.fehler) teile.push("Einlesen: " + b.fehler);
+  } else if (m.fehler) teile.push(m.fehler);
+  if (m.titel && m.zustand !== "aus") teile.push((m.zustand === "spielt" ? "▶ " : "⏸ ") + (m.titel.titel || m.titel.pfad)
+    + (m.titel.kuenstler ? " – " + m.titel.kuenstler : ""));
+  return teile.join(" · ");
+}
+async function ladeMusik() {
+  const j = await api("/api/musik");
+  if (j.fehler) return meldung("musikmeldung", j);
+  $("musikeinrichten").hidden = j.helfer && j.mpv;
+  // Eingetipptes nicht überschreiben
+  for (const [id, k] of [["musikfreigabe", "freigabe"], ["musikbenutzer", "benutzer"], ["musikoptionen", "smb_optionen"]])
+    if ($(id).value === (musikGeladen[k] || "")) $(id).value = j[k] || "";
+  musikGeladen = j;
+  $("musikstatus").textContent = musikStatusText(j);
+  clearTimeout(musikUhr);
+  if (j.musik && j.musik.bibliothek && j.musik.bibliothek.laeuft && reiter === "einstellungen") musikUhr = setTimeout(ladeMusik, 3000);
+}
+$("musikverbinden").onclick = async () => {
+  $("musikverbinden").disabled = true;
+  meldung("musikmeldung", { hinweis: "Verbinde …" });
+  try {
+    const j = await api("/api/musik", { aktion: "verbinden", freigabe: $("musikfreigabe").value,
+      benutzer: $("musikbenutzer").value, passwort: $("musikpasswort").value, smb_optionen: $("musikoptionen").value });
+    if (!j.fehler) { $("musikpasswort").value = ""; musikGeladen = {}; }
+    meldung("musikmeldung", j);
+    if (!j.fehler) setTimeout(ladeMusik, 1500);
+  } finally { $("musikverbinden").disabled = false; }
+};
+$("musikeinlesen").onclick = async () => {
+  const j = await api("/api/musik", { aktion: "einlesen" });
+  meldung("musikmeldung", j, "Wird eingelesen …");
+  setTimeout(ladeMusik, 1500);
+};
+$("musiktrennen").onclick = async () => {
+  if (!confirm("Freigabe trennen? Die Musik ist dann nicht mehr abspielbar.")) return;
+  meldung("musikmeldung", await api("/api/musik", { aktion: "trennen" }));
+  musikGeladen = {}; ladeMusik();
+};
+$("musikspielen").onclick = async () => {
+  const j = await api("/api/musik", { suche: $("musiksuche").value });
+  meldung("musikmeldung", j, j.text); ladeMusik();
+};
+$("musikstopp").onclick = async () => { const j = await api("/api/musik", { aktion: "stopp" }); meldung("musikmeldung", j, j.text); ladeMusik(); };
 
 /* ---------- Wake Word und Stimme ---------- */
 let modelle = null, ladeUhr = null;
@@ -449,65 +819,80 @@ async function ladeModelle() {
   if (modelle.fehler) return;
   const ww = modelle.wakeword, st = modelle.stimme;
   const vorher = { ww: $("wwwahl").value, st: $("stimmewahl").value };   // Auswahl beim Neuladen behalten
+  $("enginewahl").value = st.engine;
+  if (!$("stimmeurl").value) $("stimmeurl").value = st.server.url;
   $("wwwahl").replaceChildren(...ww.liste.map((x) => el("option", { value: x.id, selected: x.id === ww.aktiv,
     textContent: x.titel + (x.id === ww.aktiv ? " – aktiv" : x.installiert ? "" : " – wird heruntergeladen") })));
   $("wwschwelle").value = ww.schwelle; $("wwschwellewert").textContent = Number(ww.schwelle).toFixed(2);
-  $("stimmewahl").replaceChildren(...st.liste.map((x) => el("option", { value: x.id, selected: x.id === st.aktiv,
-    textContent: `${x.titel}${x.id === st.aktiv ? " – aktiv" : x.installiert ? " – geladen" : x.mb ? ` – ${x.mb} MB` : ""}` })));
+  zeigeStimmen();
   if (ww.liste.some((x) => x.id === vorher.ww)) $("wwwahl").value = vorher.ww;
-  if (st.liste.some((x) => x.id === vorher.st)) $("stimmewahl").value = vorher.st;
+  if (stimmenliste().some((x) => x.id === vorher.st)) $("stimmewahl").value = vorher.st;
   zeigeStimme(); zeigeWw();
   if (modelle.laden && modelle.laden.art && !modelle.laden.fertig) verfolgeLaden();
 }
-function gewaehlt(art) { const l = modelle[art].liste, id = $(art === "stimme" ? "stimmewahl" : "wwwahl").value; return l.find((x) => x.id === id) || {}; }
+const motor = () => modelle.stimme[$("enginewahl").value] || modelle.stimme;   // Piper steht direkt in "stimme"
+const stimmenliste = () => motor().liste;
+const stimmeAktiv = (id) => $("enginewahl").value === modelle.stimme.engine && id === motor().aktiv;
+function zeigeStimmen() {
+  $("stimmewahl").replaceChildren(...stimmenliste().map((x) => el("option", { value: x.id, selected: stimmeAktiv(x.id),
+    textContent: `${x.titel}${stimmeAktiv(x.id) ? " – aktiv" : x.installiert ? " – geladen" : x.mb ? ` – ${x.mb} MB` : ""}` })));
+}
+function gewaehlt(art) { const l = art === "stimme" ? stimmenliste() : modelle[art].liste, id = $(art === "stimme" ? "stimmewahl" : "wwwahl").value; return l.find((x) => x.id === id) || {}; }
 function zeigeWw() {
-  const x = gewaehlt("wakeword"), gleich = x.id === modelle.wakeword.aktiv && Number($("wwschwelle").value) === modelle.wakeword.schwelle;
-  $("wwuebernehmen").textContent = x.installiert ? "Übernehmen" : "Laden und übernehmen";
-  $("wwuebernehmen").disabled = gleich;
+  const x = gewaehlt("wakeword");
+  $("wwinfo").textContent = x.id && !x.installiert && x.id !== modelle.wakeword.aktiv ? "Wird beim Speichern heruntergeladen." : "";
+  zeigeAenderungen();
 }
 function zeigeStimme() {
   const x = gewaehlt("stimme");
-  $("stimmeuebernehmen").textContent = x.installiert ? "Übernehmen" : "Laden und übernehmen";
-  $("stimmeuebernehmen").disabled = x.id === modelle.stimme.aktiv;
-  $("stimmeprobe").disabled = !x.installiert;
-  $("stimmeinfo").textContent = [x.installiert ? "Auf dem Pi vorhanden." : `Wird heruntergeladen${x.mb ? ` (etwa ${x.mb} MB)` : ""}.`,
-    x.sprecher > 1 ? `Mehrere Sprecher – genutzt wird der erste.` : "",
-    modelle.stimme.online ? "" : "Stimmenkatalog gerade nicht erreichbar – nur bekannte deutsche Stimmen."].filter(Boolean).join(" ");
+  const art = $("enginewahl").value, url = $("stimmeurl").value.trim().replace(/\/+$/, "");
+  $("stimmeurlfeld").hidden = art !== "server";
+  if (art === "server") {
+    $("stimmeprobe").disabled = !url;
+    $("stimmeinfo").textContent = "Die Stimme kommt von deinem Server im Heimnetz (stt_server/tts_server.py, Port 8091). Beim Speichern wird er erst getestet. Ist er aus, spricht der Pi mit Piper. Das Sprechtempo gilt nur für Piper.";
+  } else if (art !== "piper") {
+    $("stimmeprobe").disabled = false;
+    $("stimmeinfo").textContent = art === "phonon"
+      ? "Braucht einmalig ein HF_TOKEN bei den Schlüsseln. Nur für nicht-kommerzielle Nutzung. Das Sprechtempo gilt nur für Piper."
+      : art === "elevenlabs"
+        ? [motor().hinweis, `Jede Antwort geht als Text an ElevenLabs und verbraucht Credits (Modell ${motor().modell}, im Gratis-Tarif 10.000 im Monat). Das Sprechtempo gilt nur für Piper. Sind die Credits leer oder fehlt das Internet, spricht Piper.`].filter(Boolean).join(" ")
+        : [motor().hinweis, "Jede Antwort geht als Text an Gradium und verbraucht Guthaben. Ohne Internet spricht Piper."].filter(Boolean).join(" ");
+  } else {
+    $("stimmeprobe").disabled = !x.installiert;
+    $("stimmeinfo").textContent = [x.installiert ? "Auf dem Pi vorhanden." : `Wird beim Speichern heruntergeladen${x.mb ? ` (etwa ${x.mb} MB)` : ""}.`,
+      x.sprecher > 1 ? `Mehrere Sprecher – genutzt wird der erste.` : "",
+      modelle.stimme.online ? "" : "Stimmenkatalog gerade nicht erreichbar – nur bekannte deutsche Stimmen."].filter(Boolean).join(" ");
+  }
+  zeigeAenderungen();
 }
 $("wwwahl").onchange = zeigeWw;
 $("wwschwelle").oninput = () => { $("wwschwellewert").textContent = Number($("wwschwelle").value).toFixed(2); zeigeWw(); };
 $("stimmewahl").onchange = zeigeStimme;
-async function uebernehmen(art) {
-  const x = gewaehlt(art), knopf = $(art === "stimme" ? "stimmeuebernehmen" : "wwuebernehmen");
-  const mid = art === "stimme" ? "stimmemeldung" : "wwmeldung";
-  const daten = { art, id: x.id, aktion: x.installiert ? "anwenden" : "laden", anwenden: true };
-  if (art === "wakeword") daten.schwelle = $("wwschwelle").value;
-  knopf.disabled = true; $(mid).className = "meldung";
-  const j = await api("/api/modelle", daten);
-  if (j.fehler) { meldung(mid, j); knopf.disabled = false; return; }
-  if (daten.aktion === "laden") return verfolgeLaden();
-  meldung(mid, j); ladeModelle(); ladeConfig(); setTimeout(() => ladeStatus().catch(() => {}), 3000);
-}
-$("wwuebernehmen").onclick = () => uebernehmen("wakeword");
-$("stimmeuebernehmen").onclick = () => uebernehmen("stimme");
+$("stimmeurl").oninput = zeigeStimme;
+$("enginewahl").onchange = () => { $("stimmemeldung").className = "meldung"; zeigeStimmen(); zeigeStimme(); };
 document.querySelectorAll(".ladestopp").forEach((b) => b.onclick = () => api("/api/modelle", { aktion: "abbrechen" }));
-function verfolgeLaden() {
+/* Wartet auf einen Download oder Test, zeigt den Fortschritt in der Karte und liefert das Ergebnis. */
+function warteAufLaden() {
   clearInterval(ladeUhr);
-  const schritt = async () => {
-    let f; try { f = await api("/api/modelle/fortschritt"); } catch (_) { return; }
-    if (!f.art) return clearInterval(ladeUhr);
-    const box = $("laden-" + f.art), mid = f.art === "stimme" ? "stimmemeldung" : "wwmeldung";
-    box.hidden = false;
-    const anteil = f.gesamt ? Math.min(100, Math.round(100 * f.geladen / f.gesamt)) : 0;
-    box.querySelector(".balken i").style.width = anteil + "%";
-    box.querySelector(".ladetext").textContent = f.gesamt ? `${mb(f.geladen)} von ${mb(f.gesamt)} MB · ${anteil} %` : "Verbinde …";
-    if (f.fertig) {
-      clearInterval(ladeUhr); box.hidden = true;
-      meldung(mid, f.fehler ? f : { hinweis: f.hinweis });
-      ladeModelle(); ladeConfig(); setTimeout(() => ladeStatus().catch(() => {}), 3000);
-    }
-  };
-  schritt(); ladeUhr = setInterval(schritt, 500);
+  return new Promise((fertig) => {
+    const schritt = async () => {
+      let f; try { f = await api("/api/modelle/fortschritt"); } catch (_) { return; }
+      if (!f.art) { clearInterval(ladeUhr); return fertig({ fehler: "Vorgang nicht mehr da." }); }
+      const box = $("laden-" + f.art);
+      box.hidden = false;
+      const anteil = f.gesamt ? Math.min(100, Math.round(100 * f.geladen / f.gesamt)) : 0;
+      box.querySelector(".balken i").style.width = anteil + "%";
+      box.querySelector(".ladetext").textContent = f.gesamt ? `${mb(f.geladen)} von ${mb(f.gesamt)} MB · ${anteil} %` : f.text || "Verbinde …";
+      if (f.fertig) { clearInterval(ladeUhr); box.hidden = true; fertig(f); }
+    };
+    schritt(); ladeUhr = setInterval(schritt, 500);
+  });
+}
+function verfolgeLaden() {   // ein Vorgang lief schon, als die Seite geladen wurde
+  warteAufLaden().then((f) => {
+    meldung({ stimme: "stimmemeldung", stt: "sttmeldung" }[f.art] || "wwmeldung", f.fehler ? f : { hinweis: f.hinweis });
+    ladeModelle(); ladeStt();
+  });
 }
 $("stimmeprobe").onclick = () => {
   const x = gewaehlt("stimme"), a = $("stimmeaudio");
@@ -517,7 +902,8 @@ $("stimmeprobe").onclick = () => {
     $("stimmeprobe").disabled = false;
     if (e && e.type === "error") meldung("stimmemeldung", await api(a.src.replace(location.origin, "")).catch(() => ({ fehler: "Probe ging nicht." })));
   };
-  a.src = `/api/modelle/probe?stimme=${encodeURIComponent(x.id)}&t=${Date.now()}`;
+  const url = $("enginewahl").value === "server" ? `&url=${encodeURIComponent($("stimmeurl").value.trim())}` : "";
+  a.src = `/api/modelle/probe?stimme=${encodeURIComponent(x.id)}${url}&t=${Date.now()}`;
   a.play().catch(() => {});
 };
 $("wwhochladen").onclick = async () => {
@@ -528,6 +914,244 @@ $("wwhochladen").onclick = async () => {
   if (!j.fehler) { await ladeModelle(); $("wwwahl").value = j.id; zeigeWw(); }
 };
 
+/* ---------- Sprachmodell ---------- */
+const ANDERES = "__anderes__";
+let sm = null, smLauf = 0;
+const serverAdresse = () => $("lokalurl").value.trim().replace(/\/+$/, "");
+const gewaehltesModell = () => $("modellwahl").value === ANDERES ? $("modellfrei").value.trim() : $("modellwahl").value;
+async function ladeSprachmodell(auswahl) {   // ohne Auswahl: das, was gerade eingestellt ist
+  const lauf = ++smLauf;
+  $("modellinfo").textContent = "Frage die Modelle ab …";
+  const j = await api("/api/sprachmodell" + (auswahl ? "?" + new URLSearchParams(auswahl) : ""));
+  if (lauf !== smLauf) return;               // inzwischen wurde schon etwas anderes gewählt
+  if (j.fehler) { $("modellinfo").textContent = ""; return meldung("modellmeldung", j); }
+  sm = j;
+  $("gehirnwahl").value = j.gehirn;
+  $("lokalfeld").hidden = j.gehirn !== "lokal";
+  $("lokalurl").value = j.url;
+  const aktiv = (id) => j.gehirn === j.aktiv.gehirn && id === j.aktiv.modell && (j.gehirn !== "lokal" || j.url === j.aktiv.url);
+  $("modellwahl").replaceChildren(
+    ...j.liste.map((x) => el("option", { value: x.id, textContent: x.titel + (aktiv(x.id) ? " – aktiv" : "") })),
+    el("option", { value: ANDERES, textContent: "Anderes Modell …" }));
+  $("modellwahl").value = j.modell || ANDERES;
+  zeigeModell();
+}
+function zeigeModell() {
+  if (!sm) return;
+  const gehirn = $("gehirnwahl").value;
+  $("modellfrei").hidden = $("modellwahl").value !== ANDERES;
+  $("modellinfo").textContent = [sm.hinweis,
+    gehirn === "claude" ? "Deine Fragen gehen an Anthropic und jede Antwort kostet etwas."
+      : gehirn === "openai" ? "Deine Fragen gehen an OpenAI und jede Antwort kostet etwas. Modelle mit Denkphase (o-Reihe, gpt-5 …) antworten für Sprache oft zu langsam, besser ein schnelles wie gpt-4.1-mini."
+      : ""].filter(Boolean).join(" ");
+  zeigeAenderungen();
+}
+$("gehirnwahl").onchange = () => { $("modellmeldung").className = "meldung"; $("modellfrei").value = ""; ladeSprachmodell({ gehirn: $("gehirnwahl").value }); };
+const serverAbfragen = () => ladeSprachmodell({ gehirn: $("gehirnwahl").value, url: serverAdresse() });
+$("lokalurl").oninput = zeigeModell;
+$("lokalurl").onchange = serverAbfragen;
+$("modellabfragen").onclick = serverAbfragen;
+$("modellwahl").onchange = zeigeModell;
+$("modellfrei").oninput = zeigeModell;
+
+function zeigeStt() {
+  if (!stt) return;
+  const art = $("sttwahl").value, eigen = art === "server";
+  $("sttfeld").hidden = !eigen;
+  $("sttinfo").textContent = eigen ? "Deine Aufnahmen bleiben im Heimnetz. Beim Speichern wird der Server mit einem Testsatz geprüft."
+    : art === "vosk" ? "Alles bleibt auf dem Pi. Beim ersten Mal werden etwa 45 MB geladen. Bei freien Fragen und Namen ungenauer als Groq."
+    : art === "lokal" ? "" : "Deine Aufnahmen gehen an diesen Anbieter.";
+  zeigeAenderungen();
+}
+$("sttwahl").onchange = () => { $("sttmeldung").className = "meldung"; zeigeStt(); };
+$("stturl").oninput = zeigeStt;
+
+/* ---------- Regler ---------- */
+let regler = null;
+const zahlText = (v, r) => r.art === "schalter" ? (v ? "an" : "aus")
+  : r.art === "auswahl" ? ((r.optionen.find((o) => o[0] === v) || [v, v])[1])
+  : `${String(v).replace(".", ",")}${r.einheit ? " " + r.einheit : ""}`;
+function reglerWert(r) {
+  const e = $("r-" + r.schluessel);
+  return r.art === "schalter" ? e.checked : r.art === "auswahl" ? e.value : r.art === "adresse" ? e.value.trim() : Number(e.value);
+}
+async function ladeRegler() {
+  const j = await api("/api/regler");
+  if (j.fehler) return;
+  regler = j.gruppen.flatMap((g) => g.regler);
+  const karten = j.gruppen.map((g) => [g, el("div", { className: "karte" }, el("h2", { textContent: g.titel }),
+    ...g.regler.map((r) => {
+      let eingabe;
+      if (r.art === "schalter") eingabe = el("input", { type: "checkbox", checked: !!r.wert });
+      else if (r.art === "auswahl") eingabe = el("select", {}, ...r.optionen.map(([w, t]) => el("option", { value: w, textContent: t, selected: w === r.wert })));
+      else if (r.art === "adresse") eingabe = el("input", { type: "text", value: r.wert, placeholder: r.platzhalter || "",
+                                                           autocapitalize: "off", autocomplete: "off", spellcheck: false });
+      else {
+        // Liegt ein eigener Wert nicht auf dem Raster, würde der Regler ihn sonst still verschieben
+        const raster = Math.abs((r.wert - r.min) / r.schritt - Math.round((r.wert - r.min) / r.schritt)) < 1e-6;
+        eingabe = el("input", { type: "range", min: r.min, max: r.max, step: raster ? r.schritt : "any", value: r.wert });
+      }
+      eingabe.id = "r-" + r.schluessel;
+      const wert = el("span", { className: "wert", textContent: r.art === "adresse" ? "" : zahlText(r.wert, r) });
+      eingabe.addEventListener(["zahl", "adresse"].includes(r.art) ? "input" : "change", () => {
+        if (r.art !== "adresse") wert.textContent = zahlText(reglerWert(r), r);
+        zeigeAenderungen();
+      });
+      const kopf = r.art === "schalter"
+        ? el("label", { className: "spreiz" }, el("span", {}, eingabe, " " + r.titel), wert)
+        : el("div", { className: "spreiz" }, el("span", { textContent: r.titel }), wert);
+      return el("div", { className: "regler", id: "regler-" + r.schluessel }, kopf, r.art === "schalter" ? "" : eingabe,
+                el("div", { className: "klein", textContent: r.text }));
+    }))]);
+  // Websuche gleich unter „Musik vom NAS“, der Rest darunter
+  $("reglerwebsuche").replaceChildren(...karten.filter(([g]) => g.titel.startsWith("Websuche")).map(([, k]) => k));
+  $("reglerkarten").replaceChildren(...karten.filter(([g]) => !g.titel.startsWith("Websuche")).map(([, k]) => k));
+  zeigeAenderungen();
+}
+function reglerAenderungen() {
+  const aus = {};
+  (regler || []).forEach((r) => {
+    const v = reglerWert(r), geaendert = r.art === "zahl" ? Math.abs(v - Number(r.wert)) > 1e-9 : v !== r.wert;
+    $("regler-" + r.schluessel).classList.toggle("geaendert", geaendert);
+    if (geaendert) aus[r.schluessel] = v;
+  });
+  return aus;
+}
+
+/* ---------- Alle Einstellungen gemeinsam speichern ---------- */
+const urlOhneStrich = (u) => u.trim().replace(/\/+$/, "");
+function aenderungen() {
+  const a = {};
+  if (modelle && !modelle.fehler) {
+    const w = gewaehlt("wakeword");
+    if (w.id && (w.id !== modelle.wakeword.aktiv || Number($("wwschwelle").value) !== modelle.wakeword.schwelle)) a.ww = w;
+    const s = gewaehlt("stimme"), eng = $("enginewahl").value;
+    if (s.id && (eng !== modelle.stimme.engine || s.id !== motor().aktiv
+                 || (eng === "server" && urlOhneStrich($("stimmeurl").value) !== motor().url))) a.stimme = s;
+  }
+  if (stt) {
+    const art = $("sttwahl").value;
+    if (art !== stt.aktiv || (art === "server" && urlOhneStrich($("stturl").value) !== stt.url)) a.stt = art;
+  }
+  if (sm) {
+    // Auch eine neue Serveradresse allein ist eine Änderung – früher ging sie verloren, wenn der neue Server
+    // (noch) keine Modellliste lieferte und deshalb kein Modell gewählt war.
+    const gehirn = $("gehirnwahl").value, modell = gewaehltesModell(), x = sm.aktiv;
+    if (gehirn !== x.gehirn || (modell && modell !== x.modell) || (gehirn === "lokal" && serverAdresse() !== x.url))
+      a.gehirn = { modell: modell || (gehirn === x.gehirn ? x.modell : "") };
+  }
+  const r = reglerAenderungen();
+  if (Object.keys(r).length) a.regler = r;
+  return a;
+}
+function zeigeAenderungen() {
+  const a = aenderungen();
+  [["ww", "karte-ww"], ["stt", "karte-stt"], ["gehirn", "karte-gehirn"], ["stimme", "karte-stimme"]]
+    .forEach(([k, id]) => $(id).classList.toggle("geaendert", k in a));
+  zeigeStand();
+}
+let speichertGerade = false;
+async function schrittAusfuehren(mid, anfrage) {
+  meldung(mid, { hinweis: "Speichere …" });
+  let j = await anfrage();
+  if (!j.fehler && (j.laeuft || (j.ok && j.hinweis === undefined))) j = await warteAufLaden();
+  meldung(mid, j.fehler ? j : { hinweis: j.hinweis || "Gespeichert." });
+  return !j.fehler;
+}
+/* ---------- Speichern: ein Knopf für die ganze Seite ---------- */
+/* Alles, was gerade ungespeichert ist – in der Reihenfolge, in der es gespeichert wird. config.yaml von Hand zuerst,
+   damit die gezielten Änderungen danach auf dem neuen Stand aufsetzen. */
+function offen() {
+  const liste = [];
+  const dazu = (name, neustart, laden, speichern, id = name) => liste.push({ id, name, neustart, laden, speichern });
+  if (configGeaendert()) dazu("config.yaml", true, ladeConfig, () => schrittAusfuehren("configmeldung",
+    () => api("/api/config", { text: $("configtext").value })));
+  const a = aenderungen();
+  if (a.regler) dazu(`${Object.keys(a.regler).length} Regler`, true, ladeRegler, () => schrittAusfuehren("reglermeldung",
+    () => api("/api/regler", { werte: a.regler })), "regler");
+  if (a.ww) dazu("Wake Word", true, ladeModelle, () => schrittAusfuehren("wwmeldung", () => api("/api/modelle", { art: "wakeword",
+    id: a.ww.id, aktion: a.ww.installiert ? "anwenden" : "laden", anwenden: true, schwelle: $("wwschwelle").value, neustart: false })));
+  if (a.stt) dazu("Spracherkennung", true, ladeStt, () => schrittAusfuehren("sttmeldung", () => api("/api/spracherkennung",
+    { anbieter: a.stt, url: $("stturl").value.trim(), neustart: false })));
+  if (a.gehirn) dazu("KI-Agent", true, ladeSprachmodell, () => schrittAusfuehren("modellmeldung", () => api("/api/sprachmodell",
+    { gehirn: $("gehirnwahl").value, modell: a.gehirn.modell, url: serverAdresse(), neustart: false })));
+  if (a.stimme) {
+    const s = a.stimme, daten = { art: "stimme", id: s.id, aktion: s.installiert ? "anwenden" : "laden", anwenden: true, neustart: false };
+    if ($("enginewahl").value === "server") daten.url = $("stimmeurl").value.trim();
+    dazu("Stimme", true, ladeModelle, () => schrittAusfuehren("stimmemeldung", () => api("/api/modelle", daten)));
+  }
+  if (szGeaendertSeitLaden()) dazu("Schnellzugriff", false, ladeSchnellzugriff, () => schrittAusfuehren("szmeldung",
+    () => api("/api/schnellzugriff", szZumStandard() ? { standard: true } : { befehle: szAusgabe() })));
+  const namen = Object.keys(env.neu);
+  if (namen.length) dazu(namen.length === 1 ? "Schlüssel " + namen[0] : namen.length + " Schlüssel", true, ladeEnv, async () => {
+    const fehler = [];
+    for (const n of namen) { const j = await api("/api/env", { name: n, wert: env.neu[n] }); if (j.fehler) fehler.push(`${n}: ${j.fehler}`); }
+    meldung("envmeldung", fehler.length ? { fehler: fehler.join("\n") } : { hinweis: "Schlüssel gespeichert." });
+    return !fehler.length;
+  }, "env");
+  return liste;
+}
+function zeigeStand() {
+  const liste = offen();
+  $("stand").textContent = speichertGerade ? "Speichere …"
+    : liste.length ? "Ungespeichert: " + liste.map((x) => x.name).join(", ") + "." : "Keine Änderungen.";
+  $("speichern").disabled = !liste.length || speichertGerade;
+}
+$("speichern").onclick = async () => {
+  const liste = offen(), gut = [], schlecht = [];
+  if (!liste.length) return;
+  speichertGerade = true; zeigeStand(); $("leistenmeldung").className = "meldung";
+  try {
+    for (const s of liste) ((await s.speichern().catch(() => false)) ? gut : schlecht).push(s);
+    // Neu laden, was gespeichert wurde (Fehlgeschlagenes bleibt zum Korrigieren stehen). Nach einer von Hand
+    // geänderten config.yaml kann sich alles geändert haben.
+    const laden = new Set(gut.map((s) => s.laden));
+    if (gut.some((s) => s.id === "config.yaml")) [ladeModelle, ladeStt, ladeSprachmodell, ladeRegler].forEach((f) => laden.add(f));
+    if (gut.length && !configGeaendert()) laden.add(ladeConfig);
+    speichertGerade = false;
+    await Promise.all([...laden].map((f) => f().catch(() => {})));
+    // Nachprüfen: Was gespeichert wurde, darf jetzt nicht mehr als geändert gelten
+    const noch = new Set(offen().map((x) => x.id));
+    const nicht = gut.filter((s) => noch.has(s.id));
+    const ok = gut.filter((s) => !noch.has(s.id));
+    let text = ok.length ? "Gespeichert: " + ok.map((s) => s.name).join(", ") + "." : "";
+    if (ok.some((s) => s.neustart)) {
+      const d = await api("/api/dienst", { aktion: "restart" });
+      text += d.ok ? " Der Assistent startet neu (etwa 30 Sekunden)." : " Neustart fehlgeschlagen: " + (d.ausgabe || d.fehler);
+    } else if (ok.length) text += " Kein Neustart nötig.";
+    if (nicht.length) text += (text ? "\n" : "") + "Nach dem Speichern trotzdem noch anders: " + nicht.map((s) => s.name).join(", ") + " – bitte prüfen.";
+    if (schlecht.length) text += (text ? "\n" : "") + "Nicht gespeichert: " + schlecht.map((s) => s.name).join(", ") + " – siehe Meldung auf der Seite.";
+    meldung("leistenmeldung", schlecht.length || nicht.length ? { fehler: text } : { hinweis: text });
+  } finally {
+    speichertGerade = false; zeigeStand();
+    setTimeout(() => ladeStatus().catch(() => {}), 3000);
+  }
+};
+const dienst = async (aktion, text) => {
+  const j = await api("/api/dienst", { aktion });
+  meldung("leistenmeldung", j.ok ? { hinweis: text } : { fehler: j.ausgabe || j.fehler });
+  setTimeout(() => ladeStatus().catch(() => {}), 1500);
+};
+$("neustart").onclick = () => {
+  if (offen().length && !confirm("Es gibt ungespeicherte Änderungen. Trotzdem neu starten (ohne sie)?")) return;
+  dienst("restart", "Der Assistent startet neu (etwa 30 Sekunden).");
+};
+$("dienststart").onclick = () => dienst("start", "Der Assistent startet (etwa 30 Sekunden).");
+$("dienststopp").onclick = () => {
+  if (confirm("Assistent stoppen? Er hört dann nicht mehr zu, bis du ihn wieder startest oder der Pi neu startet."))
+    dienst("stop", "Assistent gestoppt.");
+};
+
+/* ---------- Spracherkennung ---------- */
+let stt = null;
+async function ladeStt() {
+  const j = await api("/api/spracherkennung");
+  if (j.fehler) return meldung("sttmeldung", j);
+  stt = j;
+  if (![...$("sttwahl").options].some((o) => o.value === j.aktiv)) $("sttwahl").append(el("option", { value: j.aktiv, textContent: "Whisper auf dem Pi" }));
+  $("sttwahl").value = j.aktiv; $("stturl").value = j.url;
+  zeigeStt();
+}
 /* ---------- WLAN ---------- */
 function signal(n) { const s = el("span", { className: "signal" }); [25, 50, 70, 85].forEach((g, i) => s.append(el("i", { className: n >= g ? "an" : "", style: `height:${4 + i * 3}px` }))); return s; }
 let wlanZiel = "", wlanWarten = null;
@@ -640,12 +1264,147 @@ $("btkoppeln").onclick = async () => {
   zeigeCountdown(beenden ? 0 : j.sekunden || 0);
 };
 
+/* ---------- Handy-App ---------- */
+let appUhr = null, appAnzahl = 0;
+const zeitpunkt = (t) => t ? new Date(t * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "–";
+async function ladeGeraete() {
+  const g = (await api("/api/geraete")).geraete || [];
+  if (!$("appkopplung").hidden && g.length > appAnzahl) {   // gerade gekoppelt: Code nicht mehr zeigen
+    kopplungEnde(); meldung("appmeldung", { hinweis: `Gekoppelt: ${g[g.length - 1].name}` });
+  }
+  $("appliste").replaceChildren(...(g.length ? g.map((x) => {
+    const weg = el("button", { className: "knopf gefahr", textContent: "Entfernen" });
+    weg.onclick = async () => {
+      if (!confirm(`${x.name} entfernen? Die App muss danach neu gekoppelt werden.`)) return;
+      meldung("appmeldung", await api("/api/geraete", { entfernen: x.id }), `${x.name} entfernt.`); ladeGeraete();
+    };
+    return el("li", {}, el("span", { className: "name", textContent: x.name }),
+              el("span", { className: "klein", textContent: "zuletzt " + zeitpunkt(x.zuletzt) }), weg);
+  }) : [el("li", { className: "klein", textContent: "Noch kein Handy gekoppelt." })]));
+  return g;
+}
+function kopplungEnde() { clearInterval(appUhr); $("appkopplung").hidden = true; $("appcountdown").textContent = ""; $("appqr").replaceChildren(); }
+$("appkoppeln").onclick = async () => {
+  appAnzahl = (await ladeGeraete()).length;
+  const j = await api("/api/kopplung", {});
+  if (j.fehler) return meldung("appmeldung", j);
+  $("appmeldung").className = "meldung";
+  $("appqr").innerHTML = j.qr_svg;   // SVG vom eigenen Server (assistent/web/qr.py)
+  $("appadresse").textContent = j.adresse;
+  $("appcode").textContent = j.code.slice(0, 3) + " " + j.code.slice(3);
+  $("appkopplung").hidden = false;
+  let s = j.gueltig_s;
+  const zeigen = () => { $("appcountdown").textContent = `Code gilt noch ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} min`; };
+  clearInterval(appUhr); zeigen();
+  appUhr = setInterval(() => {
+    s--; zeigen();
+    if (s <= 0) { kopplungEnde(); meldung("appmeldung", { fehler: "Code abgelaufen – bei Bedarf neu erzeugen." }); }
+    else if (s % 3 === 0 && reiter === "system") ladeGeraete().catch(() => {});
+  }, 1000);
+};
+
+/* ---------- Schnellzugriff ---------- */
+const SZ_PFADE = {
+  licht: "M9,18h6M10,21h4M12,3a6,6 0 0 0 -3.5,10.9c0.6,0.5 1,1.2 1,2.1h5c0,-0.9 0.4,-1.6 1,-2.1A6,6 0 0 0 12,3z",
+  mond: "M21,13A9,9 0 1 1 11,3a7,7 0 0 0 10,10z",
+  timer: "M12,13m-8,0a8,8 0 1 0 16,0a8,8 0 1 0 -16,0M12,9v4l2.5,2M9,2h6",
+  wetter: "M17,18a5,5 0 0 0 0,-10 7,7 0 0 0 -13,3 4,4 0 0 0 1,7z",
+  sonne: "M12,12m-4,0a4,4 0 1 0 8,0a4,4 0 1 0 -8,0M12,2v2M12,20v2M2,12h2M20,12h2M5,5l1.5,1.5M17.5,17.5L19,19M5,19l1.5,-1.5M17.5,6.5L19,5",
+  musik: "M7,5h3a1,1 0 0 1 1,1v12a1,1 0 0 1 -1,1h-3a1,1 0 0 1 -1,-1v-12a1,1 0 0 1 1,-1zM14,5h3a1,1 0 0 1 1,1v12a1,1 0 0 1 -1,1h-3a1,1 0 0 1 -1,-1v-12a1,1 0 0 1 1,-1z",
+  einkauf: "M6,7h15l-2,8H8zM6,7L5,3H2M9,20m-1.4,0a1.4,1.4 0 1 0 2.8,0a1.4,1.4 0 1 0 -2.8,0M18,20m-1.4,0a1.4,1.4 0 1 0 2.8,0a1.4,1.4 0 1 0 -2.8,0",
+  "": "M5,3h3a2,2 0 0 1 2,2v3a2,2 0 0 1 -2,2h-3a2,2 0 0 1 -2,-2v-3a2,2 0 0 1 2,-2zM16,3h3a2,2 0 0 1 2,2v3a2,2 0 0 1 -2,2h-3a2,2 0 0 1 -2,-2v-3a2,2 0 0 1 2,-2zM5,14h3a2,2 0 0 1 2,2v3a2,2 0 0 1 -2,2h-3a2,2 0 0 1 -2,-2v-3a2,2 0 0 1 2,-2zM16,14h3a2,2 0 0 1 2,2v3a2,2 0 0 1 -2,2h-3a2,2 0 0 1 -2,-2v-3a2,2 0 0 1 2,-2z",
+};
+const SZ_NAMEN = { "": "Symbol: neutral", licht: "Licht", mond: "Mond", timer: "Timer", wetter: "Wetter", sonne: "Sonne", musik: "Musik", einkauf: "Einkauf" };
+const SZ_HOECHSTENS = 24;
+const sz = { liste: [], geladen: "[]", eigen: false, geraete: [], standard: [], zumStandard: false };
+function szSymbol(name) {
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+  s.setAttribute("viewBox", "0 0 24 24"); p.setAttribute("d", SZ_PFADE[name] || SZ_PFADE[""]); s.append(p); return s;
+}
+function szAusgabe() {   // so, wie es gespeichert wird
+  return sz.liste.map((b) => b.art === "geraet" ? { titel: b.titel.trim(), entity: b.entity.trim().toLowerCase(), symbol: b.symbol }
+                                                : { titel: b.titel.trim(), satz: b.satz.trim(), symbol: b.symbol });
+}
+const szJson = () => JSON.stringify(szAusgabe());
+async function ladeSchnellzugriff() {
+  const j = await api("/api/schnellzugriff");
+  if (j.fehler) return meldung("szmeldung", j);
+  sz.liste = (j.befehle || []).map((b) => ({ titel: b.titel, satz: b.satz || "", entity: b.entity || "",
+                                              symbol: b.symbol in SZ_NAMEN ? b.symbol : "", art: b.entity ? "geraet" : "satz" }));
+  sz.eigen = !!j.eigen; sz.geladen = szJson(); sz.zumStandard = false;
+  sz.standard = (j.standard || []).map((b) => ({ titel: b.titel, satz: b.satz || "", entity: b.entity || "",
+                                                 symbol: b.symbol in SZ_NAMEN ? b.symbol : "", art: b.entity ? "geraet" : "satz" }));
+  zeigeSchnellzugriff();
+  if (!sz.geraete.length) api("/api/schnellzugriff/geraete").then((g) => {
+    if (!g.geraete) return;
+    sz.geraete = g.geraete;
+    $("szgeraete").replaceChildren(...g.geraete.map((x) => el("option", { value: x.entity, label: x.bereich ? `${x.name} · ${x.bereich}` : x.name })));
+    szVorschau();
+  }).catch(() => {});
+}
+function szGeraetName(e) { const g = sz.geraete.find((x) => x.entity === e.trim().toLowerCase()); return g ? g.name : ""; }
+function szGeaendert() { szVorschau(); szStand(); }
+function zeigeSchnellzugriff() {
+  $("szliste").replaceChildren(...sz.liste.map(szEditor));
+  if (!sz.liste.length) $("szliste").append(el("div", { className: "klein", textContent: "Keine Kacheln. Die App zeigt dann nur die auf dem Handy angelegten." }));
+  $("szherkunft").textContent = sz.eigen ? "Eigene Liste aus config.yaml." : "Das sind die Standard-Kacheln – nach dem Speichern steht die Liste in config.yaml.";
+  $("szstandard").disabled = !sz.eigen || sz.zumStandard;
+  $("szneu").disabled = sz.liste.length >= SZ_HOECHSTENS;
+  szGeaendert();
+}
+function szEditor(b, i) {
+  const knopf = (text, titel, wenn, aus, art = "zweit") => {
+    const k = el("button", { className: `knopf ${art}`, textContent: text, title: titel, disabled: !!aus }); k.onclick = wenn; return k;
+  };
+  const tauschen = (j) => { [sz.liste[i], sz.liste[j]] = [sz.liste[j], sz.liste[i]]; zeigeSchnellzugriff(); };
+  const titel = el("input", { type: "text", value: b.titel, placeholder: "Titel, z. B. Gute Nacht", maxLength: 40 });
+  titel.oninput = () => { b.titel = titel.value; szGeaendert(); };
+  const symbol = el("select", { title: "Symbol" }, ...Object.entries(SZ_NAMEN).map(([w, t]) => el("option", { value: w, textContent: t })));
+  symbol.value = b.symbol; symbol.onchange = () => { b.symbol = symbol.value; szGeaendert(); };
+  const art = el("select", {}, el("option", { value: "satz", textContent: "Satz an die KI" }),
+                 el("option", { value: "geraet", textContent: "Gerät direkt umschalten" }));
+  art.value = b.art;
+  art.onchange = () => { b.art = art.value; if (b.art === "geraet" && !b.symbol) b.symbol = "licht"; zeigeSchnellzugriff(); };
+  const feld = b.art === "geraet"
+    ? el("input", { type: "text", value: b.entity, placeholder: "Gerät wählen oder eintippen, z. B. light.wohnzimmer", autocapitalize: "off", spellcheck: false })
+    : el("input", { type: "text", value: b.satz, placeholder: "Satz, z. B. Mach alle Lichter aus.", maxLength: 300 });
+  if (b.art === "geraet") feld.setAttribute("list", "szgeraete");
+  feld.oninput = () => { if (b.art === "geraet") b.entity = feld.value; else b.satz = feld.value; szGeaendert(); };
+  return el("div", { className: "szkachel" },
+    el("div", { className: "szzeile" }, titel, symbol,
+       knopf("↑", "weiter nach vorn", () => tauschen(i - 1), i === 0),
+       knopf("↓", "weiter nach hinten", () => tauschen(i + 1), i === sz.liste.length - 1),
+       knopf("✕", "Kachel entfernen", () => { sz.liste.splice(i, 1); zeigeSchnellzugriff(); }, false, "gefahr")),
+    el("div", { className: "szzeile" }, art, feld));
+}
+function szVorschau() {
+  const k = sz.liste.filter((b) => b.titel.trim()).map((b) => {
+    const unter = b.art === "geraet" ? (szGeraetName(b.entity) || b.entity.trim() || "Gerät fehlt") + " · umschalten" : (b.satz.trim() || "Satz fehlt");
+    return el("div", { className: "szvk" }, el("div", { className: "szsym" }, szSymbol(b.symbol)),
+              el("div", { className: "szvt", textContent: b.titel }), el("div", { className: "szvu", textContent: unter }));
+  });
+  $("szvorschau").replaceChildren(...(k.length ? k : [el("div", { className: "szvk leer", textContent: "Noch keine Kacheln." })]));
+}
+const szStandardJson = () => JSON.stringify(sz.standard.map((b) => b.art === "geraet"
+  ? { titel: b.titel.trim(), entity: b.entity.trim().toLowerCase(), symbol: b.symbol } : { titel: b.titel.trim(), satz: b.satz.trim(), symbol: b.symbol }));
+const szZumStandard = () => sz.zumStandard && szJson() === szStandardJson();   // eigenen Block aus config.yaml entfernen
+const szGeaendertSeitLaden = () => szJson() !== sz.geladen || (szZumStandard() && sz.eigen);
+function szStand() {
+  $("szstand").textContent = szGeaendertSeitLaden() ? (szZumStandard() ? "Standard-Kacheln – werden mit „Speichern“ übernommen."
+    : "Ungespeicherte Änderungen – „Speichern“ unten übernimmt sie.") : "Keine Änderungen.";
+  zeigeStand();
+}
+$("szneu").onclick = () => {
+  sz.liste.push({ titel: "", satz: "", entity: "", symbol: "", art: "satz" }); zeigeSchnellzugriff();
+  $("szliste").lastElementChild.querySelector("input").focus();
+};
+$("szstandard").onclick = () => {   // erst nur im Editor – „Speichern“ entfernt dann die eigene Liste aus config.yaml
+  sz.liste = sz.standard.map((b) => Object.assign({}, b)); sz.zumStandard = true;
+  zeigeSchnellzugriff();
+};
+window.addEventListener("beforeunload", (e) => { if (offen().length) e.preventDefault(); });
+
 /* ---------- System ---------- */
-document.querySelectorAll("[data-dienst]").forEach((b) => b.onclick = async () => {
-  const j = await api("/api/dienst", { aktion: b.dataset.dienst });
-  meldung("dienstmeldung", j.ok ? { hinweis: "Erledigt." } : { fehler: j.ausgabe || j.fehler });
-  setTimeout(ladeStatus, 1500);
-});
 $("updatestart").onclick = async () => {
   const f = $("updatedatei").files[0];
   if (!f) return meldung("updatemeldung", { fehler: "Erst die ZIP-Datei auswählen." });

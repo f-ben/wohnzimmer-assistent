@@ -6,14 +6,15 @@ reSpeaker XVF3800 mit LED-Ring.
 
 | Ordner | Für | Größe | Anleitung |
 |---|---|---|---|
-| `gehaeuse_cm4/` | **CM4 auf Waveshare CM4-NANO** + XVF3800 + Visaton FRS 5 X | Ø 131 × 87 mm | [gehaeuse_cm4/ANLEITUNG.md](gehaeuse_cm4/ANLEITUNG.md) |
+| `gehaeuse_cm4/d118/` | **CM4 auf Waveshare CM4-NANO** + XVF3800 + Visaton FRS 5 X, USB-C per FPC-Flachbandkabel | Ø 118 × 87 mm | [gehaeuse_cm4/d118/ANLEITUNG.md](gehaeuse_cm4/d118/ANLEITUNG.md) |
+| `gehaeuse_cm4/d131/` | wie oben, erster Entwurf für einen normalen gewinkelten USB-C-Stecker | Ø 131 × 87 mm | [gehaeuse_cm4/d131/ANLEITUNG.md](gehaeuse_cm4/d131/ANLEITUNG.md) |
 | `gehaeuse_pi5/` | Raspberry Pi 5 + XVF3800 + Visaton FRS 5 X | Ø 140 × 138 mm | [gehaeuse_pi5/ANLEITUNG.md](gehaeuse_pi5/ANLEITUNG.md) |
 
 Jeder Ordner enthält:
 
 | Datei | Inhalt |
 |---|---|
-| `stl/` | fünf Druckteile: Fuß, Körper, Trennplatte, Deckel, Klemme (3×) |
+| `stl/` | fünf Druckteile: Fuß, Körper, Trennplatte, Deckel, Klemme (3×); beim CM4-Gehäuse zusätzlich `4_deckel_grosse_loecher.stl` und `4_deckel_sehr_grosse_loecher.stl` als Alternativen zum Deckel |
 | `bilder/` | Vorschau: zusammengebaut, Schnitt, Explosion, Druckteile |
 | `gehaeuse.py` | Maße oben als Parameter, erzeugt `stl/` |
 | `pruefen.py` | prüft jede STL wie ein Slicer: geschlossen, ein Körper, jede 0,2-mm-Schicht gefüllt (= massiv, nicht hohl) |

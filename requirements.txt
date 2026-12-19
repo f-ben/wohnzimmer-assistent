@@ -3,12 +3,15 @@ numpy>=1.26
 sounddevice>=0.4.6
 webrtcvad-wheels>=2.0.14
 piper-tts>=1.3.0
+vosk>=0.3.45      # Spracherkennung auf dem Pi (stt.anbieter: vosk)
+ptts>=0.8.5        # Phonon (zweite Sprachausgabe)
 onnxruntime>=1.18
 httpx>=0.27
 pyyaml>=6.0
 python-dotenv>=1.0
 pyusb>=1.2
 ddgs>=9.0          # Websuche über DuckDuckGo für das lokale Gehirn
+tinytag>=2.0       # Tags der Musik vom NAS lesen (reines Python, MIT); abgespielt wird mit mpv (apt)
 # openWakeWord wird von install.sh mit --no-deps installiert (seine tflite-Abhängigkeit
 # gibt es für aktuelles Python auf dem Pi nicht; wir nutzen ONNX). Dafür braucht es:
 tqdm

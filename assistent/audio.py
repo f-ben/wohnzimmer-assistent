@@ -223,6 +223,16 @@ def ton_ende(rate: int) -> np.ndarray:
     return np.concatenate([_ton(rate, 988, 0.08, 0.25), _ton(rate, 659, 0.14, 0.25)])
 
 
+def ton_verstanden(rate: int) -> np.ndarray:
+    """Leiser, kurzer Ton sofort nach dem Ende der Aufnahme: „Hab dich gehört, ich denke.“"""
+    return _ton(rate, 880, 0.06, pegel=0.15)
+
+
+def ton_bestaetigung(rate: int) -> np.ndarray:
+    """"Erledigt" nach einer Smart-Home-Aktion, statt eines gesprochenen Satzes."""
+    return np.concatenate([_ton(rate, 1047, 0.07, 0.3), _stille(rate, 0.03), _ton(rate, 1568, 0.11, 0.3)])
+
+
 def ton_fehler(rate: int) -> np.ndarray:
     return np.concatenate([_ton(rate, 330, 0.15), _stille(rate, 0.05), _ton(rate, 262, 0.25)])
 

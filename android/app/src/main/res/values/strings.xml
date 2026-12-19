@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wohnzimmer</string>
+    <string name="widget_liste_beschreibung">Schnellzugriff als Liste – antippen führt den Befehl aus</string>
+    <string name="widget_kacheln_beschreibung">Schnellzugriff als Kacheln – ein oder zwei nebeneinander, je nach Breite</string>
+    <string name="widget_beschreibung">Einkaufsliste – antippen zum Abhaken, auch offline</string>
+</resources>

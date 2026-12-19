@@ -15,9 +15,11 @@
 | `assistent/pv.py` | PV-Überschuss: `schwellen_check` (Alexa-Port) und Prognose mit Open-Meteo |
 | `assistent/bt.py` | `Bluetooth`: Handy-Kopplung (sichtbar machen, Agent, vertrauen), Geräte, AVRCP Pause/Weiter |
 | `assistent/audioweg.py` | `Audioweg` (PipeWire): Ausgaben aus `pw-dump`, Boxen suchen/koppeln/verbinden, `wpctl set-default`, Diagnose, Wachhund |
-| `assistent/steuerung.py` | interne HTTP-Schnittstelle auf 127.0.0.1 (`/zustand`, `/sagen`) für das Webinterface |
+| `assistent/steuerung.py` | interne HTTP-Schnittstelle auf 127.0.0.1 für das Webinterface: `/zustand`, `/sagen`; für die Handy-App `/fragen` (Streaming, eigenes App-Gehirn mit eigenem Verlauf), `/einkauf`, `/hoeren`, `/vergessen`, `/appstatus` |
+| `assistent/musik.py` | `Musik`: Abspielliste, Steuern (weiter, zurück, lauter …), Pause während des Gesprächs, Wachhund; `Mpv`: mpv-Prozess über JSON-IPC |
+| `assistent/bibliothek.py` | `Bibliothek`: Musiksammlung einlesen (tinytag → SQLite `daten/musik.db`), Suche nach Künstler, Album, Titel, Playlist |
 | `assistent/leds.py` | LED-Ring der XVF3800 per USB (pyusb) |
-| `assistent/web/` | Webinterface: `server.py` (HTTP, Anmeldung, API), `system.py` (Status, Dienste, Logs), `netz.py` (nmcli, Hotspot), `modelle.py` (Wake Word/Stimme, Downloads), `probe.py`, `aktualisieren.py` (ZIP-Update), `seite.html` (eine Datei, kein Build) |
+| `assistent/web/` | Webinterface: `server.py` (HTTP, Anmeldung, API), `system.py` (Status, Dienste, Logs), `netz.py` (nmcli, Hotspot), `modelle.py` (Wake Word/Stimme, Downloads), `probe.py`, `aktualisieren.py` (ZIP-Update), `musikquelle.py` (Musik-Freigabe über den sudo-Helfer einhängen), `seite.html` (eine Datei, kein Build) |
 
 Systemprogramme werden immer über eine **austauschbare `run`/`ausfuehren`-Funktion** aufgerufen
 (`systemctl`, `nmcli`, `bluetoothctl`, `pw-dump`, `wpctl` …) – so lassen sie sich in Tests nachbauen.
@@ -73,6 +75,8 @@ nicht im Verlauf gespeichert. Claude-Variante analog mit dem Anthropic-SDK und s
 
 - `assistent.service` – der Assistent (`Nice=-5`).
 - `assistent-web.service` – Webinterface, eigener Prozess, spricht mit dem Assistenten über 127.0.0.1:8766.
+- `mpv` – nur solange Musik läuft, Kindprozess des Assistenten (Socket `daten/mpv.sock`).
+- `mnt-musik.automount` – hängt die Musik-Freigabe bei Bedarf nach `/mnt/musik` ein (nur lesend).
 - Mit PipeWire: Nutzer-Dienste `pipewire`, `wireplumber` (linger), System-Dienste `bluetooth`, `bt-agent`;
   Drop-ins setzen `XDG_RUNTIME_DIR`.
 
@@ -81,9 +85,11 @@ nicht im Verlauf gespeichert. Claude-Variante analog mit dem Anthropic-SDK und s
 | Dienst | Wofür | Schlüssel |
 |---|---|---|
 | Groq / OpenAI | Spracherkennung | `GROQ_API_KEY` / `OPENAI_API_KEY` |
+| OpenAI | Gehirn (openai) | `OPENAI_API_KEY` |
 | Anthropic | Gehirn (claude) | `ANTHROPIC_API_KEY` |
 | eigener Server | Gehirn (lokal) | optional `LOKAL_API_KEY` |
 | Open-Meteo | Wetter, Einstrahlung | – |
 | DuckDuckGo (ddgs) / SearXNG | Websuche (lokal) | – |
 | Home Assistant | Smart Home, Einkaufsliste, PV | `HA_TOKEN` |
+| NAS (SMB) | Musik | Benutzer/Passwort im Webinterface (liegt in `/etc/assistent`) |
 | Hugging Face / GitHub | Stimmen / Wake Words herunterladen | – |
