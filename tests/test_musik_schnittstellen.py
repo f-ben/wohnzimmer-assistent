@@ -356,18 +356,23 @@ def test_lautstaerke_bei_laufender_musik_gilt_der_musik(tmp_path):
     w.ausfuehren("musik_abspielen", {"suche": "Queen"})
     assert w.ausfuehren("lautstaerke_setzen", {"prozent": 50}) == "Musik auf 50 Prozent."
     assert w._musik.lautstaerke == 50 and w.lautsprecher.lautstaerke == 70
-    # ausdrücklich die Stimme
-    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 30, "fuer": "stimme"}) == "Lautstärke der Stimme jetzt 30 Prozent."
-    assert w.lautsprecher.lautstaerke == 30
-    # ohne Musik wie früher die Stimme
+    # Log 15:40: lautstaerke_setzen({"fuer":"stimme","prozent":10}) bei laufender Musik → „Deine Stimmlautstärke ist
+    # jetzt 10 Prozent“. Eine Wahl „fuer“ gibt es nicht mehr; was die KI trotzdem schickt, ändert nichts.
+    assert "fuer" not in json.dumps([d for d in w.definitionen() if d["name"] == "lautstaerke_setzen"])
+    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 10, "fuer": "stimme"}) == "Musik auf 10 Prozent."
+    assert w.lautsprecher.lautstaerke == 70
+    # auch pausierte Musik zählt
+    w.ausfuehren("musik_steuern", {"aktion": "pause"})
+    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 30}) == "Musik auf 30 Prozent."
+    # ohne Musik wie früher die Sprachausgabe
     w.ausfuehren("musik_steuern", {"aktion": "stopp"})
-    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 40}) == "Lautstärke der Stimme jetzt 40 Prozent."
-    assert "Lautstärke der Stimme: 40 Prozent." in w.kontext()
+    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 40}) == "Lautstärke jetzt 40 Prozent."
+    assert w.lautsprecher.lautstaerke == 40 and "Lautstärke: 40 Prozent." in w.kontext()
 
 
 def test_lautstaerke_ohne_musik_einrichtung(tmp_path):
     w = Werkzeuge(_cfg(tmp_path), ansage=lambda t: None, lautsprecher=LautsprecherAttrappe())
-    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 20, "fuer": "musik"}) == "Lautstärke der Stimme jetzt 20 Prozent."
+    assert w.ausfuehren("lautstaerke_setzen", {"prozent": 20, "fuer": "musik"}) == "Lautstärke jetzt 20 Prozent."
     assert w._musik is None
 
 
@@ -377,3 +382,10 @@ def test_suche_auto_heisst_zufall(tmp_path):
     assert w.ausfuehren("musik_abspielen", {"suche": "auto", "art": "auto"}).startswith("Spiele Zufallsmusik")
     assert w.ausfuehren("musik_abspielen", {"suche": "alles", "art": "alles"}).startswith("Spiele Zufallsmusik")
     assert w.ausfuehren("musik_abspielen", {"suche": "Queen", "art": "auto"}).startswith("Spiele Musik von Queen")
+
+
+def test_systemprompt_spiel_musik_ohne_rueckfrage():
+    """Log 15:39: „Spiel Musik“ → „Was soll ich dir denn spielen?“ statt Zufallsmusik."""
+    from assistent.gehirn import MUSIK_HINWEIS
+
+    assert '"Spiel Musik"' in MUSIK_HINWEIS and 'art "alles"' in MUSIK_HINWEIS and "nicht nachfragen" in MUSIK_HINWEIS

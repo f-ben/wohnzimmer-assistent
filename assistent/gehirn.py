@@ -61,7 +61,8 @@ SMARTHOME_HINWEIS = """
 
 MUSIK_HINWEIS = """Musik:
 - Musik aus der eigenen Sammlung spielst du mit "musik_abspielen" (Künstler, Album, Titel, Playlist oder "alles" für Zufall). Gesteuert wird sie mit "musik_steuern": "nächstes Lied", "Pause", "weiter", "stopp", "das letzte Lied nochmal" (vorheriges), "lauter", "was läuft gerade?".
-- Läuft Musik (siehe "Stand jetzt"), meinen "lauter" und "leiser" die Musik, nicht deine Stimme.
+- "Spiel Musik", "mach Musik an" ohne Wunsch: sofort "musik_abspielen" mit art "alles" (Zufall), nicht nachfragen.
+- Läuft Musik (siehe "Stand jetzt"), meinen "lauter", "leiser" und jede Lautstärke-Angabe die Musik.
 - "Musik aus", "Pause", "stopp", "halt die Musik an", "nächstes Lied" betreffen immer diese eigene Musik: nimm "musik_steuern", nie "smarthome_befehl" – außer es ist ausdrücklich ein anderes Gerät genannt (z. B. "der Fernseher"). Auch ein einzelnes "Stopp" oder "Pause", während Musik läuft, heißt "musik_steuern".
 - Zum Steuern rufst du das Werkzeug sofort auf, ohne vorher etwas zu sagen. Nach "musik_abspielen" sag nur kurz, was jetzt läuft ("Okay, Queen."). Findet es nichts, sag das ehrlich."""
 
