@@ -162,7 +162,7 @@ Einstellungen → Musik vom NAS eintragen; das Passwort steht dann nur in `/etc/
 | `schritt` | 10 | „lauter“/„leiser“ um so viele Prozentpunkte |
 | `beim_sprechen` | pausieren | `pausieren` \| `leiser` \| `aus` – solange der Assistent zuhört oder spricht |
 | `leiser_prozent` | 30 | nur `leiser`: so viel der Lautstärke bleibt |
-| `einlesen_stunden` | 24 | Sammlung so oft neu einlesen (0 = nur per Knopf) |
+| `einlesen_stunden` | 1 | Sammlung so oft neu einlesen, gelesen werden nur neue oder geänderte Dateien (0 = nur per Knopf) |
 | `max_titel` | 500 | höchstens so viele Titel in einer Abspielliste |
 | `mpv_optionen` | [] | zusätzliche Optionen für mpv, z. B. `["--replaygain=album"]` |
 

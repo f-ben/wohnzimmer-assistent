@@ -526,10 +526,10 @@ class Musik:
                     self._leer_seit = None
             else:
                 self._leer_seit = None
-        stunden = float(self.m.get("einlesen_stunden", 24) or 0)
+        stunden = float(self.m.get("einlesen_stunden", 1) or 0)
         info = self.bibliothek.info()
-        if stunden > 0 and self.ordner.is_dir() and not info["laeuft"] \
-                and time.time() - info["eingelesen_um"] > stunden * 3600:
+        faellig = stunden > 0 and time.time() - info["eingelesen_um"] > stunden * 3600
+        if self.ordner.is_dir() and not info["laeuft"] and (faellig or self.bibliothek.veraltet()):
             self.bibliothek.im_hintergrund_einlesen()
 
     def beenden(self):

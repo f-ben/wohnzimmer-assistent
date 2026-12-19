@@ -76,14 +76,40 @@ def tags_tinytag(pfad: str) -> dict:
             "nummer": _zahl(t.track), "cd": _zahl(t.disc), "dauer": float(t.duration or 0)}
 
 
+# Version der Auswertung: ändert sie sich, liest der Pi die ganze Sammlung einmal neu ein (sonst nur Neues)
+AUSWERTUNG_VERSION = 2
+
+_TRENNER = re.compile(r"\s+[-–—]\s+")
+_NUMMER = re.compile(r"^\s*(\d{1,3})(\s*[._-]\s*|\s+)(.+)$")
+
+
+def kuenstler_und_titel(text: str) -> tuple[str, str] | None:
+    """'Police - So Lonely' → ('Police', 'So Lonely'); ohne „ - “ (mit Leerzeichen drumherum) None."""
+    teile = _TRENNER.split(str(text or "").strip(), maxsplit=1)
+    if len(teile) == 2 and teile[0].strip() and teile[1].strip():
+        return teile[0].strip(), teile[1].strip()
+    return None
+
+
+def _ohne_nummer(name: str) -> tuple[int, str]:
+    """'01 Inside Out' → (1, 'Inside Out'); '2 Unlimited - No Limit' bleibt (eine Ziffer nur mit . _ - dahinter)."""
+    m = _NUMMER.match(name)
+    if m and (len(m.group(1)) >= 2 or m.group(2).strip()):
+        return int(m.group(1)), m.group(3).strip()
+    return 0, name.strip()
+
+
 def _aus_pfad(rel: str) -> dict:
-    """Ohne Tags: Künstler/Album/01 Titel.mp3 → was der Pfad hergibt."""
+    """Ohne Tags: was der Pfad hergibt. „Künstler - Titel.mp3“ im Dateinamen geht vor der Ordnerstruktur
+    Künstler/Album/01 Titel.mp3 – viele Sammlungen (z. B. aus dem Netz geladen) liegen so in einem Ordner."""
     teile = Path(rel).parts
-    name = Path(rel).stem
-    m = re.match(r"^\s*(\d{1,3})[\s._-]+(.*)$", name)
-    nummer, titel = (int(m.group(1)), m.group(2)) if m else (0, name)
-    return {"kuenstler": teile[-3] if len(teile) >= 3 else "", "album": teile[-2] if len(teile) >= 2 else "",
-            "titel": titel.strip(), "nummer": nummer, "cd": 0, "dauer": 0.0}
+    nummer, titel = _ohne_nummer(Path(rel).stem)
+    kuenstler = teile[-3] if len(teile) >= 3 else ""
+    kt = kuenstler_und_titel(titel)
+    if kt:
+        kuenstler, titel = kt
+    return {"kuenstler": kuenstler, "album": teile[-2] if len(teile) >= 2 else "",
+            "titel": titel, "nummer": nummer, "cd": 0, "dauer": 0.0}
 
 
 class Bibliothek:
@@ -112,6 +138,14 @@ class Bibliothek:
         return {"titel": n, "listen": listen, "eingelesen_um": float(werte.get("eingelesen_um") or 0),
                 "dauer_s": float(werte.get("dauer_s") or 0), **self.status}
 
+    def veraltet(self) -> bool:
+        """Mit einer älteren Auswertung eingelesen (z. B. vor „Künstler aus dem Dateinamen“)? Dann neu einlesen."""
+        with self._lock:
+            if not self._db.execute("SELECT 1 FROM titel LIMIT 1").fetchone():
+                return False
+            v = self._db.execute("SELECT wert FROM info WHERE schluessel = 'version'").fetchone()
+        return (v[0] if v else None) != str(AUSWERTUNG_VERSION)
+
     def anzahl(self) -> int:
         with self._lock:
             return self._db.execute("SELECT COUNT(*) FROM titel").fetchone()[0]
@@ -135,7 +169,9 @@ class Bibliothek:
             with self._lock:
                 # fortlaufend statt Uhrzeit: zwei Läufe in derselben Sekunde müssen sich unterscheiden
                 lauf = int(self._db.execute("SELECT COALESCE(MAX(lauf), 0) FROM titel").fetchone()[0]) + 1
-                bekannt = {r["pfad"]: (r["mtime"], r["groesse"])
+                version = self._db.execute("SELECT wert FROM info WHERE schluessel = 'version'").fetchone()
+                bekannt = {} if (version or [None])[0] != str(AUSWERTUNG_VERSION) else {
+                           r["pfad"]: (r["mtime"], r["groesse"])
                            for r in self._db.execute("SELECT pfad, mtime, groesse FROM titel")}
             stapel: list[tuple] = []
             gesehen: list[str] = []
@@ -165,7 +201,8 @@ class Bibliothek:
                 self._db.execute("DELETE FROM titel WHERE lauf != ?", (lauf,))
                 self._db.execute("DELETE FROM listen")
                 self._db.executemany("INSERT OR REPLACE INTO listen VALUES (?, ?, ?, ?)", listen)
-                for k, v in (("eingelesen_um", self._zeit()), ("dauer_s", round(self._zeit() - start, 1))):
+                for k, v in (("eingelesen_um", self._zeit()), ("dauer_s", round(self._zeit() - start, 1)),
+                             ("version", AUSWERTUNG_VERSION)):
                     self._db.execute("INSERT OR REPLACE INTO info VALUES (?, ?)", (k, str(v)))
             log.info("Musik eingelesen: %d Titel (%d neu/geändert), %d Listen in %.0f s", self.anzahl(),
                      self.status["neu"], len(listen), self._zeit() - start)
@@ -195,6 +232,10 @@ class Bibliothek:
         try:
             tags = self._tags(str(self.ordner / rel))
             daten.update({k: v for k, v in tags.items() if v})
+            # Titel-Tag „Police - So Lonely“ ohne Künstler-Tag: den Künstler daraus nehmen
+            kt = None if tags.get("kuenstler") else kuenstler_und_titel(daten["titel"])
+            if kt:
+                daten["kuenstler"], daten["titel"] = kt
         except Exception as e:  # noqa: BLE001 – kaputte Datei: nur der Pfad zählt
             log.debug("Tags von %s nicht lesbar: %s", rel, e)
         alles = normalisieren(" ".join([daten["kuenstler"], daten["album"], daten["titel"], rel]))

@@ -67,9 +67,13 @@ per Sprache gesteuert wurde. Offline (außerhalb des Heimnetzes ohne Tunnel) geh
 
 - Eingelesen werden `.mp3 .ogg .oga .opus .flac .m4a .aac .wav .wma` und Playlists `.m3u .m3u8`. Ordner, die mit
   `.`, `@` oder `#` beginnen (z. B. `@eaDir` von Synology, `#recycle`), werden übersprungen.
-- Künstler, Album, Titel und Nummer kommen aus den Tags (tinytag). Fehlen sie, gilt der Pfad
-  `Künstler/Album/01 Titel.mp3`.
-- Das Verzeichnis liegt in `daten/musik.db` (SQLite). Neu eingelesen wird alle `musik.einlesen_stunden` (Standard 24),
+- Künstler, Album, Titel und Nummer kommen aus den Tags (tinytag). Fehlen sie, gilt der Dateiname
+  `Künstler - Titel.mp3` (auch mit Nummer davor, z. B. `07 - Queen - Bohemian Rhapsody.mp3`; getrennt wird nur an
+  „ - “ mit Leerzeichen), sonst der Pfad `Künstler/Album/01 Titel.mp3`. Ein Titel-Tag „Police - So Lonely“ ohne
+  Künstler-Tag wird genauso aufgeteilt.
+- Ändert sich diese Auswertung mit einem Update, liest der Pi die ganze Sammlung einmal von selbst neu ein
+  (innerhalb einer Minute nach dem Start, bei 365 Titeln etwa 4 Minuten).
+- Das Verzeichnis liegt in `daten/musik.db` (SQLite). Neu eingelesen wird alle `musik.einlesen_stunden` (Standard 1),
   dabei werden nur neue oder geänderte Dateien gelesen. Sofort geht es mit **Jetzt einlesen** im Webinterface.
 - Die Suche vergleicht Wortanfänge ohne Groß-/Kleinschreibung und Umlaute („aerzte“ findet „Ärzte“). Füllwörter wie
   „das Album“ oder „von“ werden notfalls weggelassen.

@@ -5,6 +5,7 @@ import json
 import random
 import socket
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -529,3 +530,94 @@ def test_stoppwort_ohne_musik(musik):
     assert not musik.stoppwort()
     musik.assistent_fertig()
     assert not musik.mpv.an
+
+
+# ---------------------------------------------------------------- Künstler aus dem Dateinamen (Log vom 19.12.2026)
+
+@pytest.mark.parametrize("pfad, kuenstler, titel, nummer", [
+    # ohne Tags hieß das „So Lonely von Auto“ – „Auto“ ist nur der Ordner
+    ("Auto/Police - So Lonely.mp3", "Police", "So Lonely", 0),
+    ("MusikFJ/Manfred Mann's Earth Band - Blinded by the Light.mp3", "Manfred Mann's Earth Band", "Blinded by the Light", 0),
+    ("Auto/The Prodigy - Breathe (Zeds Dead Remix).mp3", "The Prodigy", "Breathe (Zeds Dead Remix)", 0),
+    ("Auto/Sammlung/07 - Queen – Bohemian Rhapsody.mp3", "Queen", "Bohemian Rhapsody", 7),
+    ("Rock/2 Unlimited - No Limit.mp3", "2 Unlimited", "No Limit", 0),          # Bandname, keine Titelnummer
+    ("Queen/Innuendo/03 Headlong.mp3", "Queen", "Headlong", 3),                 # ohne „ - “: Ordnerstruktur wie bisher
+    ("Auto/AC-DC/Thunderstruck.mp3", "Auto", "Thunderstruck", 0),               # „-“ ohne Leerzeichen trennt nicht
+])
+def test_kuenstler_aus_dem_dateinamen(pfad, kuenstler, titel, nummer):
+    d = _aus_pfad(pfad)
+    assert (d["kuenstler"], d["titel"], d["nummer"]) == (kuenstler, titel, nummer)
+
+
+def test_kuenstler_aus_dem_titel_tag(tmp_path):
+    """Titel-Tag „Police - So Lonely“ ohne Künstler-Tag (typisch für Dateien aus dem Netz)."""
+    ordner = tmp_path / "m"
+    dateien = {"Auto/track1.mp3": {"titel": "Police - So Lonely"},
+               "Auto/track2.mp3": {"titel": "Message in a Bottle", "kuenstler": "The Police - Live"},
+               "Auto/track3.mp3": {"titel": "Roxanne"}}
+    _anlegen(ordner, dateien)
+
+    def lesen(pfad):
+        return dateien[Path(pfad).relative_to(ordner).as_posix()]
+
+    b = Bibliothek(ordner, tmp_path / "db", tags_lesen=lesen)
+    b.einlesen()
+    titel = {t["titel"]: t["kuenstler"] for t in b.durchsuchen("auto")["titel"]}
+    assert titel == {"So Lonely": "Police", "Message in a Bottle": "The Police - Live", "Roxanne": ""}
+    assert b.suchen("Police", "kuenstler")["name"] == "Police"
+    b.schliessen()
+
+
+def test_neue_auswertung_liest_alles_neu(tmp_path):
+    """Nach dem Update muss die vorhandene Sammlung einmal ganz neu gelesen werden, sonst bliebe „… von Auto“."""
+    import assistent.bibliothek as bibmodul
+
+    ordner = tmp_path / "m"
+    _anlegen(ordner)
+    gelesen = []
+    lesen = _tags_aus(SAMMLUNG)
+    b = Bibliothek(ordner, tmp_path / "db", tags_lesen=lambda p: gelesen.append(p) or lesen(p))
+    b.einlesen()
+    assert not b.veraltet() and len(gelesen) == 9
+    with b._lock, b._db:                                  # Stand von vor dem Update: andere Version
+        b._db.execute("UPDATE info SET wert = '1' WHERE schluessel = 'version'")
+    assert b.veraltet()
+    gelesen.clear()
+    b.einlesen()
+    assert len(gelesen) == 9 and not b.veraltet()
+    gelesen.clear()
+    b.einlesen()
+    assert gelesen == []                                  # danach wieder nur Neues
+    assert bibmodul.AUSWERTUNG_VERSION >= 2
+    b.schliessen()
+
+
+def test_wachhund_liest_veraltete_sammlung_neu(musik):
+    gestartet = []
+    musik.bibliothek.im_hintergrund_einlesen = lambda: gestartet.append(1) or True
+    musik.m["einlesen_stunden"] = 0                       # sonst wäre es nur „fällig“, nicht „veraltet“
+    musik.pruefen()
+    assert gestartet == []
+    with musik.bibliothek._lock, musik.bibliothek._db:
+        musik.bibliothek._db.execute("DELETE FROM info WHERE schluessel = 'version'")
+    musik.pruefen()
+    assert gestartet == [1]
+
+
+def test_standard_stuendlich_einlesen(musik):
+    """Ben, 19.12.2026: bei einer Neuinstallation jede Stunde nach neuen Liedern schauen."""
+    import time as zeit
+
+    from assistent.config import STANDARD
+
+    assert STANDARD["musik"]["einlesen_stunden"] == 1
+    musik.m.pop("einlesen_stunden", None)                 # Standard des Moduls, falls der Schlüssel fehlt
+    gestartet = []
+    musik.bibliothek.im_hintergrund_einlesen = lambda: gestartet.append(1) or True
+    musik.pruefen()
+    assert gestartet == []                                # gerade erst eingelesen
+    with musik.bibliothek._lock, musik.bibliothek._db:
+        musik.bibliothek._db.execute("UPDATE info SET wert = ? WHERE schluessel = 'eingelesen_um'",
+                                     (str(zeit.time() - 3700),))
+    musik.pruefen()
+    assert gestartet == [1]
