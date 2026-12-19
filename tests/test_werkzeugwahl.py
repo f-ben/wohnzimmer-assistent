@@ -356,3 +356,57 @@ def test_grosses_modell_mehrere_aufrufe_in_einer_runde(cfg):
                                  _text("Gemerkt.")], modell="Qwen4-35B-NVFP4", werkzeuge="nativ")
     g.fragen("Merk dir A und B", lambda t: None)
     assert w.notizen() == ["A", "B"] and len(api.anfragen) == 2
+
+
+# ---------------------------------------------------------------- Log 20.12.2026 00:02–00:03 (SmolLM3)
+
+def test_einwand_loescht_nichts_von_der_einkaufsliste(cfg):
+    """„im rezept … steht 100g zucker aber du hast nur 90g auf die liste gesetzt“ → die Werkzeugwahl nahm
+    einkaufsliste_entfernen, der Zucker war weg. Jetzt: keine erzwungene Wahl, die Antwort des Modells geht durch."""
+    g, api, w, _ = _gehirn(cfg, [_text("Das stimmt, im Rezept stehen 100 g Zucker. Das war mein Fehler."),
+                                 _json_antwort({"werkzeug": "einkaufsliste_entfernen",
+                                                "argumente": {"artikel": ["100g zucker"]}})])
+    w.einkaufsliste().hinzufuegen(["Zucker", "Eier"])
+    gesagt = []
+    g.fragen("im rezept von familienkost.de steht 100g zucker aber du hast nur 90g auf die liste gesetzt",
+             gesagt.append)
+    assert "".join(gesagt) == "Das stimmt, im Rezept stehen 100 g Zucker. Das war mein Fehler."
+    assert len(api.anfragen) == 1 and "Zucker" in w.einkaufsliste().anzeigen()["artikel"]
+
+
+def test_wieso_frage_ohne_erzwungene_werkzeugwahl(cfg):
+    g, api, w, _ = _gehirn(cfg, [_text("Die Mengen habe ich aus dem Auszug geschätzt.")])
+    gesagt = []
+    g.fragen("wieso unterscheiden sich diese zutaten von dem verlinkten rezept", gesagt.append)
+    assert "".join(gesagt) == "Die Mengen habe ich aus dem Auszug geschätzt." and len(api.anfragen) == 1
+
+
+def test_loeschen_wird_nie_erzwungen(cfg):
+    """Auch ohne Einwand: die Werkzeugwahl darf nichts löschen, sie rät aus einem einzelnen Satz."""
+    from assistent.gehirn import NICHT_ERZWINGEN
+
+    g, *_ = _gehirn(cfg, [])
+    kandidaten = {d["name"] for d in g._kandidaten("zucker einkaufsliste")}
+    assert "einkaufsliste_hinzufuegen" in kandidaten and not kandidaten & NICHT_ERZWINGEN
+
+
+def test_frage_darf_nachschauen_lassen_aber_nichts_veraendern(cfg):
+    from assistent.werkzeuge import AKTIONEN
+
+    g, *_ = _gehirn(cfg, [])
+    kandidaten = {d["name"] for d in g._kandidaten("Was steht auf der Einkaufsliste?")}
+    assert "einkaufsliste_anzeigen" in kandidaten and not kandidaten & AKTIONEN
+    # ein höflicher Auftrag ist keine Frage
+    assert "einkaufsliste_hinzufuegen" in {d["name"] for d in g._kandidaten("Kannst du Milch auf die Liste setzen?")}
+
+
+@pytest.mark.parametrize("text, erwartet", [
+    ("wieso", True), ("aber du hast nur 90g auf die liste gesetzt", True), ("Das ist falsch", True),
+    ("warum ist das Licht noch an", True),
+    ("licht büro 80%", False), ("Kannst du das Licht ausmachen?", False), ("setz milch auf die einkaufsliste", False),
+    ("Wie wird das Wetter morgen?", False),
+])
+def test_einwand_erkennen(text, erwartet):
+    from assistent.gehirn import einwand
+
+    assert einwand(text) is erwartet

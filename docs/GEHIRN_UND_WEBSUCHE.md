@@ -98,6 +98,13 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   (SmolLM3 machte aus „licht büro 50%“ sonst „Schalte das Licht im Wohnzimmer aus“). Dasselbe dient als Notweg
   für Aufträge ohne eigenen Notweg (z. B. Musik). So braucht es keine
   Satzmuster für einzelne Modelle.
+  **Grenzen:** Die Werkzeugwahl rät aus einem einzelnen Satz, ohne den Verlauf. Deshalb wählt sie nie etwas
+  Löschendes (`NICHT_ERZWINGEN`: Einkaufsliste entfernen/leeren, Timer und Notizen löschen, Bluetooth trennen). Bei
+  einem Einwand oder einer Wieso-Frage („wieso …“, „aber du hast …“, „das ist falsch“) gibt es gar keine Wahl, die
+  Antwort des Modells geht durch; bei einer echten Frage („Was steht auf der Liste?“) nur nachschauende Werkzeuge,
+  nichts aus `AKTIONEN`. Höfliche Aufträge („Kannst du …?“) gelten nicht als Frage. Anlass (SmolLM3, 20.12.2026): aus
+  „im Rezept steht 100g Zucker, aber du hast nur 90g auf die Liste gesetzt“ wurde `einkaufsliste_entfernen`, der
+  Zucker war weg. Log: `Kompaktmodus: Einwand oder Wieso-Frage – keine erzwungene Werkzeugwahl`.
 - **Richtungsprüfung**: Schickt das Modell bei „Licht im Büro aus“ den Befehl „… an“ (einmal bei LFM 2.5
   passiert), geht der gesagte Satz an Home Assistant. Gilt nur für Sätze mit einer einzigen Aktion.
 - **Prüfung vor jedem Werkzeugaufruf** (alle Modelle, auch Claude und native Aufrufe, `_aufruf_pruefen`):

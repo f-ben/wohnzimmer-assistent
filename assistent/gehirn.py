@@ -13,7 +13,7 @@ import anthropic
 import httpx
 
 from . import waehrung
-from .werkzeuge import SMARTHOME_WERKZEUGE, Werkzeuge, ha_erledigt
+from .werkzeuge import AKTIONEN, SMARTHOME_WERKZEUGE, Werkzeuge, ha_erledigt
 
 log = logging.getLogger(__name__)
 
@@ -757,6 +757,29 @@ def als_text_verlauf(nachrichten: list[dict]) -> list[dict]:
 # (Muster, Werkzeuge – eines davon muss aufgerufen sein, gilt auch für Sätze in Frageform)
 _FRAGE = re.compile(r"\?\s*$|^\s*(ist|sind|brennt|brennen|leuchtet|was|wie|welche\w*|steht|stehen|hab\w*|gibt)\b",
                     re.IGNORECASE)
+# Einwand oder Wieso-Frage („wieso …“, „aber du hast nur 90 g …“): keine erzwungene Werkzeugwahl; eine echte Frage
+# („Wie wird das Wetter morgen?“): nur nachschauende Werkzeuge (siehe _kandidaten). Höfliche Aufträge („Kannst du das
+# Licht ausmachen?“) zählen nicht als Frage.
+_EINWAND = re.compile(r"^\s*(wieso|warum|weshalb|stimmt|aber|echt|wirklich)\b|\baber du\b|\bdu hast\b"
+                      r"|\b(falsch|fehler|verwechselt|unterscheid\w*)\b", re.IGNORECASE)
+_HOEFLICH = re.compile(r"^\s*(kannst|könntest|würdest|magst|kann|bitte|mach|setz|schreib|nimm|schalt)\w*\b",
+                       re.IGNORECASE)
+
+
+def einwand(text: str) -> bool:
+    return bool(_EINWAND.search(text))
+
+
+def nur_frage(text: str) -> bool:
+    return bool(_FRAGE.search(text)) and not _HOEFLICH.match(text)
+
+
+# Was die erzwungene Werkzeugwahl nie wählen darf: Sie rät aus einem einzelnen Satz, ohne den Verlauf. Aus „im Rezept
+# steht 100g Zucker, aber du hast nur 90g auf die Liste gesetzt“ wurde einkaufsliste_entfernen – der Zucker war weg
+# (SmolLM3, 20.12.2026). Ausdrückliche Aufträge („nimm Zucker von der Liste“) ruft das Modell selbst auf.
+NICHT_ERZWINGEN = {"einkaufsliste_entfernen", "einkaufsliste_leeren", "timer_loeschen", "notiz_loeschen",
+                   "bluetooth_trennen"}
+
 AUFTRAEGE = [
     (re.compile(r"\b(auf|in|zur)\s+(die\s+|der\s+|meine\s+|unsere\s+)?einkaufsliste\b"
                 r"|\beinkaufsliste\b.{0,40}\b(setz|füg|schreib|pack|trag|nimm)\w*", re.IGNORECASE),
@@ -1331,8 +1354,16 @@ class GehirnLokal(GehirnBasis):
         Modell ohne Aufruf, obwohl es welche gibt, prüft die allgemeine Werkzeugwahl, ob eines nötig war."""
         if not self.kompakt():
             return []
-        immer = {n for muster, gruppe in WERKZEUG_GRUPPEN if muster is None for n in gruppe}
-        return [d for d in werkzeuge_fuer(text, super()._definitionen(), set()) if d["name"] not in immer]
+        if einwand(text):
+            # Einwände beantwortet das Modell selbst (es darf trotzdem Werkzeuge aufrufen); erzwungen wurde sonst bei
+            # „wieso unterscheiden sich die Zutaten …“ einkaufsliste_anzeigen und bei „aber du hast nur 90g auf die
+            # Liste gesetzt“ einkaufsliste_entfernen (20.12.2026)
+            log.info("Kompaktmodus: Einwand oder Wieso-Frage – keine erzwungene Werkzeugwahl")
+            return []
+        verboten = {n for muster, gruppe in WERKZEUG_GRUPPEN if muster is None for n in gruppe} | NICHT_ERZWINGEN
+        if nur_frage(text):
+            verboten |= AKTIONEN   # eine Frage darf nachschauen lassen, aber nichts verändern
+        return [d for d in werkzeuge_fuer(text, super()._definitionen(), set()) if d["name"] not in verboten]
 
     def _werkzeug_waehlen(self, text: str, kandidaten: list[dict]) -> tuple[str, dict] | str | None:
         """Nur nach JSON fragen (ohne Werkzeugliste, ohne Denken) und gegen die echten Werkzeuge prüfen."""
