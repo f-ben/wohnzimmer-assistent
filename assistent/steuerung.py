@@ -328,7 +328,12 @@ def fragen(a, text: str, laut: bool, senden: Callable[[str, dict], None], kachel
     if splitter is not None:
         splitter.flush()
     log.info("%s (App): %s", a.cfg["assistent"]["name"], antwort)
-    schicken("fertig", {"antwort": antwort})
+    daten = {"antwort": antwort}
+    try:
+        daten["gedaechtnis"] = app_gehirn(a).gedaechtnis()   # die App zeigt damit den Balken „das weiß der Assistent noch“
+    except Exception:  # noqa: BLE001
+        log.debug("Gedächtnisstand nicht lesbar", exc_info=True)
+    schicken("fertig", daten)
 
 
 def _artikel(wert) -> list[str]:

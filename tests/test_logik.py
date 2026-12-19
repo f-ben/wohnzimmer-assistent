@@ -398,6 +398,23 @@ def test_gehirn_abbruch(cfg):
     assert g.runden == []
 
 
+def test_gedaechtnis_meldet_runden_und_restzeit(cfg):
+    """Die App zeichnet daraus den Balken „das weiß der Assistent noch“."""
+    import anthropic
+    from assistent.gehirn import Gehirn
+    from assistent.werkzeuge import Werkzeuge
+
+    cfg["claude"]["verlauf_minuten"], cfg["claude"]["max_runden"] = 5, 3
+    g = Gehirn(cfg, Werkzeuge(cfg, ansage=lambda t: None), client=anthropic.Anthropic(api_key="test", max_retries=0))
+    assert g.gedaechtnis() == {"runden": 0, "rest_s": 0}
+    g.runden = [[{"role": "user", "content": str(i)}, {"role": "assistant", "content": "a"}] for i in range(4)]
+    g.letzte_aktivitaet = time.monotonic() - 60
+    j = g.gedaechtnis()
+    assert j["runden"] == 3 and 235 <= j["rest_s"] <= 240          # nie mehr als max_runden, Rest ab der letzten Antwort
+    g.letzte_aktivitaet = time.monotonic() - 301                   # abgelaufen: vergessen
+    assert g.gedaechtnis() == {"runden": 0, "rest_s": 0}
+
+
 # ---------------------------------------------------------------- geplante Aktionen
 
 def _ha_werkzeuge(cfg, ansagen, antwort_typ="action_done"):

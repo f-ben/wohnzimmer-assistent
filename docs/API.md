@@ -81,8 +81,12 @@ event: text
 data: {"text": "sonnig."}
 
 event: fertig
-data: {"antwort": "Morgen wird es sonnig."}
+data: {"antwort": "Morgen wird es sonnig.", "gedaechtnis": {"runden": 3, "rest_s": 290}}
 ```
+
+`gedaechtnis` sagt, was der Assistent der App-Unterhaltung noch weiß: `runden` Frage-Antwort-Paare (höchstens
+`max_runden`), noch `rest_s` Sekunden (`verlauf_minuten` ab der letzten Antwort). Die App zeichnet daraus den dünnen
+Balken links neben den Nachrichten, auf die man sich beziehen kann. Ältere Versionen ohne die Angabe: kein Balken.
 
 Geht etwas schief, kommt statt `fertig` das Ereignis `fehler` mit `{"fehler": "…"}`.
 

@@ -276,6 +276,17 @@ class GehirnBasis:
         with self._lock:
             self.runden = []
 
+    def gedaechtnis(self) -> dict:
+        """Was der Verlauf gerade noch weiß: Anzahl Runden (Frage + Antwort) und Sekunden bis zum Vergessen
+        (die Uhr läuft ab der letzten Antwort; 0 = nichts mehr im Gedächtnis)."""
+        with self._lock:
+            n = int(self.c["max_runden"])
+            runden = len(self.runden[-n:]) if n > 0 else 0
+            rest = self.c["verlauf_minuten"] * 60 - (time.monotonic() - self.letzte_aktivitaet)
+        if runden == 0 or rest <= 0:
+            return {"runden": 0, "rest_s": 0}
+        return {"runden": runden, "rest_s": int(rest)}
+
 
 class Gehirn(GehirnBasis):
     """Claude über die Anthropic-API."""

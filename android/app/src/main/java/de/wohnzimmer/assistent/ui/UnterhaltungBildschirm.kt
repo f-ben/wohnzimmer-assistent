@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,6 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -56,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import de.wohnzimmer.assistent.AppModell
 import de.wohnzimmer.assistent.R
 import de.wohnzimmer.assistent.daten.UnterhaltungLogik
@@ -81,6 +87,19 @@ fun UnterhaltungBildschirm(modell: AppModell) {
         val n = z.nachrichten.size + (if (z.hinweis != null) 1 else 0) + (if (offline) 1 else 0)
         if (n > 0) liste.animateScrollToItem(n - 1)
     }
+
+    // Gedächtnisbalken: ab der ältesten Nachricht, die der Pi noch kennt; läuft mit der Zeit ab (wie auf dem Pi)
+    var jetzt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(z.gedaechtnisBis) {
+        jetzt = System.currentTimeMillis()
+        val rest = z.gedaechtnisBis - jetzt
+        if (rest > 0) {
+            delay(rest)
+            jetzt = System.currentTimeMillis()
+        }
+    }
+    val gedaechtnisAb = UnterhaltungLogik.gedaechtnisAb(z, jetzt)
+    val balkenFarbe = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
 
     fun senden() {
         if (eingabe.isNotBlank() && !z.antwortLaeuft) {
@@ -116,7 +135,23 @@ fun UnterhaltungBildschirm(modell: AppModell) {
                 }
             }
             // Offline bleibt der Verlauf lesbar, aber gedimmt (wie im Offline-Mockup)
-            items(z.nachrichten, key = { it.id }) { Box(Modifier.alpha(if (offline) 0.42f else 1f)) { Blase(it) } }
+            // Dünner Balken links über alle Nachrichten, die der Pi noch im Gedächtnis hat (auf die man sich beziehen kann)
+            itemsIndexed(z.nachrichten, key = { _, n -> n.id }) { i, n ->
+                val imGedaechtnis = gedaechtnisAb != null && i >= gedaechtnisAb
+                Box(
+                    Modifier.alpha(if (offline) 0.42f else 1f).then(
+                        if (imGedaechtnis) Modifier.drawBehind {
+                            val luecke = 5.dp.toPx()          // halber Abstand zwischen den Blasen: Balken läuft durch
+                            val oben = if (i == gedaechtnisAb) 0f else -luecke
+                            val unten = size.height + if (i == z.nachrichten.lastIndex) 0f else luecke
+                            drawRoundRect(
+                                balkenFarbe, topLeft = Offset(-11.dp.toPx(), oben), size = Size(3.dp.toPx(), unten - oben),
+                                cornerRadius = CornerRadius(1.5.dp.toPx()),
+                            )
+                        } else Modifier,
+                    ),
+                ) { Blase(n) }
+            }
             if (offline) {
                 item(key = "offline") {
                     val rest = restSekunden(netz.naechsterVersuch)
@@ -210,8 +245,9 @@ private fun Blase(n: Nachricht) {
     val maxBreite = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (n.vonMir) Arrangement.End else Arrangement.Start) {
         if (n.vonMir) {
+            // Links in Nachrichten (z. B. das Rezept) öffnen den Browser
             Text(
-                n.text,
+                mitLinks(n.text, MaterialTheme.colorScheme.onPrimary),
                 Modifier.widthIn(max = maxBreite)
                     .clip(RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp))
                     .background(MaterialTheme.colorScheme.primary)
@@ -230,7 +266,7 @@ private fun Blase(n: Nachricht) {
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, form)
                     .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
             ) {
-                if (n.text.isNotBlank()) Text(n.text.trim(), Modifier.padding(horizontal = 4.dp),
+                if (n.text.isNotBlank()) Text(mitLinks(n.text.trim(), MaterialTheme.colorScheme.primary), Modifier.padding(horizontal = 4.dp),
                     color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, lineHeight = 19.sp)
                 BildRaster(n.bilder, onOeffnen = { offen = it }, modifier = Modifier.padding(top = 9.dp).fillMaxWidth())
                 Row(Modifier.padding(start = 4.dp, top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -243,7 +279,7 @@ private fun Blase(n: Nachricht) {
         } else {
             val form = RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
             Text(
-                n.text,
+                mitLinks(n.text, if (n.fehler) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary),
                 Modifier.widthIn(max = maxBreite).clip(form)
                     .background(if (n.fehler) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLow)
                     .border(1.dp, if (n.fehler) Color.Transparent else MaterialTheme.colorScheme.outlineVariant, form)

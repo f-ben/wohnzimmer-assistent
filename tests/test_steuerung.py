@@ -39,6 +39,9 @@ class FakeGehirn:
         self.fragen_gestellt = []
         self.abgebrochen = False
 
+    def gedaechtnis(self):
+        return {"runden": len(self.fragen_gestellt), "rest_s": 300}
+
     def fragen(self, text, bei_text, abbruch=None, bei_bildern=None):
         self.fragen_gestellt.append(text)
         if self.fehler:
@@ -137,7 +140,7 @@ def test_fragen_streamt_stuecke_und_fertig(tmp_path, server):
     assert status == 200 and typ.startswith("text/event-stream")
     assert _ereignisse(roh) == [("text", {"text": "Morgen "}), ("text", {"text": "bewölkt, "}),
                                 ("text", {"text": "4 bis 9 Grad."}),
-                                ("fertig", {"antwort": "Morgen bewölkt, 4 bis 9 Grad."})]
+                                ("fertig", {"antwort": "Morgen bewölkt, 4 bis 9 Grad.", "gedaechtnis": {"runden": 1, "rest_s": 300}})]
     assert a._app_gehirn.fragen_gestellt == ["Wie wird das Wetter morgen?"]
     assert a.gehirn.fragen_gestellt == []          # eigener Verlauf: Wohnzimmer-Gehirn unberührt
     assert a.stimme.gesagt == []                   # ohne „laut“ bleibt das Wohnzimmer still
@@ -161,7 +164,7 @@ def test_fragen_leere_antwort_wird_erledigt(tmp_path):
     a = _assistent(tmp_path, FakeGehirn(()))
     ereignisse = []
     steuerung.fragen(a, "Licht aus", False, lambda e, d: ereignisse.append((e, d)))
-    assert ereignisse == [("text", {"text": "Erledigt."}), ("fertig", {"antwort": "Erledigt."})]
+    assert ereignisse == [("text", {"text": "Erledigt."}), ("fertig", {"antwort": "Erledigt.", "gedaechtnis": {"runden": 1, "rest_s": 300}})]
 
 
 def test_fragen_fehler_als_ereignis(tmp_path):

@@ -46,6 +46,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -200,6 +203,14 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             speicher.eigeneBefehle.collect { e -> _befehle.update { it.copy(eigene = e) } }
         }
+        viewModelScope.launch {          // Verlauf der Unterhaltung: bleibt, bis man „Neue Unterhaltung“ drückt
+            _unterhaltung.value = UnterhaltungLogik.wiederhergestellt(speicher.unterhaltung())
+            _unterhaltung
+                .filter { !it.antwortLaeuft }               // nicht bei jedem Textstück schreiben
+                .map { Triple(it.nachrichten, it.gedaechtnisRunden to it.gedaechtnisBis, it.naechsteId) }
+                .distinctUntilChanged()
+                .collect { speicher.unterhaltungSpeichern(_unterhaltung.value) }
+        }
         viewModelScope.launch {          // Einkaufsliste vom letzten Mal – sofort da, auch ohne Netz
             einkaufAusSpeicher()
             _netz.update { it.copy(tunnelVonApp = speicher.tunnelVonApp()) }
@@ -268,6 +279,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
     fun entkoppeln() {
         viewModelScope.launch {
             speicher.vergessen()
+            _unterhaltung.value = UnterhaltungZustand()
             _einkauf.value = EinkaufZustand()
             _einstellungen.value = EinstellungenZustand()
         }
@@ -513,6 +525,9 @@ class AppModell(app: Application) : AndroidViewModel(app) {
                         }
                         is FrageEreignis.Fertig -> {
                             _unterhaltung.update { UnterhaltungLogik.fertig(it, e.antwort) }
+                            if (e.runden != null && e.restSekunden != null) {
+                                _unterhaltung.update { UnterhaltungLogik.gedaechtnis(it, e.runden, e.restSekunden, System.currentTimeMillis()) }
+                            }
                             antwort = _unterhaltung.value.nachrichten.last().text
                             strom?.rest()?.let { vorlesenSatz(it) }
                         }

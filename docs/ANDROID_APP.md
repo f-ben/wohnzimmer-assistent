@@ -184,11 +184,11 @@ Verbindungstest, Entfernen im Webinterface → App fällt zurück aufs Koppeln.
 |---|---|
 | `daten/Sse.kt` | liest die Server-Sent Events von `/api/app/fragen` (`text` … `fertig` / `fehler`) |
 | `daten/Api.kt` | `fragen()` als Flow: Abbrechen trennt die Verbindung, der Pi bricht dann ab wie bei „Stopp“; `hoeren()`, `vergessen()` |
-| `daten/UnterhaltungLogik.kt` | Verlauf auf dem Bildschirm: Antwort wächst Stück für Stück, Fehler und Abbruch |
+| `daten/UnterhaltungLogik.kt` | Verlauf auf dem Bildschirm: Antwort wächst Stück für Stück, Fehler und Abbruch; Verlauf bleibt gespeichert (`Speicher.unterhaltung`, letzte 100 Nachrichten, bis „Neue Unterhaltung“); Gedächtnisbalken (`gedaechtnisAb`: ab welcher Nachricht der Pi noch alles weiß) |
 | `sprache/AndroidErkennung.kt` | Spracherkennung des Handys (Deutsch, Zwischenergebnisse); nach 30 s Schluss |
 | `sprache/Aufnahme.kt`, `SprachEnde.kt`, `Wav.kt` | „Remote“: 16 kHz mono aufnehmen, Ende nach 1,2 s Stille (Schwelle 10 dB über dem Grundrauschen), höchstens 30 s, WAV an den Pi |
 | `sprache/Vorleser.kt` | Vorlesen mit der Sprachausgabe des Handys: nie / wenn gesprochen / immer – nie doppelt, wenn das Wohnzimmer schon spricht |
-| `ui/UnterhaltungBildschirm.kt` | Sprechblasen, „…“ beim Warten, Bernstein-Knopf: Mikrofon / Senden / Stopp (der Schalter „Antwort auch auf dem Gerät im Raum ausgeben“ ist inzwischen in den Einstellungen) |
+| `ui/UnterhaltungBildschirm.kt` | dünner Balken links über allen Nachrichten, die der Pi noch im Gedächtnis hat (verschwindet nach `verlauf_minuten`), Sprechblasen, „…“ beim Warten, Bernstein-Knopf: Mikrofon / Senden / Stopp (der Schalter „Antwort auch auf dem Gerät im Raum ausgeben“ ist inzwischen in den Einstellungen) |
 
 Das Mikrofon der Einkaufsliste diktiert ins Eingabefeld (nicht gleich auf die Liste) – so lassen sich Kommas noch setzen.
 Berechtigungen: Mikrofon wird beim ersten Antippen abgefragt. `<queries>` im Manifest sorgt dafür, dass Android 11+
@@ -341,6 +341,8 @@ nach oben.
   herauskam (Antippen öffnet „Befehle“).
 - **Links in der Einkaufsliste** (`EinkaufLogik.links`): in der App unterstrichen und anklickbar (Browser), der Rest
   der Zeile hakt weiter ab; im Widget öffnet ein eigener Knopf mit Pfeil-Symbol den ersten Link.
+- **Links im Chat** (`ui/Links.kt`, `mitLinks`): in Antworten und eigenen Nachrichten unterstrichen und anklickbar
+  (Browser) – dieselbe Erkennung wie in der Einkaufsliste.
 - **Einstellungen → „Log anzeigen“** (`ui/LogDialog.kt`): die letzten 500 Zeilen aus `GET /api/app/logs`, mit Suche
   (filtert auf dem Pi), „Neu laden“ und „Teilen“; Text lässt sich markieren.
 

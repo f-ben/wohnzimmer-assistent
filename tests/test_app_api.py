@@ -233,7 +233,8 @@ def test_fragen_wird_gestreamt_durchgereicht(pi):
     assert status == 200
     assert _ereignisse(text) == [("text", {"text": "Morgen "}), ("text", {"text": "bewölkt, "}),
                                  ("text", {"text": "4 bis 9 Grad."}),
-                                 ("fertig", {"antwort": "Morgen bewölkt, 4 bis 9 Grad."})]
+                                 ("fertig", {"antwort": "Morgen bewölkt, 4 bis 9 Grad.",
+                                             "gedaechtnis": {"runden": 1, "rest_s": 300}})]
     assert a._app_gehirn.fragen_gestellt == ["Wie wird das Wetter morgen?"] and a.stimme.gesagt   # laut
     status, j = anfrage(basis, "/api/app/fragen", {"text": ""}, token=token)
     assert status == 400 and j["fehler"] == "text fehlt"       # Fehler des Assistenten kommt durch
