@@ -9,6 +9,23 @@ Läuft auf einem Raspberry Pi (getestet: **Compute Module 4 mit 1 GB auf Wavesha
 wahlweise **Claude** (Anthropic-API) oder ein **eigener KI-Server** mit OpenAI-kompatibler Schnittstelle
 (z. B. Basalt, llama.cpp, Ollama, vLLM).
 
+## Warum es dieses Projekt gibt: Smarthome ohne Cloud
+
+Dieses Projekt ist entstanden, weil Sprachassistenten fürs Smarthome fast immer bedeuten: Jedes Wort wandert
+zu Amazon, Google oder Apple, ohne Internet und Konto geht nichts, und was morgen noch funktioniert, entscheidet
+ein Konzern. Der Wohnzimmer-Assistent dreht das um: **Das Zuhause wird zu Hause gesteuert – unabhängig von
+Cloud-Diensten.**
+
+- **Alles im eigenen Netzwerk:** Wake Word, Spracherkennung, das KI-Gehirn und die Sprachausgabe laufen lokal –
+  auf dem Pi selbst oder auf einem Server im Heimnetz (siehe [Sprachserver](docs/SPRACHSERVER.md) und
+  [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md)).
+- **Keine Drittanbieter nötig:** kein Konto, kein Abo, keine Aufnahmen und Gespräche auf fremden Servern.
+  Cloud-Dienste (z. B. Groq, Claude) gibt es nur als *optionale* Alternative, falls man das möchte.
+- **Das ist der Kern, nicht ein Extra:** Kein anderer gängiger Sprachassistent bietet das. Genau dafür wurde das
+  Projekt gebaut.
+- **Offen und anpassbar:** freie Sprache statt fester Befehle, Home Assistant als Zentrale, alles per
+  Webinterface oder Handy-App einstellbar.
+
 ```
 Mikrofon ─► Wake Word (openWakeWord, lokal) ─► Aufnahme bis zur Pause (WebRTC-VAD, lokal)
         ─► Spracherkennung (Groq / OpenAI Whisper, oder lokal faster-whisper)
@@ -28,6 +45,26 @@ Mikrofon ─► Wake Word (openWakeWord, lokal) ─► Aufnahme bis zur Pause (W
 - **Musik vom NAS** – „Spiel Queen“, „nächstes Lied“, „das letzte Lied nochmal“, „lauter“; auch im Reiter „Musik“ der Handy-App
 - **Bluetooth**: Handy koppeln und Musik zuspielen; Ton wahlweise über USB-Lautsprecher oder eine Bluetooth-Box
 - **Webinterface** – Status, Unterhaltung wie in der App, Logs live, Einstellungen (ein „Speichern“ für alles), Wake Word und Stimme wählen, WLAN, Bluetooth, Updates
+
+## So sieht es aus
+
+Die Android-App (Unterhaltung, Musik, Befehle, Einkaufsliste) spricht direkt mit dem Assistenten im Heimnetz:
+
+<p align="center">
+  <img src="screenshots/app1.png" alt="Unterhaltung: Rezept suchen, Zutaten auf die Einkaufsliste, Bildersuche" width="23%">
+  <img src="screenshots/app2.png" alt="Musik vom NAS: Suche, Wiedergabe, Lautstärke" width="23%">
+  <img src="screenshots/app3.png" alt="Befehle: Schnellzugriffe, Status, Ausgabe, Lautstärke, PV-Leistung" width="23%">
+  <img src="screenshots/app4.png" alt="Einkaufsliste aus Home Assistant" width="23%">
+</p>
+
+## Das Gehäuse zum Selbstdrucken
+
+Flaches, rundes 3D-Druck-Gehäuse für Compute Module 4, Mikrofon-Array (XVF3800) und Lautsprecher. Dateien,
+Maße und Anleitung: [hardware/README.md](hardware/README.md).
+
+<p align="center">
+  <img src="hardware/gehaeuse_cm4/bilder/3_explosion.png" alt="Explosionszeichnung des Gehäuses: Fuß mit Schallkegel, Körper, Lautsprecher, Trennplatte, CM4 mit CM4-NANO, XVF3800, Deckel mit Lochgitter" width="55%">
+</p>
 
 ## Schnellstart
 

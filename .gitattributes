@@ -1,0 +1,2 @@
+# Shell-Skripte müssen auf dem Pi (Linux) mit LF-Zeilenenden ankommen, egal von welchem Rechner sie eingecheckt werden
+*.sh text eol=lf
