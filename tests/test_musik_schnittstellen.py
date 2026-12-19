@@ -389,3 +389,110 @@ def test_systemprompt_spiel_musik_ohne_rueckfrage():
     from assistent.gehirn import MUSIK_HINWEIS
 
     assert '"Spiel Musik"' in MUSIK_HINWEIS and 'art "alles"' in MUSIK_HINWEIS and "nicht nachfragen" in MUSIK_HINWEIS
+
+
+# ---------------------------------------------------------------- Kleine Modelle (Nemotron E4B, Log 15:58)
+
+def _kleines_gehirn(tmp_path, antworten):
+    from assistent.gehirn import GehirnLokal
+    from test_lokal import Attrappe
+
+    api = Attrappe(antworten)
+    w = _werkzeuge_mit_musik(tmp_path)
+    w.cfg["gehirn"] = "lokal"
+    w.cfg["lokal"].update(url=api.url, modell="unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF")
+    w.cfg["websuche"]["anbieter"] = "aus"
+    g = GehirnLokal(w.cfg, w)
+    g.app = True
+    return g, api, w
+
+
+def test_kleines_modell_kennt_musik_im_kompaktmodus(tmp_path):
+    g, api, w = _kleines_gehirn(tmp_path, [])
+    assert g.kompakt()
+    fest, _ = g._system_texte()
+    assert "musik_abspielen" in fest and "nicht nachfragen" in fest
+
+
+def test_kleines_modell_behauptet_abspielen_notweg_spielt(tmp_path):
+    """Nemotron: „ich spiele dir The Prodigy an“ – 0 Werkzeugaufrufe. Erst Erinnerung, dann spielt der Notweg selbst."""
+    from test_lokal import _text
+
+    g, api, w = _kleines_gehirn(tmp_path, [_text("ich spiele dir Queen an"), _text("ich spiele dir Queen an"),
+                                           _text("Okay, Queen.")])
+    gesagt = []
+    g.fragen("Spiel Queen", gesagt.append)
+    assert "NICHT erledigt" in api.anfragen[1]["messages"][-1]["content"]
+    assert w._musik.mpv.an and w._musik.name == "Queen"
+    assert "".join(gesagt).strip() == "Okay, Queen."
+
+
+def test_kleines_modell_fragt_bei_spiel_musik_nach_notweg_zufall(tmp_path):
+    """Log: „Spiel Musik“ → „was soll ich dir denn anspielen ich brauche eine Angabe“ (ohne Fragezeichen)."""
+    from test_lokal import _text
+
+    g, api, w = _kleines_gehirn(tmp_path, [_text("was soll ich dir denn anspielen ich brauche eine Angabe"),
+                                           _text("ich brauche eine Angabe"), _text("Zufallsmusik läuft.")])
+    g.fragen("Spiel Musik", lambda t: None)
+    assert w._musik.mpv.an and len(w._musik.liste) == 9          # ganze Sammlung, gemischt
+
+
+def test_kleines_modell_ruft_selbst_auf_kein_notweg(tmp_path):
+    from test_lokal import _aufrufe, _text
+
+    g, api, w = _kleines_gehirn(tmp_path, [_aufrufe(("musik_abspielen", {"suche": "Planet Punk", "art": "album"})),
+                                           _text("Okay.")])
+    g.fragen("Spiel das Album Planet Punk", lambda t: None)
+    assert len(api.anfragen) == 2 and w._musik.name == "Planet Punk von Die Ärzte"
+
+
+def test_kleines_modell_steuern_notweg(tmp_path):
+    from test_lokal import _text
+
+    g, api, w = _kleines_gehirn(tmp_path, [_text("Okay."), _text("Okay."), _text("Nächstes Lied.")])
+    w.musik.abspielen("Planet Punk", "album")
+    g.fragen("Nächstes Lied", lambda t: None)
+    assert w._musik.mpv.pos == 1
+
+
+@pytest.mark.parametrize("satz, auftrag", [
+    ("Spiel The Prodigy", "musik_abspielen"),
+    ("Spiel Musik", "musik_abspielen"),
+    ("bitte spiel mal was von Queen", "musik_abspielen"),
+    ("Starte die Playlist Party", "musik_abspielen"),
+    ("Mach Musik an", "musik_abspielen"),
+    ("Nächstes Lied", "musik_steuern"),
+    ("Das letzte Lied nochmal", "musik_steuern"),
+    ("Musik aus", "musik_steuern"),
+    ("Pause", "musik_steuern"),
+    ("Musik leiser bitte", "musik_steuern"),
+    ("Kannst du Musik spielen?", None),
+    ("Starte einen Timer auf 5 Minuten", None),
+    ("Was läuft gerade?", None),
+])
+def test_musik_saetze_sind_auftraege(satz, auftrag):
+    from assistent.gehirn import _FRAGE, AUFTRAEGE
+
+    frage = bool(_FRAGE.search(satz))
+    gefunden = [w[0] for muster, w, bei_frage in AUFTRAEGE if muster.search(satz) and (bei_frage or not frage)]
+    assert gefunden[:1] == ([auftrag] if auftrag else [])
+
+
+@pytest.mark.parametrize("satz, suche", [
+    ("Spiel The Prodigy", "The Prodigy"), ("Spiel mir bitte Musik von The Prodigy", "The Prodigy"),
+    ("spiele das Album Planet Punk", "Planet Punk"), ("Spiel Musik", ""), ("starte Musik", ""),
+])
+def test_musik_suchbegriff_fuer_den_notweg(satz, suche):
+    from assistent.gehirn import musik_suchbegriff
+
+    assert musik_suchbegriff(satz) == suche
+
+
+@pytest.mark.parametrize("satz, aktion", [
+    ("nächstes Lied", "naechstes"), ("das letzte Lied nochmal", "vorheriges"), ("Musik aus", "stopp"),
+    ("Pause", "pause"), ("Musik lauter", "lauter"), ("leiser", "leiser"), ("weiter", "weiter"),
+])
+def test_musik_aktion_fuer_den_notweg(satz, aktion):
+    from assistent.gehirn import musik_aktion
+
+    assert musik_aktion(satz) == aktion

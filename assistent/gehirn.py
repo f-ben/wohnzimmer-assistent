@@ -676,7 +676,43 @@ AUFTRAEGE = [
     # nur in der App (dort gibt es bild_suchen): SmolLM3 schrieb sonst "[Hier erscheinen Bilder …]"
     (re.compile(r"\bzeig\w*\b.{0,30}\b(bild|bilder|foto|fotos)\b|\b(bild|bilder|foto|fotos)\s+(von|vom|der|des)\b"
                 r"|\bwie (sieht|sehen)\b.+\baus\b", re.IGNORECASE), ("bild_suchen",), True),
+    # Musik: Nemotron E4B sagte „ich spiele dir The Prodigy an“ und rief nichts auf (19.12.2026)
+    (re.compile(r"^\W*((bitte|jetzt|mal|doch)\s+)*spiel\w*\b"
+                r"|\bstarte?\b.{0,15}\b(musik|lied|song|album|playlist)\b"
+                r"|\b(musik|lied|song|album|playlist)\b.{0,20}\b(an|abspielen|starten|spielen)\s*[.!]*$", re.IGNORECASE),
+     ("musik_abspielen",), False),
+    (re.compile(r"\b(nächste[snr]?|vorherige[snr]?|letzte[snr]?)\s+(lied|song|titel|track)\b"
+                r"|\bmusik\b.{0,15}\b(aus|stopp\w*|anhalten|pausier\w*|lauter|leiser|weiter)\b"
+                r"|^\W*(pause|weiter|stopp?|lauter|leiser)\W*$", re.IGNORECASE),
+     ("musik_steuern", "musik_abspielen", "lautstaerke_setzen"), False),
 ]
+
+_MUSIK_FUELLWOERTER = re.compile(
+    r"\b(bitte|jetzt|mal|doch|einfach|kannst du|spiel\w*|starte?|leg\w*|mir|uns|etwas|was|irgendwas|irgendeine?n?|"
+    r"musik|lieder|lied|songs?|von|vom|das album|album|den song|das lied|die playlist|playlist|an|ab|auf|ein paar|"
+    r"such\w*|dir|aus|raus)\b|[?.!,]+", re.IGNORECASE)
+
+
+def musik_suchbegriff(frage: str) -> str:
+    """"Spiel mir bitte Musik von The Prodigy" → "The Prodigy"; "Spiel Musik" → "" (Zufall, Notweg)."""
+    return re.sub(r"\s+", " ", _MUSIK_FUELLWOERTER.sub(" ", frage)).strip()
+
+
+_MUSIK_AKTIONEN = [
+    (re.compile(r"nächst|weiter(es)? (lied|song|titel)|überspring", re.IGNORECASE), "naechstes"),
+    (re.compile(r"vorherig|letzte|zurück", re.IGNORECASE), "vorheriges"),
+    (re.compile(r"nochmal|von vorn", re.IGNORECASE), "nochmal"),
+    (re.compile(r"lauter", re.IGNORECASE), "lauter"),
+    (re.compile(r"leiser", re.IGNORECASE), "leiser"),
+    (re.compile(r"paus|anhalten", re.IGNORECASE), "pause"),
+    (re.compile(r"stopp?\b|\baus\b", re.IGNORECASE), "stopp"),
+    (re.compile(r"weiter|fortsetz", re.IGNORECASE), "weiter"),
+]
+
+
+def musik_aktion(frage: str) -> str | None:
+    """"Nächstes Lied" → "naechstes", "Musik aus" → "stopp" (Notweg)."""
+    return next((a for muster, a in _MUSIK_AKTIONEN if muster.search(frage)), None)
 
 _BILD_FUELLWOERTER = re.compile(
     r"^\s*(kannst du |bitte )?(zeig\w*|such\w*)?\s*(mir|uns)?\s*(mal )?(bitte )?(ein paar |einige |ein |eine |"
@@ -752,8 +788,8 @@ def such_begriff(frage: str) -> str:
 # Angaben aus dem Satz ablesen lassen (Home Assistant Assist versteht "Licht im Büro an" selbst). Die Einkaufsliste
 # hat keinen Notweg: welche Artikel, weiß nur das Modell.
 def notweg_name(auftrag: tuple) -> str:
-    return {"smarthome_befehl": "smarthome_befehl", "websuche": "websuche", "bild_suchen": "bild_suchen"}.get(
-        auftrag[0], "")
+    return {"smarthome_befehl": "smarthome_befehl", "websuche": "websuche", "bild_suchen": "bild_suchen",
+            "musik_abspielen": "musik_abspielen", "musik_steuern": "musik_steuern"}.get(auftrag[0], "")
 
 
 def notweg_aufruf(auftrag: tuple, frage: str) -> tuple[str, dict] | None:
@@ -764,6 +800,12 @@ def notweg_aufruf(auftrag: tuple, frage: str) -> tuple[str, dict] | None:
         return name, {"anfrage": such_begriff(frage)}
     if name == "bild_suchen":
         return name, {"anfrage": bild_suchbegriff(frage)}
+    if name == "musik_abspielen":
+        suche = musik_suchbegriff(frage)
+        return name, ({"suche": suche, "art": "auto"} if suche else {"suche": "", "art": "alles"})
+    if name == "musik_steuern":
+        aktion = musik_aktion(frage)
+        return (name, {"aktion": aktion}) if aktion else None
     return None
 
 
@@ -789,6 +831,8 @@ KOMPAKT_REGELN = {
                                  "auf (nur die Zutat, ohne Mengen).",
     "bild_suchen": "Will jemand etwas sehen, rufe bild_suchen auf. Die Bilder erscheinen von selbst, sag nur kurz "
                    "etwas dazu.",
+    "musik_abspielen": "Für Musik rufe musik_abspielen auf: suche = Künstler, Album oder Titel; ohne Wunsch art alles "
+                       "(nicht nachfragen). Pause, weiter, stopp, nächstes Lied, lauter und leiser mit musik_steuern.",
 }
 
 # Welche Werkzeuge ein kleines Modell zu sehen bekommt: Suche immer, der Rest nur, wenn die Frage danach klingt

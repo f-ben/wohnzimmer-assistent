@@ -55,8 +55,9 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   App „Zeig mir ein Bild …“ sind erst erledigt, wenn das passende Werkzeug lief. Bis dahin wird Text
   zurückgehalten. Behauptet das Modell „Steht auf der Liste“, ohne aufzurufen, wird das nicht vorgelesen. Es
   bekommt eine Erinnerung. Klappt es auch dann nicht, macht das Gehirn den Aufruf selbst (Notweg): den Satz an
-  Home Assistant Assist, eine Websuche mit dem Thema aus dem Satz, eine Bildersuche oder, für die Einkaufsliste, eine
-  zweite Anfrage nur nach einer JSON-Liste der Artikel. Ohne Notweg sagt es ehrlich, dass es nicht geklappt hat.
+  Home Assistant Assist, eine Websuche mit dem Thema aus dem Satz, eine Bildersuche, Musik („Spiel The Prodigy“ →
+  `musik_abspielen` mit „The Prodigy“, „Spiel Musik“ → Zufall, „nächstes Lied“/„Musik aus“ → `musik_steuern`) oder,
+  für die Einkaufsliste, eine zweite Anfrage nur nach einer JSON-Liste der Artikel. Ohne Notweg sagt es ehrlich, dass es nicht geklappt hat.
   Rückfragen („Welches Licht?“) gehen sofort durch.
 - **Richtungsprüfung**: Schickt das Modell bei „Licht im Büro aus“ den Befehl „… an“ (einmal bei LFM 2.5
   passiert), geht der gesagte Satz an Home Assistant. Gilt nur für Sätze mit einer einzigen Aktion.

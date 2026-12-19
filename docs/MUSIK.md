@@ -48,6 +48,10 @@ wieder und blockiert den Start nicht, wenn das NAS aus ist.
 | „Was läuft gerade?“ | Titel, Künstler, Album |
 | „Mach die Musik in 30 Minuten aus“ | geplante Aktion (Einschlaf-Timer) |
 
+Kleine Modelle (Kompaktmodus, z. B. Nemotron E4B) bekommen eine kurze Musik-Regel; sagen sie nur „ich spiele …“,
+ohne das Werkzeug aufzurufen, werden sie erinnert, und notfalls spielt der Assistent selbst (Notweg, siehe
+[GEHIRN_UND_WEBSUCHE.md](GEHIRN_UND_WEBSUCHE.md#andere-und-kleine-modelle)).
+
 Steuerbefehle wie „nächstes Lied“ bestätigt der Assistent nur mit dem kurzen Ton, so wie beim Licht. Bei
 `homeassistant.bestaetigung: sprache` antwortet er stattdessen kurz in Worten.
 
