@@ -475,6 +475,44 @@ def test_websuche_faellt_zurueck_und_meldet_ausfall(cfg, monkeypatch):
     assert "searxng" in e["fehler"] and "duckduckgo" in e["fehler"] and "nicht live" in e["hinweis"]
 
 
+def test_websuche_ddgs_ohne_vollstaendige_adressen_fragt_die_reserve(cfg, monkeypatch):
+    # Regression (ddgs 9.16, 20.12.2026): "auto" lieferte Treffer mit "/go/v1/…" statt echter Adressen –
+    # daraus wurden kaputte Rezeptlinks
+    import sys
+    import types
+
+    versuche = []
+
+    class FakeDDGS:
+        def __init__(self, timeout=None):
+            pass
+
+        def text(self, anfrage, backend="auto", **kw):
+            versuche.append(backend)
+            if backend == "auto":
+                return [{"title": "Erdbeerboden", "href": "/go/v1/AQpzLhsm", "body": "kaputt"}]
+            return [{"title": "Erdbeerboden", "href": "https://zimtliebe.de/erdbeerboden/", "body": "Biskuit"},
+                    {"title": "ohne Host", "href": "/go/v1/xyz", "body": "weg"}]
+
+    modul = types.ModuleType("ddgs")
+    modul.DDGS = FakeDDGS
+    monkeypatch.setitem(sys.modules, "ddgs", modul)
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    e = json.loads(w.ausfuehren("websuche", {"anfrage": "Erdbeerboden Rezept"}))
+    assert [t["url"] for t in e["treffer"]] == ["https://zimtliebe.de/erdbeerboden/"]
+    assert versuche == ["auto", "brave, mojeek, yahoo, startpage, duckduckgo"]
+
+
+def test_websuche_searxng_verwirft_adressen_ohne_host(cfg):
+    cfg["websuche"].update(anbieter="searxng", searxng_url="http://searx:8888")
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    w.http = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json={"results": [
+        {"title": "kaputt", "url": "/go/v1/abc", "content": "x"},
+        {"title": "Chefkoch", "url": "https://www.chefkoch.de/rezepte/1", "content": "y"}]})))
+    e = json.loads(w.ausfuehren("websuche", {"anfrage": "Rezept"}))
+    assert [t["url"] for t in e["treffer"]] == ["https://www.chefkoch.de/rezepte/1"]
+
+
 def test_uhrzeiten_vorlesen_und_lotto_sucht():
     from assistent.gehirn import faktenfrage
     from assistent.sprechen import fuer_sprache
@@ -648,3 +686,91 @@ def test_moment_satz_kommt_vor_der_suche(cfg, text_zuerst):
     assert ablauf[:2] == ["Moment, ich schaue nach.", "suche"]          # erst sprechen, dann suchen
     assert "Ich vermute, du meinst Suaasat." in ablauf
     assert "nach. Ich vermute" in antwort
+
+
+# ---------------------------------------------------------------- denken: websuche (Punkt 31, 21.12.2026)
+
+def _denk_gehirn(cfg, monkeypatch, antworten, modell="Qwen4-35B-A3B"):
+    api = Attrappe(antworten)
+    cfg["lokal"].update(url=api.url, modell=modell, denken="websuche", extra={})
+    cfg["websuche"]["anbieter"] = "duckduckgo"
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    monkeypatch.setattr(w, "_w_websuche", lambda **_: {"treffer": [
+        {"titel": "ESA", "url": "https://www.esa.int/news", "auszug": "Beschluss zu eigenen Astronautenflügen"}]})
+    return GehirnLokal(cfg, w), api
+
+
+def _denkt(anfrage: dict) -> bool:
+    system = anfrage["messages"][0]["content"]
+    kw = anfrage.get("chat_template_kwargs") or {}
+    return "reasoning_effort" not in anfrage and kw.get("enable_thinking") is True and system.endswith("\n/think")
+
+
+def test_denken_websuche_bei_suchfrage_und_beim_zusammenfassen(cfg, monkeypatch):
+    g, api = _denk_gehirn(cfg, monkeypatch, [_aufrufe(("websuche", {"anfrage": "ESA Neuigkeiten"})),
+                                            _text("Die ESA plant eigene Astronautenflüge.")])
+    assert g.denken_aus() and g.denken_websuche()
+    g.fragen("Was gibt es Neues von der ESA?", lambda t: None)
+    assert [_denkt(a) for a in api.anfragen] == [True, True]
+
+
+def test_denken_websuche_bleibt_aus_ohne_suche(cfg, monkeypatch):
+    # Wetter: mit Denken fragten Nemotron und Gemma nach dem Standort, statt das Werkzeug aufzurufen
+    g, api = _denk_gehirn(cfg, monkeypatch, [_text("Morgen regnet es leicht.")])
+    g.fragen("Wie wird das Wetter morgen?", lambda t: None)
+    a = api.anfragen[0]
+    assert not _denkt(a) and a["reasoning_effort"] == "none" and a["chat_template_kwargs"]["enable_thinking"] is False
+
+
+def test_denken_websuche_nach_selbst_gewaehlter_suche(cfg, monkeypatch):
+    # Die Frage klingt nicht nach Suche, das Modell sucht trotzdem: ab dem Lesen der Treffer mit Denkphase
+    g, api = _denk_gehirn(cfg, monkeypatch, [_aufrufe(("websuche", {"anfrage": "Okapi"})),
+                                            _text("Okapis leben im Kongo.")])
+    g.fragen("Wo leben Okapis", lambda t: None)
+    assert [_denkt(a) for a in api.anfragen] == [False, True]
+    g2, api2 = _denk_gehirn(cfg, monkeypatch, [_text("Hallo!")])   # nächste Frage wieder ohne
+    g2.fragen("Hallo", lambda t: None)
+    assert not _denkt(api2.anfragen[0])
+
+
+def test_denken_websuche_leere_antwort_schaltet_nicht_dauerhaft_ab(cfg, monkeypatch):
+    g, api = _denk_gehirn(cfg, monkeypatch, [_text(""), _text("Die ESA plant eigene Flüge."),
+                                            _text("Neues von der NASA gibt es auch.")])
+    g.fragen("Was gibt es Neues von der ESA?", lambda t: None)
+    assert [_denkt(a) for a in api.anfragen[:2]] == [True, False]   # zweiter Versuch ohne Denken
+    g.fragen("Und Neues von der NASA?", lambda t: None)
+    assert _denkt(api.anfragen[2]) and not g._denken_aus
+
+
+# ---------------------------------------------------------------- eine Einstellung für die Denkphase (Punkt 33)
+
+@pytest.mark.parametrize("yaml_text, denken, extra", [
+    ("lokal:\n  extra:\n    reasoning_effort: none\n", "aus", {}),             # alte Beispiel-Einstellung
+    ("lokal:\n  extra:\n    reasoning_effort: low\n    top_k: 20\n", "an", {"top_k": 20}),
+    ("lokal:\n  denken: websuche\n  extra:\n    reasoning_effort: none\n", "websuche", {}),   # denken gilt
+    ("lokal:\n  modell: x\n", "auto", {}),
+])
+def test_reasoning_effort_wird_in_denken_uebernommen(tmp_path, monkeypatch, yaml_text, denken, extra):
+    from assistent import config
+
+    monkeypatch.setattr(config, "BASIS", tmp_path)
+    (tmp_path / "config.yaml").write_text(yaml_text, encoding="utf-8")
+    cfg = config.laden()
+    assert cfg["lokal"]["denken"] == denken and cfg["lokal"]["extra"] == extra
+
+
+@pytest.mark.parametrize("denken, erwartet", [
+    ("aus", {"reasoning_effort": "none", "enable_thinking": False, "no_think": True, "think": False}),
+    ("an", {"reasoning_effort": None, "enable_thinking": True, "no_think": False, "think": True}),
+    ("auto", {"reasoning_effort": None, "enable_thinking": None, "no_think": False, "think": False}),   # Server
+])
+def test_denken_schickt_die_passenden_felder(cfg, denken, erwartet):
+    api = Attrappe([_text("Gut.")])
+    cfg["lokal"].update(url=api.url, modell="Qwen4-35B-A3B", denken=denken, extra={})
+    cfg["websuche"]["anbieter"] = "aus"
+    GehirnLokal(cfg, Werkzeuge(cfg, ansage=lambda t: None)).fragen("Wie geht's?", lambda t: None)
+    a = api.anfragen[0]
+    assert a.get("reasoning_effort") == erwartet["reasoning_effort"]
+    assert (a.get("chat_template_kwargs") or {}).get("enable_thinking") == erwartet["enable_thinking"]
+    assert ("/no_think" in a["messages"][0]["content"]) is erwartet["no_think"]
+    assert a["messages"][0]["content"].endswith("\n/think") is erwartet["think"]

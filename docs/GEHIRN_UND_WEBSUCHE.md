@@ -26,8 +26,7 @@ lokal:
   url: http://192.168.100.100:8080/v1
   modell: Qwen4-35B-NVFP4          # exakt wie beim Server (GET /v1/models)
   max_tokens: 800
-  extra:
-    reasoning_effort: none           # schnell; "low" = sorgfältiger, 1–2 s langsamer
+  denken: aus                      # schnell; an = sorgfältiger, langsamer; websuche = nur beim Suchen
 ```
 
 Anforderungen an den Server: `/v1/chat/completions` mit **Streaming**. Getestet mit Basalt + Qwen4 (MoE,
@@ -63,6 +62,17 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   so bekommen sie wenigstens nach jedem Schritt das Ergebnis zu sehen. Große Modelle rufen weiter mehrere Werkzeuge in
   einer Runde auf.
 - **Denkphase** (`denken: auto`): Bei kleinen Modellen (Kompaktmodus) aus – `enable_thinking: false` und `/no_think`.
+- **Denken nur bei Websuche** (`denken: websuche`): sonst aus, aber an bei Fragen nach Aktuellem („Neues“,
+  „Nachrichten“, „Rezept“, „Preis“ …), Suchaufträgen („such mir …“, „im Internet“) und Faktenfragen – und in jedem
+  Schritt nach einer Suche, also beim Lesen und Zusammenfassen der Treffer. Log: `Denkphase an (Websuche)`.
+  Test am 21.12.2026 (je Modell mit Denken aus/an, 11 Fragen mit Websuche, Ketten, Wetter und Licht): Mit Denken lasen
+  Nemotron E4B, Qwen3.5-4B und Gemma 4 E4B Seiten öfter selbst (`webseite_lesen`), trugen echte Mengen statt
+  Zutaten aus dem Auszug ein und fassten konkrete Fakten zusammen; Qwen ohne Denken suchte bei „Was gibt es Neues
+  von der ESA?“ gar nicht erst. Ohne Bezug zur Suche schadete das Denken: Nemotron und Gemma fragten beim Wetter
+  nach dem Standort, statt das Werkzeug aufzurufen, Gemma und Qwen verteidigten beim Einwand erfundene Werte, und
+  jede Antwort dauerte 2–5× so lange. SmolLM3 schrieb mit Denken seine Überlegungen in die Antwort – für SmolLM3
+  besser `aus`. Qwen3.5 denkt nur mit `enable_thinking: true`, Nemotron nur ohne `reasoning_effort: none` – beides schickt
+  der Assistent je nach `denken` selbst, einstellen muss man nur `denken`.
   Für einen Sprachassistenten kostet das Denken vor allem Zeit; SmolLM3 traf ohne es die Werkzeuge besser.
 - **Kompaktmodus** (`kompakt: auto`): Modelle bis 8 Mrd. Parameter (laut Modellname: `SmolLM3-3B`, `…-E4B`,
   `Qwen2.5-1.5B`) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen. Mit dem vollen
@@ -188,6 +198,9 @@ Am besten läuft sie über **SearXNG im Heimnetz**: keine Cloud, keine Drosselun
 - `searxng` (empfohlen): eigene Metasuchmaschine im Heimnetz, zuverlässiger. **Auf dem Server, nicht auf dem Pi** (RAM).
 - `duckduckgo` über das Paket `ddgs`: ohne Schlüssel, probiert mehrere Backends nacheinander
   (auto → brave, mojeek, yahoo, startpage, duckduckgo). Wird gelegentlich gedrosselt („No results found“).
+  Treffer ohne vollständige Adresse werden verworfen: Im Modus `auto` lieferte ddgs 9.16 Links wie `/go/v1/…`
+  ohne Host (20.12.2026). Kommt von einem Backend nur so etwas, fragt der Assistent die nächsten (Log: `… keiner mit
+  vollständiger Adresse`). Dasselbe gilt für SearXNG-Treffer.
 - Reserve-Kette: `anbieter: "searxng, duckduckgo"` – zuerst die eigene Suchmaschine, nur bei Ausfall DuckDuckGo.
 - Im Log steht nach jeder Suche, wer geliefert hat, z. B.
   `Websuche: 5 Treffer von searxng (duckduckgo; google cse)` oder

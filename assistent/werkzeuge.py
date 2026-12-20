@@ -661,7 +661,7 @@ class Werkzeuge:
                 params["time_range"] = {"tag": "day", "woche": "week", "monat": "month", "jahr": "year"}[zeitraum]
             r = self.http.get(ws["searxng_url"].rstrip("/") + "/search", params=params)
             r.raise_for_status()
-            return [{"titel": x.get("title", ""), "url": x.get("url", ""), "auszug": x.get("content", ""),
+            return [{"titel": x.get("title", ""), "url": _http_adresse(x.get("url")), "auszug": x.get("content", ""),
                      "maschinen": x.get("engines") or [m for m in [x.get("engine")] if m]}
                     for x in r.json().get("results", [])]
         from ddgs import DDGS
@@ -678,10 +678,16 @@ class Werkzeuge:
             except Exception as e:  # noqa: BLE001  (DDGSException "No results found." u. a.)
                 letzter = e
                 continue
-            if ergebnisse:
-                return [{"titel": x.get("title", ""), "url": x.get("href", ""), "auszug": x.get("body", ""),
+            # Nur vollständige Adressen: Im Modus "auto" kamen Treffer mit "/go/v1/…" ohne Host (ddgs 9.16,
+            # 20.12.2026) – daraus wurden kaputte Rezeptlinks. Dann lieber die nächsten Suchmaschinen fragen.
+            brauchbar = [x for x in ergebnisse or [] if _http_adresse(x.get("href"))]
+            if ergebnisse and not brauchbar:
+                log.warning("Websuche über ddgs (%s): %d Treffer, aber keiner mit vollständiger Adresse (z. B. %r)",
+                            backend, len(ergebnisse), str(ergebnisse[0].get("href", ""))[:60])
+            if brauchbar:
+                return [{"titel": x.get("title", ""), "url": _http_adresse(x.get("href")), "auszug": x.get("body", ""),
                          "maschinen": [f"ddgs-Backend {backend}"]}
-                        for x in ergebnisse]
+                        for x in brauchbar]
         if letzter:
             raise letzter
         return []

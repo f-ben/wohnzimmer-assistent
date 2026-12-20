@@ -93,8 +93,10 @@ GRUPPEN: list[dict] = [
         {"schluessel": "lokal.timeout_s", "titel": "Wartezeit auf den Server", "art": "zahl", "min": 10, "max": 300,
          "schritt": 5, "einheit": "s", "text": "Antwortet der Server so lange nicht, gibt es eine Fehlermeldung."},
         {"schluessel": "lokal.denken", "titel": "Denkphase", "art": "auswahl",
-         "optionen": [["auto", "automatisch (bei kleinen Modellen aus)"], ["aus", "aus"], ["an", "wie der Server sie vorgibt"]],
-         "text": "Ob das Modell vor der Antwort „nachdenkt“. Kostet Zeit; kleine Modelle treffen ohne sie die Werkzeuge besser."},
+         "optionen": [["auto", "automatisch (bei kleinen Modellen aus)"], ["aus", "aus (schnell)"],
+                      ["an", "immer (langsamer, gründlicher)"], ["websuche", "nur bei Websuche (bessere Zusammenfassungen)"]],
+         "text": "Ob das Modell vor der Antwort „nachdenkt“. Kostet Zeit; kleine Modelle treffen ohne sie die Werkzeuge "
+                 "besser. Die passenden Felder für den Server (reasoning_effort, enable_thinking) schickt der Assistent selbst."},
         {"schluessel": "lokal.werkzeuge", "titel": "Werkzeuge ans Modell", "art": "auswahl",
          "optionen": [["auto", "automatisch erkennen"], ["nativ", "als Werkzeugliste (tools)"],
                       ["vorlage", "über die Modellvorlage (z. B. SmolLM3)"], ["text", "als Text im Systemprompt"]],

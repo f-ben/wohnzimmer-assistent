@@ -38,7 +38,6 @@ Die Nummern bleiben fest, auch wenn Punkte erledigt sind.
     ohne brauchbare Tags ein akustischer Fingerabdruck (AcoustID/MusicBrainz, wie bei MusicBrainz Picard) –
     beides ist verlässlicher als eine KI. Die KI nur für den Rest einsetzen, einmalig (auf Basalt statt dem Pi)
     und mit gespeichertem Ergebnis.
-
 ## Als Nächstes
 
 - **Bluetooth-Steuerung auf D-Bus umstellen** (`busctl` / `org.bluez` statt `bluetoothctl`), falls `bluetoothctl`
@@ -94,6 +93,21 @@ Laut Ben, Stand 20.12.2026:
 - **3.** YouTube Music anbinden – **verworfen**. (Plan war: yt-dlp mit JavaScript-Laufzeit bzw. `ytmusicapi`,
   Wiedergabe mit mpv, Anmeldung über `cookies.txt`.)
 - **24.** Ein-Klick-Installation: ein Skript richtet alles ein, auch Webinterface und Musik (`oneclickinstall.sh`).
+- **29.** DuckDuckGo-Links repariert (21.12.2026): Treffer ohne vollständige Adresse (`/go/v1/…` aus dem ddgs-Modus
+  `auto`) werden verworfen, dann fragt der Assistent die Reserve-Suchmaschinen; gilt auch für SearXNG-Treffer.
+- **30.** Denken bei der Websuche geprüft (21.12.2026, Nemotron E4B, Qwen3.5-4B, Gemma 4 E4B, SmolLM3-3B; LFM ist
+  nicht mehr auf dem Server): Mit Denken lasen Nemotron, Qwen und Gemma Seiten öfter selbst und fassten konkrete
+  Fakten zusammen, beim Wetter fragten Nemotron und Gemma aber nach dem Standort, alles 2–5× langsamer. SmolLM3 schrieb
+  seine Überlegungen in die Antwort. Details in `docs/GEHIRN_UND_WEBSUCHE.md` (Denken nur bei Websuche).
+- **31.** Mittelweg gebaut (21.12.2026): `lokal.denken: websuche` – sonst aus, bei Websuche-Fragen und nach jeder
+  Suche an. Auch im Webinterface (Einstellungen → KI-Agent → Denkphase).
+- **32.** Folgefragen nach einer Websuche („verlink mir das erste Rezept“) – erledigt ohne Denkphase (21.12.2026):
+  Die Adressen standen schon im Verlauf, aber der Systemprompt verbot sie („lies keine Adressen vor“). In App und
+  Web-Chat gilt jetzt stattdessen `LINK_REGEL` (auf Nachfrage die vollständige Adresse aus den Suchergebnissen
+  schreiben, nie eine erfinden); am Lautsprecher bleibt es beim Verbot.
+- **33.** Denkphase über eine Einstellung (21.12.2026): nur noch `lokal.denken` (aus | an | auto | websuche); der
+  Assistent schickt selbst `reasoning_effort` und `enable_thinking` passend dazu. Ein altes `reasoning_effort` in
+  `lokal.extra` wird beim Laden übernommen.
 - **28.** SmolLM3-3B gründlich getestet: über `tools` ignorierte es die Werkzeuge, mit den echten
   Werkzeugbeschreibungen über `xml_tools` und ohne Denkphase 23 von 24 richtig. Umgesetzt: `werkzeuge: vorlage`
   (automatisch erkannt), `denken: auto`, toleranter Leser für Aufrufe im Text.

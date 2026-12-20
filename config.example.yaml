@@ -66,13 +66,15 @@ lokal:                         # nur für gehirn: lokal
   modell: "Qwen4-35B-NVFP4"                   # Modellname wie beim Server, z. B. Qwen4-35B-A3B
   max_tokens: 800
   timeout_s: 90
-  extra:                       # wird jeder Anfrage beigefügt
-    reasoning_effort: none     # Denken aus → schnelle Antworten (Basalt, viele Server)
+  # extra: {}                 # wird jeder Anfrage beigefügt (nur für Sonderfälle; die Denkphase steuert "denken")
   # werkzeuge: auto            # auto | nativ | vorlage | text – auto prüft beim Start: "tools", sonst ein Feld der
   # vorlage_felder: [xml_tools] #   Modellvorlage (vorlage_felder, SmolLM3: xml_tools), sonst Text im Systemprompt
   # kompakt: auto              # auto | true | false – kleine Modelle (bis kompakt_bis_b Mrd. Parameter laut
   # kompakt_bis_b: 8           #   Modellname, z. B. SmolLM3-3B) bekommen einen kurzen Prompt und weniger Werkzeuge
-  # denken: auto               # auto | an | aus – Denkphase; auto: bei kleinen Modellen (Kompaktmodus) aus
+  # denken: auto               # Denkphase – die einzige Einstellung dafür (die Felder für den Server schickt der
+  #                            #   Assistent selbst): aus = schnell; an = immer nachdenken (langsamer); auto = aus bei
+  #                            #   kleinen Modellen, sonst wie der Server will; websuche = sonst aus, aber bei
+  #                            #   Websuche-Fragen und beim Lesen der Treffer an (gut für Nemotron, Qwen3.5, Gemma)
 
 claude:
   modell: claude-sonnet-5-5     # schnell & günstig. Klüger: claude-sonnet-5-5

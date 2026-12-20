@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import copy
+import logging
 import os
 from pathlib import Path
 
 import yaml
+
+log = logging.getLogger(__name__)
 
 BASIS = Path(__file__).resolve().parent.parent
 
@@ -78,14 +81,16 @@ STANDARD: dict = {
         "timeout_s": 90,
         "verlauf_minuten": 5,
         "max_runden": 10,
-        "extra": {},             # zusätzliche Felder für jede Anfrage, z. B. reasoning_effort
+        "extra": {},             # zusätzliche Felder für jede Anfrage (Sonderfälle; die Denkphase steuert "denken")
         # auto | nativ | vorlage | text – wie die Werkzeuge ans Modell gehen. auto prüft beim Start: erst "tools",
         # dann ein Feld der Modellvorlage (vorlage_felder), sonst als Text im Systemprompt
         "werkzeuge": "auto",
         "vorlage_felder": ["xml_tools"],   # vorlage: so heißt das Werkzeug-Feld in der Vorlage (SmolLM3: xml_tools)
         "kompakt": "auto",       # auto | true | false – kurzer Systemprompt, nur passende Werkzeuge (kleine Modelle)
         "kompakt_bis_b": 8,      # auto: Kompaktmodus bis zu so vielen Mrd. Parametern (laut Modellname, z. B. "3B")
-        "denken": "auto",        # auto | an | aus – Denkphase; auto: bei kleinen Modellen (Kompaktmodus) aus
+        "denken": "auto",        # auto | an | aus | websuche – die einzige Einstellung für die Denkphase;
+                                 # auto: bei kleinen Modellen aus, sonst wie der Server will; websuche: nur bei
+                                 # Websuche-Fragen und beim Lesen der Treffer (Felder schickt das Gehirn selbst)
     },
     "claude": {
         "modell": "claude-haiku-5-5",
@@ -287,6 +292,24 @@ def yaml_laden(text: str, name: str = "config.yaml"):
     return yaml.load(text, Lader)
 
 
+def denken_uebernehmen(cfg: dict, daten: dict) -> None:
+    """Die Denkphase steuert nur noch lokal.denken. Ein altes reasoning_effort in lokal.extra (stand früher in
+    config.example.yaml als „Denken aus“) wird übernommen: none/minimal → denken: aus, sonst → an – nur, wenn denken
+    nicht selbst eingetragen ist. Danach fällt es aus extra weg; die passenden Felder schickt das Gehirn selbst."""
+    lokal = cfg.get("lokal") or {}
+    extra = dict(lokal.get("extra") or {})
+    if "reasoning_effort" not in extra:
+        return
+    wert = str(extra.pop("reasoning_effort")).strip().lower()
+    lokal["extra"] = extra
+    if "denken" in ((daten or {}).get("lokal") or {}):
+        log.info("lokal.extra.reasoning_effort (%s) wird ignoriert – lokal.denken: %s gilt", wert, lokal.get("denken"))
+        return
+    lokal["denken"] = "aus" if wert in ("none", "minimal", "") else "an"
+    log.info("lokal.extra.reasoning_effort: %s → lokal.denken: %s (reasoning_effort kann aus config.yaml raus)",
+             wert, lokal["denken"])
+
+
 def laden(pfad: str | Path | None = None) -> dict:
     try:
         from dotenv import load_dotenv
@@ -300,6 +323,7 @@ def laden(pfad: str | Path | None = None) -> dict:
     if pfad.exists():
         daten = yaml_laden(pfad.read_text(encoding="utf-8"), str(pfad)) or {}
     cfg = _mischen(STANDARD, daten)
+    denken_uebernehmen(cfg, daten)
 
     stt = cfg["stt"]
     if stt["anbieter"] == "server":

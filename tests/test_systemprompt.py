@@ -60,3 +60,21 @@ def test_anlegen_befehl(tmp_path, capsys):
     systemprompt_befehl(c, anlegen=False)
     aus = capsys.readouterr().out
     assert "Vorlage:" in aus and "Du bist Jarvis" in aus and "Jetzt ist" in aus
+
+
+def test_link_regel_nur_in_app_und_web_chat(tmp_path):
+    # Test 21.12.2026: mit „lies keine Adressen vor“ nannten Nemotron und Gemma auf „verlink mir das erste Rezept“
+    # keine Adresse – in der App sind Links aber gewünscht; vorgelesen bleiben sie verboten
+    from assistent.gehirn import LINK_REGEL, GehirnLokal
+
+    cfg = _cfg(tmp_path)
+    cfg["websuche"]["anbieter"] = "duckduckgo"
+    cfg["gehirn"] = "lokal"   # sonst sucht Claude selbst und es gibt keine eigene Websuche
+    cfg["lokal"]["url"] = "http://modell.invalid/v1"
+    for modell in ("Qwen4-35B-A3B", "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF"):   # voller und Kompakt-Prompt
+        cfg["lokal"]["modell"] = modell
+        g = GehirnLokal(cfg, Werkzeuge(cfg, ansage=lambda t: None))
+        assert LINK_REGEL not in g._system_texte()[0]
+        g.app = True
+        fest = g._system_texte()[0]
+        assert LINK_REGEL in fest and "lies keine Adressen vor" not in fest

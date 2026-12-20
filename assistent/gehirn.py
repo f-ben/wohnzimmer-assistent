@@ -47,6 +47,11 @@ WEBSUCHE_HINWEIS = """- Für aktuelle Informationen (Nachrichten, Sportergebniss
 
 EIGENE_WEBSUCHE_HINWEIS = """- Mit "websuche" bekommst du Titel, Adresse und kurzen Auszug der Treffer. Reicht der Auszug nicht, lies die beste Seite mit "webseite_lesen". Nenn beim Antworten kurz die Quelle (z. B. "laut tagesschau.de"), aber lies keine Adressen vor."""
 
+# In App und Web-Chat statt „lies keine Adressen vor“: Mit dem Verbot nannten Nemotron und Gemma auf „verlink mir das
+# erste Rezept“ keine Adresse, obwohl sie im Verlauf stand; SmolLM3 nahm den falschen Treffer (Test 21.12.2026)
+LINK_REGEL = ("Fragt der Nutzer nach einem Link, einer Adresse oder einer URL, schreib die vollständige Adresse aus den "
+              "Suchergebnissen in den Text (z. B. https://…). Erfinde nie eine Adresse.")
+
 OHNE_WEBSUCHE_HINWEIS = """- Du hast keinen Internetzugang. Bei Fragen nach aktuellen Ereignissen, Preisen oder Öffnungszeiten sag ehrlich, dass du das nicht nachschauen kannst, statt zu raten."""
 
 SMARTHOME_HINWEIS = """
@@ -116,6 +121,13 @@ _FAKT_NEIN = re.compile(
     r"|ich|mich|mir|wir|uns|unser\w*)\b"
     r"|\d+\s*(mal|plus|minus|geteilt|durch|hoch|[-+*/x])\s*\d+"
     r"|\bwie viel (ist|sind|macht|ergibt)\b.{0,30}\b(mal|plus|minus|geteilt|durch|hoch)\b", re.IGNORECASE)
+
+
+# Fragen nach Aktuellem, die eine Websuche brauchen (für lokal.denken: websuche) – zusätzlich zu Suchaufträgen
+# („such mir …“, „im Internet“) und Faktenfragen
+_AKTUELL = re.compile(r"\b(neu(es|igkeit\w*|ste\w*)|aktuell\w*|nachricht\w*|news|schlagzeile\w*|rezept\w*"
+                      r"|preis\w*|kostet|öffnungszeit\w*|ergebnis(se)? (von|vom|der|des)|spielstand)\b",
+                      re.IGNORECASE)
 
 
 def faktenfrage(text: str) -> bool:
@@ -245,6 +257,12 @@ class GehirnBasis:
         normaler Satz: Kleine Modelle ahmen Klammer-Vermerke sonst in ihren Antworten nach."""
         return f"Hier sind Bilder von {self._bilder_gezeigt}."
 
+    def _eigene_websuche_hinweis(self) -> str:
+        """Lautsprecher: Adressen nicht vorlesen. App/Web-Chat: auf Nachfrage die vollständige Adresse schreiben."""
+        if self.app:
+            return EIGENE_WEBSUCHE_HINWEIS.replace(", aber lies keine Adressen vor.", ". " + LINK_REGEL)
+        return EIGENE_WEBSUCHE_HINWEIS
+
     def _mit_ton(self) -> bool:
         if self.app:   # in der App sieht man keinen Ton: Aktionen in Worten bestätigen
             return False
@@ -281,7 +299,8 @@ class GehirnBasis:
         vorlage, _ = vorlage_laden(self.cfg)
         fest = vorlage_fuellen(vorlage, dict(
             name=a["name"], ort_text=ort_text, persoenlichkeit=a["persoenlichkeit"], notizen=notiz_text,
-            websuche=(WEBSUCHE_HINWEIS + ("\n" + EIGENE_WEBSUCHE_HINWEIS if getattr(self.werkzeuge, "web_aktiv", False) else ""))
+            websuche=(WEBSUCHE_HINWEIS + ("\n" + self._eigene_websuche_hinweis()
+                                          if getattr(self.werkzeuge, "web_aktiv", False) else ""))
             if self.websuche else OHNE_WEBSUCHE_HINWEIS,
             smarthome=SMARTHOME_HINWEIS.replace("{bestaetigung}", BESTAETIGUNG_TON if self._mit_ton()
                                                else BESTAETIGUNG_SPRACHE) if self.werkzeuge.ha_aktiv else ""))
@@ -1266,7 +1285,10 @@ class GehirnLokal(GehirnBasis):
     SCHLUESSEL_PFLICHT = False      # ein eigener Server verlangt nicht unbedingt einen Schlüssel
     WERKZEUGE_PRUEFEN = True        # bei werkzeuge: auto nachsehen, ob der Server die Werkzeugliste überhaupt nutzt
     # Zweiter Versuch nach einer leeren Antwort (Denkmodell hat alle Tokens verdacht): Denkphase aus
-    OHNE_DENKEN: dict = {"chat_template_kwargs": {"enable_thinking": False}}
+    # Was "denken" an den Server schickt – beide Wege, weil jedes Modell auf einen anderen hört: Nemotron auf
+    # reasoning_effort, Qwen3.5 nur auf enable_thinking (in der Modellvorlage), Qwen 3/SmolLM3 auch auf /no_think
+    OHNE_DENKEN: dict = {"chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none"}
+    MIT_DENKEN: dict = {"chat_template_kwargs": {"enable_thinking": True}}
 
     def __init__(self, cfg: dict, werkzeuge: Werkzeuge, http: httpx.Client | None = None):
         super().__init__(cfg, werkzeuge, cfg[self.ABSCHNITT], websuche=getattr(werkzeuge, "web_aktiv", False))
@@ -1290,7 +1312,8 @@ class GehirnLokal(GehirnBasis):
         self._vorlage_feld = ""          # vorlage: Feld der Modellvorlage für die Werkzeuge (z. B. xml_tools)
         self._verworfen = False          # letzte Antwort enthielt einen Aufruf, der nicht zum Schema passte
         self._denken_aus = False         # nach einer leeren Antwort: Denkphase dauerhaft aus (siehe fragen)
-        self._denk_felder = True         # False, wenn der Server OHNE_DENKEN-Felder ablehnt
+        self._denk_felder = True         # False, wenn der Server die Felder für die Denkphase ablehnt
+        self._jetzt_denken = False       # denken: websuche – diese Anfrage mit Denkphase (siehe fragen)
         self._frage_jetzt = ""           # Kompaktmodus: danach richtet sich die Werkzeugauswahl
 
     def _tools(self) -> list[dict]:
@@ -1308,11 +1331,23 @@ class GehirnLokal(GehirnBasis):
         kwargs.update(felder)
         anfrage["chat_template_kwargs"] = kwargs
 
+    def denken_websuche(self) -> bool:
+        """lokal.denken: websuche – sonst aus, aber bei Websuche-Fragen und sobald gesucht wurde mit Denkphase. Test am
+        21.12.2026: Mit Denken lasen Nemotron, Qwen3.5 und Gemma Seiten öfter selbst und fassten konkrete Fakten
+        zusammen; ohne Werkzeug-Bezug fragten Nemotron und Gemma mit Denken beim Wetter aber nach dem Standort, statt
+        das Werkzeug aufzurufen, und alles dauerte 2–5× so lange."""
+        return str(self.c.get("denken", "auto")).strip().lower() == "websuche"
+
+    def denken_an(self) -> bool:
+        """lokal.denken: an – immer mit Denkphase (schickt MIT_DENKEN; bei auto entscheidet der Server)."""
+        return str(self.c.get("denken", "auto")).strip().lower() in ("an", "true", "ja", "1", "on")
+
     def denken_aus(self) -> bool:
-        """lokal.denken: aus | an | auto (aus bei kleinen Modellen). Für einen Sprachassistenten kostet die Denkphase
-        vor allem Zeit; SmolLM3 rief mit ihr seltener die richtigen Werkzeuge auf (18 statt 23 von 24, 19.12.2026)."""
+        """lokal.denken: aus | an | auto (aus bei kleinen Modellen) | websuche (siehe denken_websuche; hier: aus). Für
+        einen Sprachassistenten kostet die Denkphase vor allem Zeit; SmolLM3 rief mit ihr seltener die richtigen
+        Werkzeuge auf (18 statt 23 von 24, 19.12.2026)."""
         wahl = str(self.c.get("denken", "auto")).strip().lower()
-        if wahl in ("aus", "false", "nein", "0", "off"):
+        if wahl in ("aus", "false", "nein", "0", "off", "websuche"):
             return True
         if wahl in ("an", "true", "ja", "1", "on"):
             return False
@@ -1444,6 +1479,8 @@ class GehirnLokal(GehirnBasis):
         notizen = self.werkzeuge.notizen()
         namen = {d["name"] for d in super()._definitionen()}
         regeln = "".join(f"\n- {t}" for n, t in KOMPAKT_REGELN.items() if n in namen)
+        if self.app and "websuche" in namen:
+            regeln += "\n- " + LINK_REGEL
         if not getattr(self.werkzeuge, "web_aktiv", False):
             regeln += "\n- Du hast keinen Internetzugang. Bei aktuellen Fragen sag das ehrlich."
         fest = vorlage_fuellen(KOMPAKT_VORLAGE.replace("{regeln}", regeln), dict(
@@ -1559,6 +1596,9 @@ class GehirnLokal(GehirnBasis):
             treffer = [(m.start(), w) for muster, w, bei_frage in AUFTRAEGE
                        if (m := muster.search(text)) and (bei_frage or not frage) and self._kennt(w[0])]
             offen = [w for _, w in sorted(treffer)]   # in der Reihenfolge des Satzes (erst suchen, dann Liste)
+            self._jetzt_denken = False
+            suchfrage = (any("websuche" in w for w in offen) or faktenfrage(text) or bool(_AKTUELL.search(text))) \
+                and self._kennt("websuche")
             # Kleine Modelle: passt ein Werkzeug zur Frage, Text zurückhalten, bis klar ist, ob eines nötig war
             kandidaten = [] if offen else self._kandidaten(text)
             if self.kompakt() and (offen or kandidaten):
@@ -1590,6 +1630,12 @@ class GehirnLokal(GehirnBasis):
                     return "".join(gesamt)
                 fehlt = [w for w in offen if not aufgerufen.intersection(w)]
                 pruefen = bool(kandidaten) and not aufgerufen and not gewaehlt
+                if self.denken_websuche():
+                    # Denken bei Websuche-Fragen und für alles nach einer Suche (Treffer lesen, zusammenfassen)
+                    jetzt = suchfrage or bool(aufgerufen & {"websuche", "webseite_lesen"})
+                    if jetzt and not self._jetzt_denken:
+                        log.info("Denkphase an (Websuche)")
+                    self._jetzt_denken = jetzt
                 ergebnis = self._ein_aufruf([system] + self._verlauf() + runde, bei_text, gesamt, abbruch,
                                             halten=bool(fehlt) or pruefen)
                 if ergebnis is None:  # abgebrochen
@@ -1606,7 +1652,8 @@ class GehirnLokal(GehirnBasis):
                     if ergebnis is None:
                         return "".join(gesamt)
                     text_teil, aufrufe, gehalten = ergebnis
-                    if (text_teil.strip() or gehalten.strip() or aufrufe) and not self._denken_aus:
+                    if (text_teil.strip() or gehalten.strip() or aufrufe) and not self._denken_aus \
+                            and not self.denken_websuche():   # dort nur für diese Antwort ohne Denken
                         self._denken_aus = True   # hat geholfen: ab jetzt immer so (spart den ersten, leeren Versuch)
                         log.info("Ohne Denkphase kam eine Antwort – bleibt für %s ab jetzt aus", self.beschreibung)
                 if not aufrufe and (fehlt or pruefen) and gehalten.rstrip().endswith("?"):
@@ -1772,10 +1819,15 @@ class GehirnLokal(GehirnBasis):
         an fragen() zurück, das entscheidet, ob er gesprochen wird (siehe AUFTRAEGE)."""
         modus = self._werkzeuge_modus()
         mehr_platz = ohne_denken or self._denken_aus   # zweiter Versuch nach leerer Antwort: auch mehr Tokens
-        ohne_denken = mehr_platz or self.denken_aus()
+        websuche_denken = self.denken_websuche() and self._jetzt_denken and not mehr_platz
+        ohne_denken = mehr_platz or (self.denken_aus() and not websuche_denken)
+        mit_denken = not ohne_denken and (websuche_denken or self.denken_an())
         if ohne_denken and nachrichten and nachrichten[0]["role"] == "system":
             # "/no_think" verstehen Qwen 3 und SmolLM3 auch, wenn der Server chat_template_kwargs nicht weitergibt
             nachrichten = [{**nachrichten[0], "content": nachrichten[0]["content"] + "\n/no_think"}] + nachrichten[1:]
+        elif mit_denken and self.MIT_DENKEN and nachrichten and nachrichten[0]["role"] == "system":
+            # Gegenstück für denken: an / websuche – falls der Server enable_thinking nicht an die Vorlage weitergibt
+            nachrichten = [{**nachrichten[0], "content": nachrichten[0]["content"] + "\n/think"}] + nachrichten[1:]
         anfrage = {
             "model": self.c["modell"],
             "messages": als_text_verlauf(nachrichten) if modus in ("text", "vorlage") else nachrichten,
@@ -1784,14 +1836,17 @@ class GehirnLokal(GehirnBasis):
             self.TOKEN_FELD: int(self.c.get("max_tokens", 800)) * (4 if mehr_platz else 1),
             **(self.c.get("extra") or {}),
         }
+        if mit_denken and str(anfrage.get("reasoning_effort", "")).lower() == "none":
+            anfrage.pop("reasoning_effort")   # alte Angabe in extra (config.laden nimmt sie sonst schon heraus)
         if modus == "nativ":
             anfrage["tools"] = self._tools()
         elif modus == "vorlage":
             self._vorlage_setzen(anfrage, **{self._vorlage_feld: self._vorlage_werkzeuge()})
         vorher = dict(anfrage.get("chat_template_kwargs") or {}) if "chat_template_kwargs" in anfrage else None
         zusatz = []
-        if ohne_denken and self._denk_felder:
-            for k, v in self.OHNE_DENKEN.items():
+        felder = self.OHNE_DENKEN if ohne_denken else self.MIT_DENKEN if mit_denken else {}
+        if felder and self._denk_felder:
+            for k, v in felder.items():
                 if isinstance(v, dict) and isinstance(anfrage.get(k), dict):
                     neu = {kk: vv for kk, vv in v.items() if kk not in anfrage[k]}
                     if neu:
@@ -1968,6 +2023,7 @@ class GehirnOpenAI(GehirnLokal):
     SCHLUESSEL_PFLICHT = True
     WERKZEUGE_PRUEFEN = False   # OpenAI kann Werkzeuge; jede Prüfung kostete Geld
     OHNE_DENKEN: dict = {}      # unbekannte Felder lehnt OpenAI ab
+    MIT_DENKEN: dict = {}
     aufwaermen = None
 
 

@@ -63,11 +63,11 @@ Einkaufsliste und Link, Gespräch mit Einwand, Bilder; Details in [Gehirn](docs/
 
 | Platz | Modell | Quantisierung | Größe | Kurzurteil |
 |---|---|---|---|---|
-| 1 | `NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` | UD-Q3_K_XL | 5,6 GB | löst alles, auch verkettete Aufträge, ohne Notweg |
-| 2 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | fast gleichauf, liest Seiten selbst, unsicher bei Korrekturen |
-| 3 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | am schnellsten, fragt bei mehrteiligen Aufträgen zurück |
-| 4 | `LFM2.5-24B-A2B-GGUF` | UD-Q2_K_XL | 9,0 GB | beste Texte, aber langsam, lässt Werkzeuge manchmal aus |
-| 5 | `SmolLM3-3B-128K-GGUF` | UD-Q4_K_XL | 1,9 GB | braucht oft Notwege, nur für simple Befehle geeignet |
+| 1 | `NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` | UD-Q3_K_XL | 5,6 GB | Beste Leistung, löst alle Aufgaben, auch verkettete Aufträge, sehr zuverlässig |
+| 2 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | Bestes Speicher/Leistung Verhältnis, fast gleichauf zu Nemotron aber viel kleiner, nur unsicher bei Korrekturen |
+| 3 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | Am schnellsten, fragt bei mehrteiligen Aufträgen zurück |
+| 4 | `LFM2.5-24B-A2B-GGUF` | UD-Q2_K_XL | 9,0 GB | Beste Texte, aber langsam, lässt Werkzeuge manchmal aus |
+| 5 | `SmolLM3-3B-128K-GGUF` | UD-Q4_K_XL | 1,9 GB | Nur für simple Befehle geeignet, versagt bei verketteten Anfragen |
 
 Eingestellt wird nur die Serveradresse, das Modell und ggf. ein Schlüssel, im Webinterface unter
 Einstellungen → KI-Agent. Wer lieber einen Cloud-Dienst nutzt, wählt dort stattdessen Claude, OpenAI oder einen
