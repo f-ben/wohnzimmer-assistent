@@ -58,6 +58,17 @@ allgemeine Werkzeugwahl, die erfundene Aufrufe abfängt. Der Assistent erkennt b
 wie das Modell Werkzeuge bekommen muss (z. B. über die eigene Vorlage bei SmolLM3), und schaltet bei kleinen Modellen
 die Denkphase aus (siehe [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md#andere-und-kleine-modelle)).
 
+Vergleich kleiner Modelle auf einem eigenen Server (Dezember 2026, 14 Fragen: Licht, Websuche, Rezept mit
+Einkaufsliste und Link, Gespräch mit Einwand, Bilder; Details in [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md#modellvergleich-kleiner-modelle-20122026)):
+
+| Platz | Modell | Quantisierung | Größe | Kurzurteil |
+|---|---|---|---|---|
+| 1 | `NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` | UD-Q3_K_XL | 5,6 GB | löst alles, auch verkettete Aufträge, ohne Notweg |
+| 2 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | fast gleichauf, liest Seiten selbst, unsicher bei Korrekturen |
+| 3 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | am schnellsten, fragt bei mehrteiligen Aufträgen zurück |
+| 4 | `LFM2.5-24B-A2B-GGUF` | UD-Q2_K_XL | 9,0 GB | beste Texte, aber langsam, lässt Werkzeuge manchmal aus |
+| 5 | `SmolLM3-3B-128K-GGUF` | UD-Q4_K_XL | 1,9 GB | braucht oft Notwege, nur für simple Befehle geeignet |
+
 Eingestellt wird nur die Serveradresse, das Modell und ggf. ein Schlüssel, im Webinterface unter
 Einstellungen → KI-Agent. Wer lieber einen Cloud-Dienst nutzt, wählt dort stattdessen Claude, OpenAI oder einen
 anderen OpenAI-kompatiblen Anbieter.

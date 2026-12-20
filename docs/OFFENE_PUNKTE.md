@@ -6,24 +6,17 @@ Stand: Dezember 2026. Nichts davon ist umgesetzt, sofern nicht anders vermerkt. 
 
 Die Nummern bleiben fest, auch wenn Punkte erledigt sind.
 
-- **0.** Offene Punkte aus den bisherigen Sitzungen abarbeiten (siehe Abschnitte weiter unten).
 - **1.** a) ~~Musik von einem (entfernten) Dateisystem abspielen~~ – erledigt, siehe unten.
   b) Kalender anbinden – Google Calendar oder CalDAV?
 - **2.** Spotify anbinden. *Zurückgestellt (Ben, 19.12.2026).* Plan dafür: go-librespot als Spotify-Connect-Lautsprecher
   (Premium nötig), Suche über die Spotify Web API mit eigener Entwickler-App; die Anmeldung braucht wegen der
   Rückleitungs-Regeln von Spotify den Umweg „Adresse aus dem Browser ins Webinterface kopieren“.
-- **3.** YouTube Music anbinden. *Zurückgestellt (Ben, 19.12.2026).* Plan dafür: yt-dlp (braucht eine JavaScript-
-  Laufzeit wie deno und häufige Updates) bzw. `ytmusicapi` für die Suche, abgespielt mit demselben mpv wie die
-  NAS-Musik; Anmeldung nur über eine hochgeladene `cookies.txt`.
 - **4.** Verwendete Bibliotheken und Werkzeuge auf kommerzielle Nutzbarkeit prüfen (Lizenzen).
 - **5.** Home Assistant absichern, sodass z. B. die Heizung nicht per Sprache gesteuert werden kann.
 - **23.** Wenn bei laufender Musik das Wake Word schlecht erkannt wird: PipeWire-Echounterdrückung
   (`module-echo-cancel`, WebRTC) einrichten. Sie rechnet alles, was der Pi selbst abspielt (Musik und Stimme), aus
   dem Mikrofon heraus. Vorher die Rechenlast auf dem CM4 messen. Klappt es, kann evtl. auch der Halbduplex-Betrieb
   entfallen.
-- **24.** Ein-Klick-Installation: `install.sh` soll alles erledigen, auch Webinterface und Musik einrichten usw.
-  (bisher eigene Skripte wie `web_einrichten.sh`, `pipewire_einrichten.sh`). Weiterhin mehrfach ausführbar,
-  ohne bestehende Einstellungen zu überschreiben.
 - **25.** Lautstärke überarbeiten, sobald der FRS-Lautsprecher geliefert ist:
   a) Musik-Lautstärke in der App: eigener Regler im Reiter „Musik“ (so ist es jetzt) oder die Lautstärketasten bzw.
   der Regler von Android (dafür müsste die App eine Mediensitzung anmelden, die die Tasten an den Pi weitergibt)?
@@ -45,15 +38,6 @@ Die Nummern bleiben fest, auch wenn Punkte erledigt sind.
     ohne brauchbare Tags ein akustischer Fingerabdruck (AcoustID/MusicBrainz, wie bei MusicBrainz Picard) –
     beides ist verlässlicher als eine KI. Die KI nur für den Rest einsetzen, einmalig (auf Basalt statt dem Pi)
     und mit gespeichertem Ergebnis.
-- **28.** SmolLM (SmolLM3-3B) nochmal gründlich testen: Es gibt Werkzeugaufrufe manchmal als Text zurück, statt sie
-  auszuführen, schaltet dann nicht usw. (Nachtrag zu Punkt 14; dort galt es als geprüft.) Werkzeug für die
-  Tests: `python -m assistent.pruefstand` (schaltet wirklich!).
-  Stand 19.12.2026, direkt am Server (Port 1337) getestet mit „licht büro 50“: über `tools` ignoriert SmolLM3 die
-  Werkzeuge und plaudert, `tool_choice: "required"` ignoriert der Server, über `xml_tools` (das Format aus der
-  Modellbeschreibung) kommt zwar `<tool_call>`, aber mit erfundenem Namen und Argumenten (`licht_befehl`,
-  `{"büro": "50"}`). Mit den echten Werkzeugbeschreibungen über `xml_tools` und ohne Denkphase dagegen 23 von 24
-  richtig (mit Denkphase 18). Umgesetzt: `werkzeuge: vorlage` (automatisch erkannt), `denken: auto`, toleranter Leser
-  für Aufrufe im Text. Offen: im Alltag nachmessen (`python -m assistent.pruefstand`).
 
 ## Als Nächstes
 
@@ -102,6 +86,17 @@ Klingeln der Handy-Timer noch nicht auf dem echten Handy geprüft):
 - **1a.** Musik vom NAS (`\\192.168.100.250\public\Musik`, SMB): abspielen mit mpv, per Sprache steuern („nächstes
   Lied“, „das letzte Lied nochmal“, „lauter“ …), Reiter „Musik“ in der App, Freigabe und Zugangsdaten im Webinterface.
   Siehe [MUSIK.md](MUSIK.md). Noch nicht auf dem Pi geprüft: vorher einmal `bash musik_einrichten.sh`.
+
+Laut Ben, Stand 20.12.2026:
+
+- **0.** Offene Punkte aus den bisherigen Sitzungen abarbeiten. (Die übrigen Ideen in den Abschnitten oben bleiben
+  als Ideensammlung stehen.)
+- **3.** YouTube Music anbinden – **verworfen**. (Plan war: yt-dlp mit JavaScript-Laufzeit bzw. `ytmusicapi`,
+  Wiedergabe mit mpv, Anmeldung über `cookies.txt`.)
+- **24.** Ein-Klick-Installation: ein Skript richtet alles ein, auch Webinterface und Musik (`oneclickinstall.sh`).
+- **28.** SmolLM3-3B gründlich getestet: über `tools` ignorierte es die Werkzeuge, mit den echten
+  Werkzeugbeschreibungen über `xml_tools` und ohne Denkphase 23 von 24 richtig. Umgesetzt: `werkzeuge: vorlage`
+  (automatisch erkannt), `denken: auto`, toleranter Leser für Aufrufe im Text.
 
 Laut Ben, Stand 19.12.2026:
 

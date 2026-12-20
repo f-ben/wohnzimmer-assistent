@@ -127,6 +127,28 @@ Prüfstand mit echten Modellen (Dezember 2026) – einfache Frage, Websuche mit 
 | LFM2.5-24B-A2B | alles; denkt sehr lange (zweiter Versuch mit mehr Tokens), vertauschte einmal an/aus (Richtungsprüfung) |
 | Qwen2.5-1.5B | alles, Suche und Einkaufsliste aber meist erst über den Notweg; in der App erfindet es Bild-Links und verwechselt mal das Tier im Text (die Bilder selbst stimmen) |
 
+### Modellvergleich kleiner Modelle (20.12.2026)
+
+Fünf Modelle auf Unsloth Studio (llama.cpp), über die App-Schnittstelle (Bilder, Antwort in Worten), Kompaktmodus,
+14 Fragen je Modell: die Prüfstand-Fragen oben, „Licht im Büro auf 50 Prozent“, die Kette „Suche ein Rezept für
+Erdbeerboden, setze die Zutaten auf die Einkaufsliste und schreib mir den Link hier hin“ und ein Gespräch mit Verlauf
+(Rezept suchen → „verlink mir das erste rezept“ → Zutaten auf die Liste → Einwand „im Rezept steht 100g Zucker, aber
+du hast nur 90g auf die Liste gesetzt“ → „wieso“ → „zeig mir ein Bild davon“).
+✅ gut · ⚠️ teilweise · ❌ falsch
+
+| Platz | Modell | Quantisierung | Größe | Licht an/aus | Licht 50 % | Websuche | Rezept → Liste | Kette | Gespräch | Einwand / „wieso“ | Bild | Notweg nötig | Zeit je Frage |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` | UD-Q3_K_XL | 5,6 GB | ✅ | ✅ | ✅ kurz | ✅ liest die Seite | ✅ alles, echter Link | ✅, nennt die Adresse aber nicht von selbst | ✅ | ✅ | nie | 0,6–2,7 s |
+| 2 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | ✅ | ✅ | ✅ liest die Seite | ✅ | ⚠️ Zutaten nur aus dem Auszug | ✅ | ⚠️ entfernt und trägt neu ein, wirre Erklärung | ✅ | 1× Erinnerung | 0,7–3,8 s |
+| 3 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | ✅ | ✅ | ✅ | ⚠️ fragt zurück | ⚠️ fragt zurück | ✅, nennt die Adresse nicht | ❌ behauptet eine Korrektur, ohne sie zu machen | ✅ | nie | 0,5–1,9 s |
+| 4 | `LFM2.5-24B-A2B-GGUF` | UD-Q2_K_XL | 9,0 GB | ✅ | ❌ kein Aufruf | ✅ ausführlich | ✅ liest die Seite | ✅, aber 20 s | ⚠️ erste Suche ausgelassen („Etwa 20 Minuten“) | ✅ | ✅ | 1× Erinnerung | 1,2–20 s |
+| 5 | `SmolLM3-3B-128K-GGUF` | UD-Q4_K_XL | 1,9 GB | ✅ | ❌ Satz unverändert an HA | ⚠️ vage | ❌ „Nachtigall“ als Zutat | ⚠️ Link auf der Liste statt im Chat | ❌ roher Werkzeugaufruf im Text | ❌ wiederholt nur | ⚠️ sucht „davon“ | 3× Erinnerung, 2× Notweg | 0,3–5,5 s |
+
+Anmerkungen:
+- LFM läuft ohne Kompaktmodus (24 B liegt über `kompakt_bis_b`), so wie im Betrieb.
+- Beim Einwand stand bei Nemotron, Qwen und LFM tatsächlich 100 g auf der Liste (Seite gelesen) – „kein Fehler“ war
+  dort richtig.
+
 Selbst prüfen (nimmt `config.yaml`/`.env`; schaltet wirklich, Einkaufsliste wird danach aufgeräumt):
 
 ```bash
