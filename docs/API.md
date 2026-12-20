@@ -104,7 +104,7 @@ Nur http(s)-Adressen, höchstens 12 Bilder. Das Handy lädt sie direkt aus dem N
 
 `POST /api/app/fragen` nimmt zusätzlich `anhaenge: [{name, typ, daten}]` (`daten` = Base64). Mit Anhängen darf `text`
 leer sein (die KI bekommt dann „Schau dir die Anhänge an und fass sie kurz zusammen.“). Grenzen (`assistent/anhaenge.py`):
-höchstens 8 Dateien, je 6 MB, zusammen 12 MB (der Anfragekörper darf rund 16 MB groß sein, sonst `413`); was darüber
+höchstens 8 Dateien, je 50 MB, zusammen 50 MB (der Anfragekörper darf rund 67 MB groß sein, sonst `413`); was darüber
 liegt, wird nicht mitgeschickt und das Modell erfährt es als Hinweis.
 
 | Datei | Was das Modell bekommt |
@@ -216,7 +216,7 @@ Anmeldung gesperrt.
 | `/api/env` | Schlüssel maskiert | `{name, wert}`; `wert: ""` entfernt den Schlüssel |
 | `/api/dienst` | | `{aktion: start\|stop\|restart}` |
 | `/api/sagen` | | `{text}` – Assistent spricht den Text |
-| `/api/fragen` | | `{text, laut, anhaenge}` – Unterhaltung der Übersicht, Server-Sent Events wie [Fragen](#fragen); derselbe Verlauf wie die App. `anhaenge` (optional) wie bei [Anhänge](#anhänge), der Körper darf dafür rund 16 MB groß sein (sonst `413`) |
+| `/api/fragen` | | `{text, laut, anhaenge}` – Unterhaltung der Übersicht, Server-Sent Events wie [Fragen](#fragen); derselbe Verlauf wie die App. `anhaenge` (optional) wie bei [Anhänge](#anhänge), der Körper darf dafür rund 67 MB groß sein (sonst `413`) |
 | `/api/vergessen` | | `{}` – neue Unterhaltung (Verlauf der App/Übersicht löschen) |
 | `/api/systemprompt` | fertiger Prompt | |
 | `/api/wlan`, `/api/wlan/netze`, `/api/wlan/hotspot` | Zustand / Netze | `{ssid, passwort}` / `{an}` |

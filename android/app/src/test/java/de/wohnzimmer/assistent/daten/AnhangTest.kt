@@ -41,7 +41,7 @@ class AnhangTest {
         assertTrue(AnhangLogik.pruefen(acht, "neu.txt", 10)!!.contains("Höchstens 8"))
         assertTrue(AnhangLogik.pruefen(emptyList(), "gross.pdf", AnhangLogik.MAX_DATEI_BYTES + 1)!!.contains("gross.pdf"))
         val fast = listOf(a("a", AnhangLogik.MAX_DATEI_BYTES), a("b", AnhangLogik.MAX_DATEI_BYTES))
-        assertNotNull(AnhangLogik.pruefen(fast, "c", AnhangLogik.MAX_DATEI_BYTES))   // zusammen über 12 MB
+        assertNotNull(AnhangLogik.pruefen(fast, "c", AnhangLogik.MAX_DATEI_BYTES))   // zusammen über 50 MB
     }
 
     @Test

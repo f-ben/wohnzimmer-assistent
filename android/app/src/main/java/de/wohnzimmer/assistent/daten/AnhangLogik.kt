@@ -23,8 +23,8 @@ class AnhangFehler(meldung: String) : Exception(meldung)
 object AnhangLogik {
     /** Grenzen wie auf dem Pi (`anhaenge.py`); die App prüft vorher, damit der Pi nichts ablehnen muss. */
     const val MAX_ANHAENGE = 8
-    const val MAX_DATEI_BYTES = 6_000_000L
-    const val MAX_GESAMT_BYTES = 12_000_000L
+    const val MAX_DATEI_BYTES = 50_000_000L
+    const val MAX_GESAMT_BYTES = 50_000_000L
     /** Längste Bildkante nach dem Verkleinern: spart Platz, Upload-Zeit und Tokens des Modells. */
     const val BILD_KANTE = 1600
     const val BILD_QUALITAET = 85

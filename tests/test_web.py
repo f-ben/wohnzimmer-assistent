@@ -624,11 +624,11 @@ def test_chat_anhaenge_grenzen_wie_auf_dem_pi():
     assert _chat_logik("[CHAT_MAX_ANHAENGE, CHAT_MAX_DATEI, CHAT_MAX_GESAMT]") == \
         [anhaenge.MAX_ANHAENGE, anhaenge.MAX_DATEI_BYTES, anhaenge.MAX_GESAMT_BYTES]
     # Zu große, leere und überzählige Dateien werden mit Grund abgelehnt, die anderen kommen dazu
-    erg = _chat_logik('chatAnhaengePruefen([{name: "alt", size: 7000000}], '
-                      '[{name: "a", size: 1000}, {name: "riesig", size: 7000000}, {name: "leer", size: 0}, {name: "b", size: 5000000}])')
+    erg = _chat_logik('chatAnhaengePruefen([{name: "alt", size: 30000000}], '
+                      '[{name: "a", size: 1000}, {name: "riesig", size: 60000000}, {name: "leer", size: 0}, {name: "b", size: 25000000}])')
     assert [d["name"] for d in erg["ok"]] == ["a"]
-    assert erg["abgelehnt"] == ["riesig ist zu groß (höchstens 6 MB je Datei)", "leer ist leer",
-                                "b passt nicht mehr dazu (zusammen höchstens 12 MB)"]
+    assert erg["abgelehnt"] == ["riesig ist zu groß (höchstens 50 MB je Datei)", "leer ist leer",
+                                "b passt nicht mehr dazu (zusammen höchstens 50 MB)"]
     viele = _chat_logik('chatAnhaengePruefen([], Array.from({length: 10}, (_, i) => ({name: "d" + i, size: 10})))')
     assert len(viele["ok"]) == 8 and viele["abgelehnt"] == ["d8 ist zu viel (höchstens 8 Anhänge)",
                                                               "d9 ist zu viel (höchstens 8 Anhänge)"]

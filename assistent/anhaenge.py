@@ -20,8 +20,8 @@ from xml.etree import ElementTree as ET
 log = logging.getLogger(__name__)
 
 MAX_ANHAENGE = 8
-MAX_DATEI_BYTES = 6_000_000          # je Datei (nach dem Dekodieren)
-MAX_GESAMT_BYTES = 12_000_000        # alle zusammen
+MAX_DATEI_BYTES = 50_000_000         # je Datei (nach dem Dekodieren)
+MAX_GESAMT_BYTES = 50_000_000        # alle zusammen – mehr verträgt der Pi (1 GB RAM) nicht gut, die Anfrage liegt ganz im Speicher
 MAX_TEXT_ZEICHEN = 20_000            # je Datei ans Modell
 MAX_TEXT_GESAMT = 40_000             # alle Dateien zusammen
 MAX_ENTPACKT_BYTES = 30_000_000      # Schutz vor Zip-Bomben (Word/Excel sind ZIP-Dateien)
@@ -90,7 +90,7 @@ def _text_dekodieren(roh: bytes) -> str:
 
 def _zip_lesen(roh: bytes, pfad: str) -> bytes:
     with zipfile.ZipFile(io.BytesIO(roh)) as z:
-        if sum(i.file_size for i in z.infolist()) > MAX_ENTPACKT_BYTES:
+        if z.getinfo(pfad).file_size > MAX_ENTPACKT_BYTES:   # nur der gelesene Teil: Bilder im Dokument zählen nicht
             raise ValueError("zu groß entpackt")
         return z.read(pfad)
 

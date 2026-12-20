@@ -302,7 +302,7 @@ Handys (mehrere Dateien). Das Feld lässt rechts Platz für das Plus – langer 
 der letzten Zeile. Über dem Feld erscheint ein Streifen mit Mini-Vorschauen: Bilder als Foto, alles andere als Kachel mit
 der Endung (`.PDF`); **Antippen entfernt** den Anhang. Gesendet wird auch ohne Text (Pfeil statt Mikrofon). Die Dateien
 gehen als Base64 mit der Frage an den Pi (`anhaenge`, siehe [API.md](API.md#anhänge)), der sie liest und dem Modell
-gibt. Höchstens 8 Dateien, je 6 MB, zusammen 12 MB (`AnhangLogik.pruefen`).
+gibt. Höchstens 8 Dateien, je 50 MB, zusammen 50 MB (`AnhangLogik.pruefen`).
 Beim Auswählen kopiert die App jede Datei in `filesDir/anhaenge/` (Bilder auf 1600 px verkleinert, nach EXIF gedreht, als
 JPEG): Vorschau, Upload und Verlauf brauchen so das Original nicht mehr, das ein Handy ohnehin nicht dauerhaft
 bereithält (`content://`-Adressen verfallen). In meiner Blase stehen die Fotos groß und die Dateien als Kachel;

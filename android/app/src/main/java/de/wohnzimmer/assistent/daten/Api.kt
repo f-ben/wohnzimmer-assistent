@@ -191,7 +191,7 @@ class Api(
         anhaenge: List<AnhangDaten>? = null,
     ): Flow<FrageEreignis> = callbackFlow {
         val koerper = json.encodeToString(FrageAnfrage.serializer(), FrageAnfrage(text, laut, kachel, handyTimer, anhaenge?.takeIf { it.isNotEmpty() }))
-        val call = client.newBuilder().readTimeout(FRAGE_TIMEOUT_S, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build()   // Anhänge: bis 12 MB hochladen
+        val call = client.newBuilder().readTimeout(FRAGE_TIMEOUT_S, TimeUnit.SECONDS).writeTimeout(300, TimeUnit.SECONDS).build()   // Anhänge: bis 50 MB hochladen
             .newCall(anfrage("/api/app/fragen").post(koerper.toRequestBody(JSON_TYP)).build())
         launch(Dispatchers.IO) {
             try {
