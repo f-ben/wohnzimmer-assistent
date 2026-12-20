@@ -157,7 +157,31 @@
   .chatbilder img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
   #chatleer { margin: auto; text-align: center; max-width: 420px; }
   #chatform { margin-top: 10px; }
-  #chatform input[type=text] { flex: 1 1 240px; min-width: 0; }
+  #chatform .chatfeld { position: relative; flex: 1 1 240px; min-width: 0; }
+  #chatform input[type=text] { min-width: 0; padding-right: 44px; }   /* Text läuft nie unter das Plus */
+  .chatplus { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; padding: 0;
+              border: 0; border-radius: 50%; background: none; color: var(--leise); cursor: pointer; display: grid; place-items: center; }
+  .chatplus:hover { color: var(--akzent); background: var(--akzent-hell); }
+  .chatplus.voll { color: var(--akzent); }
+  .chatplus svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  /* Anhänge: Vorschau über dem Feld (Antippen entfernt), in der Blase nach dem Senden */
+  .chatanhaenge { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding: 6px 4px 0; }
+  .chatanhaenge[hidden], #chatanhanghinweis[hidden] { display: none; }
+  #chatanhanghinweis { margin-top: 6px; color: var(--warn); white-space: pre-wrap; }
+  .anh { position: relative; width: 56px; height: 56px; border-radius: 11px; border: 1px solid var(--linie); background: var(--bg);
+         overflow: hidden; padding: 0; display: grid; place-items: center; color: var(--leise); font: 700 12px/1 system-ui, sans-serif;
+         letter-spacing: .04em; text-decoration: none; flex: none; }
+  .anh img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  button.anh { cursor: pointer; overflow: visible; }
+  button.anh > img, button.anh > span { border-radius: 10px; }
+  button.anh > img { position: absolute; inset: 0; }
+  button.anh::after { content: "×"; position: absolute; top: -7px; right: -7px; width: 19px; height: 19px; border-radius: 50%;
+                      background: var(--text); color: var(--bg); font: 700 13px/19px system-ui, sans-serif; text-align: center; }
+  button.anh:hover { border-color: var(--warn); }
+  .blase .anhaenge { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .blase.du .anhaenge:last-child { margin-bottom: 0; }
+  .blase .anh { width: 84px; height: 84px; border-color: transparent; background: rgba(255,255,255,.22); color: #fff; }
+  .blase.du .text:empty { display: none; }
   /* Schnellzugriff */
   .szraster { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
   .szraster > .karte { margin-bottom: 0; }
@@ -252,8 +276,14 @@
         <button class="knopf zweit klein" id="chatneu" type="button">Neue Unterhaltung</button>
       </div>
       <div id="chatverlauf"><div id="chatgedaechtnis" hidden></div><div class="klein" id="chatleer">Frag etwas – wie in der Handy-App.<br>Zum Beispiel „Wie wird das Wetter morgen?“ oder „Stell einen Timer auf 12 Minuten“.</div></div>
+      <div class="chatanhaenge" id="chatanhaenge" hidden></div>
+      <div class="klein" id="chatanhanghinweis" hidden></div>
       <form id="chatform" class="reihe">
-        <input type="text" id="chattext" placeholder="Frag etwas …" maxlength="1000" autocomplete="off">
+        <div class="chatfeld">
+          <input type="text" id="chattext" placeholder="Frag etwas …" maxlength="1000" autocomplete="off">
+          <button type="button" class="chatplus" id="chatplus" title="Dateien anhängen" aria-label="Dateien anhängen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+        <input type="file" id="chatdatei" multiple hidden>
         <label class="klein"><input type="checkbox" id="chatlaut"> im Wohnzimmer vorlesen</label>
         <button class="knopf" type="submit" id="chatknopf">Senden</button>
       </form>
@@ -671,6 +701,27 @@ function chatGedaechtnisAb(runden, anzahl, bis, jetzt) {
 /** Was von der laufenden Antwort zu sehen ist: ohne Leerzeichen und Umbrüche am Anfang. Solange das leer ist,
     zeigt die Blase die Punkte (führende Umbrüche machten sie vorher leer, aber immer höher). Wie UnterhaltungLogik.stueck. */
 function chatAnzeige(text) { return text.replace(/^\s+/, ""); }
+/** Anhänge: dieselben Grenzen wie der Pi (assistent/anhaenge.py) und die App – so merkt man es schon vor dem Senden. */
+const CHAT_MAX_ANHAENGE = 8, CHAT_MAX_DATEI = 6000000, CHAT_MAX_GESAMT = 12000000;
+/** Dateiendung groß für die Platzhalter-Kachel („.PDF“ → „PDF“); ohne Endung „DATEI“, höchstens 5 Zeichen. */
+function chatEndung(name) { const m = /\.([^.\/\\\s]{1,5})$/.exec(name || ""); return m ? m[1].toUpperCase() : "DATEI"; }
+/** Gibt es von der Datei eine Bildvorschau? Dieselben Typen, die der Pi ans Modell weitergibt. */
+function chatIstBild(name, typ) { return /^image\/(jpeg|png|webp|gif)$/i.test(typ || "") || (!typ && /\.(jpe?g|png|webp|gif)$/i.test(name || "")); }
+/** Was von den neuen Dateien (je {name, size}) zu den vorhandenen dazukommen darf; der Rest samt Grund in abgelehnt. */
+function chatAnhaengePruefen(vorhanden, neue) {
+  const ok = [], abgelehnt = [];
+  let gesamt = vorhanden.reduce((s, a) => s + a.size, 0), anzahl = vorhanden.length;
+  for (const n of neue) {
+    let grund = "";
+    if (!n.size) grund = "ist leer";
+    else if (n.size > CHAT_MAX_DATEI) grund = "ist zu groß (höchstens 6 MB je Datei)";
+    else if (anzahl >= CHAT_MAX_ANHAENGE) grund = "ist zu viel (höchstens 8 Anhänge)";
+    else if (gesamt + n.size > CHAT_MAX_GESAMT) grund = "passt nicht mehr dazu (zusammen höchstens 12 MB)";
+    if (grund) { abgelehnt.push(`${n.name} ${grund}`); continue; }
+    ok.push(n); gesamt += n.size; anzahl++;
+  }
+  return { ok, abgelehnt };
+}
 // CHAT-LOGIK-ENDE
 const chat = { runden: [], gedRunden: 0, gedBis: 0, uhr: null };
 function chatText(span, text) {
@@ -715,14 +766,53 @@ function chatBilder(blase, bilder) {
   });
   if (box.childElementCount) blase.append(box);
 }
+/* ---------- Anhänge ---------- */
+const chatAnhang = [];   // wartende Dateien: { datei, url (nur Bilder) }
+function chatKachel(datei, url, tag = "div") {
+  const k = el(tag, { className: "anh", title: datei.name });
+  if (url) k.append(el("img", { src: url, alt: datei.name }));
+  else k.append(el("span", { textContent: chatEndung(datei.name) }));
+  return k;
+}
+function chatAnhangZeigen() {
+  const box = $("chatanhaenge");
+  box.replaceChildren(...chatAnhang.map((a, i) => {
+    const k = chatKachel(a.datei, a.url, "button");
+    k.type = "button"; k.title = "Entfernen: " + a.datei.name; k.ariaLabel = k.title;
+    k.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); chatAnhang.splice(i, 1); chatAnhangZeigen(); $("chattext").focus(); };
+    return k;
+  }));
+  box.hidden = !chatAnhang.length;
+  $("chatplus").classList.toggle("voll", chatAnhang.length > 0);
+}
+function chatHinweis(zeilen) { const h = $("chatanhanghinweis"); h.textContent = zeilen.join("\n"); h.hidden = !zeilen.length; }
+function chatAnhangDazu(dateien) {
+  const { ok, abgelehnt } = chatAnhaengePruefen(chatAnhang.map((a) => a.datei), [...dateien]);
+  ok.forEach((d) => chatAnhang.push({ datei: d, url: chatIstBild(d.name, d.type) ? URL.createObjectURL(d) : "" }));
+  chatHinweis(abgelehnt); chatAnhangZeigen();
+}
+$("chatplus").onclick = () => $("chatdatei").click();
+$("chatdatei").onchange = (e) => { chatAnhangDazu(e.target.files); e.target.value = ""; };   // leeren: dieselbe Datei erneut wählbar
+const chatDateiLesen = (d) => new Promise((ok, fehl) => {
+  const r = new FileReader();
+  r.onload = () => ok({ name: d.name, typ: d.type, daten: String(r.result).split(",")[1] || "" });
+  r.onerror = () => fehl(new Error("Datei nicht lesbar: " + d.name));
+  r.readAsDataURL(d);
+});
 function chatKnopf() { $("chatknopf").textContent = chatLauf ? "Abbrechen" : "Senden"; $("chatknopf").className = "knopf" + (chatLauf ? " gefahr" : ""); }
 $("chatform").onsubmit = async (e) => {
   e.preventDefault();
   if (chatLauf) return chatLauf.abort();
   const frage = $("chattext").value.trim();
-  if (!frage) return;
-  $("chattext").value = "";
+  const dateien = chatAnhang.splice(0);        // gehen mit dieser Nachricht raus; die Vorschau ist danach leer
+  if (!frage && !dateien.length) return;
+  $("chattext").value = ""; chatHinweis([]); chatAnhangZeigen();
   const du = chatBlase("du", frage);
+  if (dateien.length) du.prepend(el("div", { className: "anhaenge" }, ...dateien.map((a) => {
+    const k = chatKachel(a.datei, a.url, a.url ? "a" : "div");   // Bild: Antippen öffnet es groß in einem neuen Tab
+    if (a.url) Object.assign(k, { href: a.url, target: "_blank", rel: "noopener" });
+    return k;
+  })));
   const blase = chatBlase("er", ""), text = blase.querySelector(".text");
   const runde = { du, ok: false };
   chat.runden.push(runde);
@@ -731,8 +821,10 @@ $("chatform").onsubmit = async (e) => {
   chatLauf = new AbortController(); chatKnopf();
   let gesammelt = "";
   try {
+    const anhaenge = await Promise.all(dateien.map((a) => chatDateiLesen(a.datei)));
     const r = await fetch("/api/fragen", { method: "POST", credentials: "same-origin", signal: chatLauf.signal,
-      headers: { "X-Assistent": "1", "Content-Type": "application/json" }, body: JSON.stringify({ text: frage, laut: $("chatlaut").checked }) });
+      headers: { "X-Assistent": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ text: frage, laut: $("chatlaut").checked, ...(anhaenge.length ? { anhaenge } : {}) }) });
     if (r.status === 401) { zeigeAnmeldung(); throw new Error("abgemeldet"); }
     if (!r.ok) { let j = {}; try { j = await r.json(); } catch (_) {} throw new Error(j.fehler || "Fehler " + r.status); }
     const leser = r.body.getReader(), dekoder = new TextDecoder();

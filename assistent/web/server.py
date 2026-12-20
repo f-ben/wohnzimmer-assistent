@@ -46,7 +46,8 @@ def aktion_beschreiben(pfad: str, d: dict) -> str:
     texte = {
         "/api/config": "config.yaml speichern",
         "/api/env": f"Schlüssel {g('name')} " + ("setzen" if d.get("wert") else "entfernen"),
-        "/api/fragen": f"Unterhaltung: {g('text')[:80]!r}",
+        "/api/fragen": f"Unterhaltung: {g('text')[:80]!r}" + (f" (+{len(d['anhaenge'])} Anhänge)"
+                                                       if isinstance(d.get("anhaenge"), list) and d["anhaenge"] else ""),
         "/api/vergessen": "Neue Unterhaltung",
         "/api/dienst": f"Assistent: {g('aktion')}",
         "/api/system/neustart": "Pi neu starten",
@@ -83,7 +84,7 @@ def aktion_beschreiben(pfad: str, d: dict) -> str:
 FRAGE_TIMEOUT_S = 300          # so lange darf zwischen zwei Antwortstücken Ruhe sein (Werkzeuge, Websuche)
 # Bilder der Bildersuche im Chat kommen von fremden Seiten (wie in der App) – nur Bilder, kein Skript, kein Abruf
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
-       "img-src 'self' data: https: http:")
+       "img-src 'self' data: blob: https: http:")
 
 
 # ---------------------------------------------------------------- Passwort
@@ -786,7 +787,7 @@ def handler_fuer(app: App):
                     return
                 e = app.modelle.wakeword_hochladen(name, roh)
                 return self._json(400 if "fehler" in e else 200, e)
-            d = self._json_koerper()
+            d = self._json_koerper(MAX_ANHANG_KOERPER if p == "/api/fragen" else 300_000)   # mit Anhängen deutlich größer
             if d is None:
                 return
             self._aktion(aktion_beschreiben(p, d))
@@ -802,7 +803,8 @@ def handler_fuer(app: App):
                 return self._json(200, {"ok": True, "hinweis": ("Gespeichert." if wert.strip() else f"{name} entfernt.")
                                         + " Wirksam nach Neustart des Assistenten."})
             if p == "/api/fragen":   # Unterhaltung in der Übersicht – derselbe Verlauf wie in der Handy-App
-                return self._app_fragen(str(d.get("text", "")), bool(d.get("laut")))
+                return self._app_fragen(str(d.get("text", "")), bool(d.get("laut")),
+                                        anhaenge=d.get("anhaenge") if isinstance(d.get("anhaenge"), list) else None)
             if p == "/api/vergessen":
                 return self._json(*app.steuerung_anfrage("/vergessen", {}))
             if p == "/api/dienst":

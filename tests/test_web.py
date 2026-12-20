@@ -284,6 +284,51 @@ def test_unterhaltung_in_der_uebersicht(web):
     assert c("/api/fragen", {"text": "x"})[0] == 503                  # Assistent aus
 
 
+def test_unterhaltung_mit_anhaengen(web):
+    """Anhänge aus dem Chat der Seite gehen unverändert an den Assistenten (der liest und prüft sie, anhaenge.py)."""
+    c, app, _, _ = web
+    assistent = ThreadingHTTPServer(("127.0.0.1", 0), FakeAssistent)
+    threading.Thread(target=assistent.serve_forever, daemon=True).start()
+    app.cfg["steuerung"]["port"] = assistent.server_port
+    try:
+        c.anmelden()
+        gross = {"name": "notizen.txt", "typ": "text/plain", "daten": "A" * 400_000}   # über den 300 kB der übrigen Anfragen
+        code, antwort = c("/api/fragen", {"text": "Lies das", "laut": False, "anhaenge": [gross]})
+        assert code == 200 and "event: fertig" in antwort
+        pfad, d = FakeAssistent.anfragen[-1]
+        assert pfad == "/fragen" and d["anhaenge"] == [gross] and d["text"] == "Lies das"
+        # nur Anhang, kein Text: geht durch (der Assistent nimmt dann die Standardfrage)
+        assert c("/api/fragen", {"text": "", "anhaenge": [dict(gross, daten="QQ==")]})[0] == 200
+        assert FakeAssistent.anfragen[-1][1]["text"] == ""
+        # ohne Anhänge bleibt die Anfrage wie vorher
+        c("/api/fragen", {"text": "Hallo", "anhaenge": "kaputt"})
+        assert "anhaenge" not in FakeAssistent.anfragen[-1][1]
+    finally:
+        assistent.shutdown()
+        assistent.server_close()
+
+
+def test_unterhaltung_zu_grosse_anhaenge_werden_abgelehnt(web):
+    from assistent.anhaenge import MAX_KOERPER_BYTES
+
+    c, *_ = web
+    c.anmelden()
+    zu_gross = {"text": "x", "anhaenge": [{"name": "a", "typ": "", "daten": "A" * (MAX_KOERPER_BYTES + 10)}]}
+    try:
+        code = c("/api/fragen", zu_gross)[0]
+    except (ConnectionError, OSError):   # der Server antwortet, ohne den Rest zu lesen – manchmal reißt dann die Leitung
+        code = 413
+    assert code == 413
+
+
+def test_anhaenge_im_log_ohne_dateiinhalt():
+    from assistent.web.server import aktion_beschreiben
+
+    text = aktion_beschreiben("/api/fragen", {"text": "Lies das", "anhaenge": [{"name": "a", "daten": "A" * 1000}] * 2})
+    assert text == "Unterhaltung: 'Lies das' (+2 Anhänge)" and "AAAA" not in text
+    assert aktion_beschreiben("/api/fragen", {"text": "Hi"}) == "Unterhaltung: 'Hi'"
+
+
 def test_dienst_und_logs(web):
     c, _, fake, _ = web
     c.anmelden()
@@ -514,6 +559,7 @@ def test_chat_zeigt_fremde_bilder(web):
         csp = r.headers["Content-Security-Policy"]
     bilder = next(t for t in csp.split(";") if t.strip().startswith("img-src")).split()
     assert "https:" in bilder and "http:" in bilder
+    assert "blob:" in bilder       # Vorschau der angehängten Bilder im Chat (URL.createObjectURL)
     assert "default-src 'self'" in csp and "connect-src 'self'" in csp      # sonst bleibt alles beim Pi
 
 
@@ -561,3 +607,39 @@ def test_chat_punkte_bis_zum_ersten_zeichen():
     # Drei Punkte stehen immer da (nur unsichtbar, bis sie dran sind) – die Blase ändert ihre Größe nicht
     assert 'className: "punkte"' in seite and "@keyframes punkt3" in seite
     assert ".blase.tippt .text:empty + .punkte { display: inline; }" in seite
+
+
+def test_chat_anhaenge_endung_und_bildvorschau():
+    assert _chat_logik('["Plan.pdf", "a.b.TXT", "ohne", "Tabelle.xlsx", "x.sehrlangeendung", "foto.JPG"].map(chatEndung)') == \
+        ["PDF", "TXT", "DATEI", "XLSX", "DATEI", "JPG"]
+    # Bildvorschau nur für die Typen, die der Pi ans Modell weitergibt; ohne Typ entscheidet die Endung
+    assert _chat_logik('[["a.png", "image/png"], ["b.jpg", "image/jpeg"], ["c.heic", "image/heic"], ["d.svg", "image/svg+xml"], '
+                       '["e.webp", ""], ["f.pdf", "application/pdf"], ["g.gif", "image/gif"]].map(([n, t]) => chatIstBild(n, t))') == \
+        [True, True, False, False, True, False, True]
+
+
+def test_chat_anhaenge_grenzen_wie_auf_dem_pi():
+    from assistent import anhaenge
+
+    assert _chat_logik("[CHAT_MAX_ANHAENGE, CHAT_MAX_DATEI, CHAT_MAX_GESAMT]") == \
+        [anhaenge.MAX_ANHAENGE, anhaenge.MAX_DATEI_BYTES, anhaenge.MAX_GESAMT_BYTES]
+    # Zu große, leere und überzählige Dateien werden mit Grund abgelehnt, die anderen kommen dazu
+    erg = _chat_logik('chatAnhaengePruefen([{name: "alt", size: 7000000}], '
+                      '[{name: "a", size: 1000}, {name: "riesig", size: 7000000}, {name: "leer", size: 0}, {name: "b", size: 5000000}])')
+    assert [d["name"] for d in erg["ok"]] == ["a"]
+    assert erg["abgelehnt"] == ["riesig ist zu groß (höchstens 6 MB je Datei)", "leer ist leer",
+                                "b passt nicht mehr dazu (zusammen höchstens 12 MB)"]
+    viele = _chat_logik('chatAnhaengePruefen([], Array.from({length: 10}, (_, i) => ({name: "d" + i, size: 10})))')
+    assert len(viele["ok"]) == 8 and viele["abgelehnt"] == ["d8 ist zu viel (höchstens 8 Anhänge)",
+                                                              "d9 ist zu viel (höchstens 8 Anhänge)"]
+
+
+def test_chat_seite_hat_plus_vorschau_und_text_bleibt_lesbar():
+    seite = (Path(__file__).parent.parent / "assistent" / "web" / "seite.html").read_text(encoding="utf-8")
+    assert 'id="chatdatei" multiple hidden' in seite and 'id="chatplus"' in seite and 'id="chatanhaenge"' in seite
+    # Das Plus sitzt im Feld; der Text endet davor (Platz rechts), nichts verschwindet darunter
+    assert re.search(r"#chatform input\[type=text\] \{[^}]*padding-right: 44px", seite)
+    assert re.search(r"\.chatplus \{[^}]*position: absolute", seite)
+    # Antippen der Vorschau entfernt den Anhang, gesendet wird auch ohne Text
+    assert "chatAnhang.splice(i, 1)" in seite and "if (!frage && !dateien.length) return;" in seite
+    assert "...(anhaenge.length ? { anhaenge } : {})" in seite

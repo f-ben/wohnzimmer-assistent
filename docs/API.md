@@ -216,7 +216,7 @@ Anmeldung gesperrt.
 | `/api/env` | Schlüssel maskiert | `{name, wert}`; `wert: ""` entfernt den Schlüssel |
 | `/api/dienst` | | `{aktion: start\|stop\|restart}` |
 | `/api/sagen` | | `{text}` – Assistent spricht den Text |
-| `/api/fragen` | | `{text, laut}` – Unterhaltung der Übersicht, Server-Sent Events wie [Fragen](#fragen); derselbe Verlauf wie die App |
+| `/api/fragen` | | `{text, laut, anhaenge}` – Unterhaltung der Übersicht, Server-Sent Events wie [Fragen](#fragen); derselbe Verlauf wie die App. `anhaenge` (optional) wie bei [Anhänge](#anhänge), der Körper darf dafür rund 16 MB groß sein (sonst `413`) |
 | `/api/vergessen` | | `{}` – neue Unterhaltung (Verlauf der App/Übersicht löschen) |
 | `/api/systemprompt` | fertiger Prompt | |
 | `/api/wlan`, `/api/wlan/netze`, `/api/wlan/hotspot` | Zustand / Netze | `{ssid, passwort}` / `{an}` |
