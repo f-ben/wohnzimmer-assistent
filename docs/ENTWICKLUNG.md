@@ -22,9 +22,10 @@ ersetzen alle Audiogeräte. `--text` funktioniert auch am PC (Gehirn + Werkzeuge
 | `test_kleine_modelle.py` | andere/kleine Modelle: Werkzeuge als Text, Prüfung des Servers, Denkmodelle, Aufträge mit Erinnerung und Notweg, Kompaktmodus (große Modelle unverändert) |
 | `test_lautsprecher.py` | Wiederverbinden, Wachhalten (nachgebautes sounddevice) |
 | `test_waehrung.py` | Währungsfragen, Kursabfrage, kurzer erster Satz |
-| `test_pv.py` | Schwellen-Check (Alexa-Port) und Prognose |
+| `test_strom.py` | Schwellen-Check (Alexa-Port) und Prognose |
 | `test_einkauf.py` | Einkaufsliste HA/lokal |
 | `test_systemprompt.py` | Vorlage, Platzhalter, eigene Datei |
+| `test_werkzeug_uebersicht.py` | Reiter „Werkzeuge“: aktive/abgeschaltete Werkzeuge, Bereiche, Parameter |
 | `test_bt.py` | Handy-Kopplung mit nachgebautem bluetoothctl |
 | `test_audioweg.py` | PipeWire-Ausgaben, Box koppeln/wählen, Wachhund, Box per Sprache |
 | `test_web.py` | echter HTTP-Server mit nachgebauten Systembefehlen: Anmeldung, API, Update-ZIP, WLAN-Rückfall |
@@ -54,7 +55,9 @@ Prinzip: Alles, was Hardware oder Systemprogramme braucht, bekommt eine austausc
 5. Braucht das Modell eine Regel dazu: in `gehirn.py` (`SMARTHOME_HINWEIS` o. ä.). Kleine Modelle sehen es nur,
    wenn es in `WERKZEUG_GRUPPEN` steht (Kompaktmodus); eine Kurzregel gehört ggf. nach `KOMPAKT_REGELN`.
 6. Dauert es lange: `self.zwischendurch("Moment …")` spricht sofort einen Satz.
-7. Test schreiben.
+7. Für den Reiter „Werkzeuge“ im Webinterface: Namen in `BEREICHE` (`werkzeuge.py`) eintragen, bei einer Bedingung
+   auch in `BEDINGUNGEN` (ein Test schlägt fehl, wenn der Bereich fehlt).
+8. Test schreiben.
 
 ## Paket bauen und ausliefern
 

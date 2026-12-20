@@ -32,8 +32,6 @@ data class Vorlieben(
     val sprachausgabe: Sprachausgabe = Sprachausgabe.REMOTE,
     /** Schon vorlesen, während die Antwort noch entsteht (Satz für Satz) – aus: erst die fertige Antwort. */
     val vorlesenSofort: Boolean = true,
-    /** Home-Assistant-Sensor für die PV-Kachel; leer = pv.ueberschuss_sensor auf dem Pi. */
-    val pvSensor: String = "",
     /** Unterwegs den WireGuard-Tunnel selbst einschalten, wenn der Pi nicht erreichbar ist. */
     val autoVpn: Boolean = true,
     val tunnel: String = "Zuhause",
@@ -75,7 +73,6 @@ class Speicher(private val context: Context) {
         val EINGABE = stringPreferencesKey("spracheingabe")
         val VORLESEN = stringPreferencesKey("vorlesen")
         val EIGENE = stringPreferencesKey("eigene_befehle")
-        val PV_SENSOR = stringPreferencesKey("pv_sensor")
         val AUSGABE = stringPreferencesKey("sprachausgabe")
         val VORLESEN_SOFORT = booleanPreferencesKey("vorlesen_sofort")
         val AUTO_VPN = booleanPreferencesKey("auto_vpn")
@@ -199,7 +196,6 @@ class Speicher(private val context: Context) {
             imWohnzimmer = p[K.WOHNZIMMER] ?: false,
             spracheingabe = Spracheingabe.entries.find { it.name == p[K.EINGABE] } ?: Spracheingabe.ANDROID,
             vorlesen = Vorlesen.entries.find { it.name == p[K.VORLESEN] } ?: Vorlesen.SPRACHE,
-            pvSensor = p[K.PV_SENSOR] ?: "",
             sprachausgabe = Sprachausgabe.entries.find { it.name == p[K.AUSGABE] } ?: Vorlieben().sprachausgabe,
             vorlesenSofort = p[K.VORLESEN_SOFORT] ?: true,
             autoVpn = p[K.AUTO_VPN] ?: true,
@@ -213,7 +209,6 @@ class Speicher(private val context: Context) {
             it[K.WOHNZIMMER] = v.imWohnzimmer
             it[K.EINGABE] = v.spracheingabe.name
             it[K.VORLESEN] = v.vorlesen.name
-            it[K.PV_SENSOR] = v.pvSensor
             it[K.AUSGABE] = v.sprachausgabe.name
             it[K.VORLESEN_SOFORT] = v.vorlesenSofort
             it[K.AUTO_VPN] = v.autoVpn

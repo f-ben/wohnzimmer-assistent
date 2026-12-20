@@ -188,13 +188,15 @@ def test_status_und_befehle(pi):
     token = koppeln(basis, admin)
     status, j = anfrage(basis, "/api/app/status", token=token)
     assert j["name"] == "Alexa" and j["assistent"]["zustand"] == "bereit" and j["assistent"]["spricht"] is False
-    assert {"lautstaerke", "ausgabe", "timer", "pv_kw"} <= set(j["assistent"])    # für die Statuskarte
-    # gewünschter PV-Sensor wird an den Assistenten weitergereicht
+    assert {"lautstaerke", "ausgabe", "timer", "strom_kw"} <= set(j["assistent"])    # für die Statuskarte
+    # Stromverbrauch kommt aus strom.zaehler_sensor; einen Sensor schickt die App nicht mehr
     gesehen = []
+    app.cfg["strom"]["zaehler_sensor"] = "sensor.zaehler"
     a.werkzeuge.cfg, a.werkzeuge.ha_aktiv = app.cfg, True
     a.werkzeuge._ha = lambda m, pfad: gesehen.append(pfad) or {"state": "500", "attributes": {}}
-    j = anfrage(basis, "/api/app/status?pv_sensor=sensor.neu", token=token)[1]
-    assert j["assistent"]["pv_sensor"] == "sensor.neu" and gesehen == ["/api/states/sensor.neu"]
+    j = anfrage(basis, "/api/app/status", token=token)[1]
+    assert j["assistent"]["strom_kw"] == 0.5 and "strom_sensor" not in j["assistent"]
+    assert gesehen == ["/api/states/sensor.zaehler"]
     befehle = anfrage(basis, "/api/app/befehle", token=token)[1]["befehle"]
     assert befehle[0] == {"titel": "Wetter morgen", "satz": "Wie wird das Wetter morgen?", "entity": "", "symbol": "wetter"}
     app.cfg["app"]["befehle"] = [{"titel": "Licht", "satz": "Licht an"}, {"titel": "ohne Satz"}, "Unsinn"]

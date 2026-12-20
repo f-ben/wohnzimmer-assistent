@@ -643,3 +643,23 @@ def test_chat_seite_hat_plus_vorschau_und_text_bleibt_lesbar():
     # Antippen der Vorschau entfernt den Anhang, gesendet wird auch ohne Text
     assert "chatAnhang.splice(i, 1)" in seite and "if (!frage && !dateien.length) return;" in seite
     assert "...(anhaenge.length ? { anhaenge } : {})" in seite
+
+
+def test_werkzeuge_reiter(web):
+    """Reiter „Werkzeuge“: Liste kommt aus `python -m assistent --werkzeuge` (eigener Prozess)."""
+    c, app, _, _ = web
+    assert c("/api/werkzeuge")[0] == 401
+    c.anmelden()
+    aufrufe = []
+
+    def run(befehl, timeout=20):
+        aufrufe.append(befehl)
+        return 0, 'WARNING irgendwas\n{"gehirn": "lokal", "werkzeuge": [{"name": "wetter"}]}\n'
+
+    app.run = run
+    code, j = c("/api/werkzeuge")
+    assert code == 200 and j["werkzeuge"] == [{"name": "wetter"}] and aufrufe[0][-1] == "--werkzeuge"
+    app.run = lambda befehl, timeout=20: (1, "Traceback: kaputt")
+    assert "kaputt" in c("/api/werkzeuge")[1]["fehler"]
+    _, seite = c("/")
+    assert 'data-ziel="werkzeuge"' in seite and 'id="werkzeuge"' in seite

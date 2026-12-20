@@ -672,6 +672,7 @@ def main():
     p.add_argument("--systemprompt", action="store_true", help="fertigen Systemprompt anzeigen")
     p.add_argument("--systemprompt-anlegen", action="store_true",
                    help="eingebaute Vorlage nach systemprompt.txt kopieren, um sie zu bearbeiten")
+    p.add_argument("--werkzeuge", action="store_true", help="Werkzeuge der KI als JSON (für das Webinterface)")
     p.add_argument("--debug", action="store_true")
     args = p.parse_args()
 
@@ -688,6 +689,14 @@ def main():
 
     woerterbuch_setzen(cfg["tts"].get("aussprache"))
 
+    if args.werkzeuge:
+        import json
+
+        from .werkzeuge import werkzeug_uebersicht
+
+        logging.getLogger().setLevel(logging.WARNING)   # das Webinterface liest stdout und stderr zusammen
+        print(json.dumps(werkzeug_uebersicht(cfg), ensure_ascii=False))
+        return
     if args.systemprompt or args.systemprompt_anlegen:
         systemprompt_befehl(cfg, anlegen=args.systemprompt_anlegen)
         return

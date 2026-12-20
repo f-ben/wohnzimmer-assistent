@@ -12,7 +12,7 @@ Eine schlanke Android-App, mit der Ben vom Handy aus
 
 1. **sich mit dem Assistenten unterhält** – tippen oder sprechen, Antwort als Text (wahlweise vorgelesen auf dem
    Handy oder über den Lautsprecher im Wohnzimmer),
-2. **Befehle gibt** – per Schnellbefehl-Kacheln (Licht, Timer, Musik, Wäsche/PV …) oder frei formuliert,
+2. **Befehle gibt** – per Schnellbefehl-Kacheln (Licht, Timer, Musik, Wäsche …) oder frei formuliert,
 3. **die Einkaufsliste sieht und abhakt** – auch im Laden, mit Offline-Zwischenspeicher
    (ersetzt den Punkt „eigene Handy-App zum Abhaken im Laden“ aus [OFFENE_PUNKTE.md](OFFENE_PUNKTE.md)).
 
@@ -148,7 +148,7 @@ Bildschirm.
 | 2 ✅ | Pi: `/api/app/…`, Koppeln per Code/QR, Zugangsschlüssel, Geräteliste im Webinterface, `app.*`-Einstellungen, Tests (`tests/test_app_api.py`) | per `curl` im Heimnetz nutzbar |
 | 3 ✅ | App: Gerüst, Koppeln per QR/Link/von Hand, Einkaufsliste (online), Einstellungen, Unit-Tests | erste nutzbare App |
 | 4 ✅ | App: Unterhaltung mit Streaming, Spracheingabe (Android/Remote), Vorlesen, „Neue Unterhaltung“; Aussehen ans Mockup angeglichen | |
-| 5 ✅ | App: Befehle-Bildschirm mit Statuskarte (Zustand, letzte Antwort, Ausgabe, Lautstärke, PV, Timer) und Schnellbefehl-Kacheln, eigene Befehle auf dem Handy | |
+| 5 ✅ | App: Befehle-Bildschirm mit Statuskarte (Zustand, letzte Antwort, Ausgabe, Lautstärke, Stromverbrauch, Timer) und Schnellbefehl-Kacheln, eigene Befehle auf dem Handy | |
 | 6 ✅ | App: Offline-Modus (roter Balken, Tippen = neu verbinden), Liste und Befehle zwischengespeichert, Warteschlange mit Abgleich, WireGuard-Tunnel automatisch ein/aus, Abgleich und Tunnel aus im Hintergrund | Einkaufsliste im Laden |
 | 7 ✅ | Feinschliff: Widget, Teilen-Ziel, Release-APK; danach Licht-Kacheln, keine Rückfragen bei Kacheln, Sprachausgabe lokal/Remote | |
 
@@ -208,8 +208,8 @@ fehlen; der rote Offline-Balken kommt mit Schritt 6.
 **Befehle-Bildschirm** (`ui/BefehleBildschirm.kt`, Logik in `daten/BefehleLogik.kt`):
 
 - **Statuskarte** wie im Mockup, alle 5 s neu geladen, solange der Bildschirm offen ist: Zustand im Wohnzimmer, die
-  letzte Antwort dort (wenn jünger als 10 Minuten), **Ausgabe**, **Lautstärke**, **PV** (Überschuss am Netzzähler in kW,
-  „−“ = Bezug) und laufende Timer mit Restzeit. Läuft der Assistent nicht, wird die Karte grau.
+  letzte Antwort dort (wenn jünger als 10 Minuten), **Ausgabe**, **Lautstärke**, **Stromverbrauch** (Netzzähler in kW, Bezug positiv,
+  Einspeisung mit „−“) und laufende Timer mit Restzeit. Läuft der Assistent nicht, wird die Karte grau.
 - **Kacheln**: zuerst die Schnellbefehle vom Pi (`app.befehle`), dann eigene. Antippen schickt den Satz wie eine
   getippte Frage (mit „Antwort auch im Wohnzimmer“, wenn eingeschaltet); die Kachel wird orange mit Ladekreis, die
   Antwort steht danach gestrichelt unter „Zuletzt“.
@@ -217,17 +217,17 @@ fehlen; der rote Offline-Balken kommt mit Schritt 6.
   Befehl vom Pi ersetzt diesen auf dem Handy. Lange drücken: eigene ändern/löschen, bei denen vom Pi ein Hinweis, dass
   sie in `config.yaml` stehen.
 - Pi-Seite: neuer Endpunkt `GET /appstatus` in der Steuer-Schnittstelle (siehe [API.md](API.md));
-  der PV-Wert wird höchstens einmal pro Minute aus Home Assistant geholt und blockiert nie.
+  der Stromwert wird höchstens einmal pro Minute aus Home Assistant geholt und blockiert nie.
 
 Im Emulator geprüft (gegen das Webinterface mit nachgebautem Assistenten): Statuskarte mit allen Werten und
 herunterzählendem Timer, Kachel ausführen → „Zuletzt“, eigenen Befehl anlegen (bleibt nach Neuinstallation per
 `install -r` erhalten), lange drücken auf beide Arten von Kacheln.
 
-## Stand der App (Schritt 6 und PV-Sensor)
+## Stand der App (Schritt 6 und Stromverbrauch)
 
-**PV-Sensor in den Einstellungen:** Textfeld „Sensor in Home Assistant“ (Karte „PV-Kachel“). Leer = `pv.ueberschuss_sensor`
-auf dem Pi; sonst schickt die App `?pv_sensor=…` mit jedem Status. Der Pi nimmt nur `sensor.`-Namen an, das Vorzeichen
-richtet sich weiter nach `pv.vorzeichen`. „Übernehmen und prüfen“ zeigt sofort, was der Pi liest („PV jetzt: 2,3 kW …“).
+**Stromverbrauch:** Der Sensor wird nicht in der App eingestellt, sondern im Webinterface unter Einstellungen →
+„Leuchten, Home Assistant, Bluetooth“ → „Stromverbrauch“ (`strom.zaehler_sensor`). `strom.vorzeichen` sagt, wie der
+Zähler zählt; angezeigt wird immer Bezug positiv, Einspeisung negativ.
 
 **Offline-Modus** (`daten/Verbindungswaechter.kt`, `AppModell.kt`):
 
@@ -251,7 +251,7 @@ richtet sich weiter nach `pv.vorzeichen`. „Übernehmen und prüfen“ zeigt so
 Im Emulator geprüft (gegen das Webinterface mit nachgebautem Assistenten, Pi zwischendurch gestoppt): Balken erscheint,
 Liste aus dem Zwischenspeicher, offline abhaken/hinzufügen mit „2 Änderungen warten“, Unterhaltung und Befehle gesperrt
 wie im Offline-Mockup, Tippen auf den Balken („VERBINDE …“), Abgleich nach dem Wiederverbinden (Pi-Liste stimmt), und
-**Abgleich im Hintergrund** bei geschlossener App nach gut 2 Minuten. PV-Sensor ändern und prüfen.
+**Abgleich im Hintergrund** bei geschlossener App nach gut 2 Minuten.
 **Nicht geprüft:** das Schalten des WireGuard-Tunnels – im Emulator gibt es keine WireGuard-App; das geht nur auf dem Handy.
 
 ## Stand der App (Schritt 7 und Nachträge)

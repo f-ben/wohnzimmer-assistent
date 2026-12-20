@@ -350,21 +350,24 @@ class Werkzeuge:
                 },
             ]
         if self.ha_aktiv:
-            geraete = sorted(self.cfg.get("pv", {}).get("geraete", {}))
+            geraete = sorted(self.cfg.get("strom", {}).get("geraete", {}))
             d.append({
-                "name": "pv_ueberschuss_pruefen",
-                "description": "Prüft, ob gerade genug Solarstrom übrig ist, um ein Gerät zu starten, und wann es "
-                               "heute oder morgen am besten wäre. Für Fragen wie 'Kann ich jetzt Wäsche waschen?', "
-                               "'Lohnt sich die Spülmaschine gerade?', 'Wann soll ich den Trockner anmachen?'. "
-                               f"Bekannte Geräte: {', '.join(geraete) or 'keine'}; für andere kwh und stunden angeben.",
+                "name": "strom_ueberschuss_pruefen",
+                "description": "Liest den Netzzähler. Ohne geraet: aktueller Strombezug bzw. Einspeisung in Watt "
+                               "('Wie viel Strom verbrauchen wir gerade?', 'Speisen wir gerade ein?'). Mit geraet: ob "
+                               "gerade genug Strom übrig ist, um es zu starten, und wann es heute oder morgen am besten "
+                               "wäre ('Kann ich jetzt Wäsche waschen?', 'Lohnt sich die Spülmaschine gerade?', 'Wann soll "
+                               f"ich den Trockner anmachen?'). Bekannte Geräte: {', '.join(geraete) or 'keine'}; für "
+                               "andere kwh und stunden angeben.",
                 "input_schema": {
                     "type": "object",
                     "properties": {
-                        "geraet": {"type": "string", "description": "z. B. waschmaschine"},
+                        "geraet": {"type": "string", "description": "z. B. waschmaschine; leer lassen für den "
+                                   "aktuellen Bezug bzw. die Einspeisung"},
                         "kwh": {"type": "number", "description": "Optional: Verbrauch je Durchgang"},
                         "stunden": {"type": "number", "description": "Optional: Laufzeit"},
                     },
-                    "required": ["geraet"],
+                    "required": [],
                 },
             })
         planbar = [w for w in PLANBARE_WERKZEUGE if self._planbar(w)]
@@ -788,16 +791,19 @@ class Werkzeuge:
                 return False
         return bool(adressen)
 
-    # PV-Überschuss -----------------------------------------------------
+    # Stromüberschuss --------------------------------------------------
 
-    def _w_pv_ueberschuss_pruefen(self, geraet: str, kwh: float | None = None,
-                                  stunden: float | None = None) -> dict:
-        from . import pv
+    def _w_strom_ueberschuss_pruefen(self, geraet: str = "", kwh: float | None = None,
+                                     stunden: float | None = None) -> dict:
+        from . import strom
 
-        c = self.cfg["pv"]
-        if not c.get("ueberschuss_sensor"):
-            return {"fehler": "Noch nicht eingerichtet: in config.yaml unter pv.ueberschuss_sensor den "
+        c = self.cfg["strom"]
+        if not c.get("zaehler_sensor"):
+            return {"fehler": "Noch nicht eingerichtet: in config.yaml unter strom.zaehler_sensor den "
                               "Leistungssensor des Netzzählers eintragen."}
+        geraet = str(geraet or "").strip()
+        if not geraet:
+            return self._zaehler_jetzt()
         name = geraet.strip().lower().replace("ü", "ue").replace(" ", "")
         name = {"waesche": "waschmaschine", "wäsche": "waschmaschine", "spülmaschine": "spuelmaschine",
                 "geschirrspueler": "spuelmaschine", "trocknen": "trockner"}.get(name, name)
@@ -807,34 +813,29 @@ class Werkzeuge:
         kwh = float(kwh if kwh is not None else vorgabe.get("kwh", 1.0))
         stunden = float(stunden if stunden is not None else vorgabe.get("stunden", 2.0))
         spitze = float(vorgabe.get("spitze_w", kwh * 1000 / stunden))
-        profil = pv.lastprofil(kwh, stunden, spitze)
+        profil = strom.lastprofil(kwh, stunden, spitze)
 
-        netz = self._ha_leistung_mittel(c["ueberschuss_sensor"], int(c.get("mittel_minuten", 10)))
+        netz = self._ha_leistung_mittel(c["zaehler_sensor"], int(c.get("mittel_minuten", 10)))
         ueberschuss = -netz if c.get("vorzeichen", "bezug_positiv") == "bezug_positiv" else netz
-        pv_w = self._ha_leistung_mittel(c["pv_sensor"], int(c.get("mittel_minuten", 10))) if c.get("pv_sensor") else None
+        erzeugung_w = self._ha_leistung_mittel(c["erzeugung_sensor"], int(c.get("mittel_minuten", 10))) if c.get("erzeugung_sensor") else None
         soc = None
         if c.get("speicher_sensor"):
             try:
                 soc = float(self._ha("GET", f"/api/states/{c['speicher_sensor']}")["state"])
             except (ValueError, KeyError, TypeError):
                 soc = None
-        prognose, untergang = self._pv_prognose(c.get("flaechen") or [{"kwp": 10, "neigung": 30, "ausrichtung": 0}])
+        prognose, untergang = self._erzeugung_prognose(c.get("flaechen") or [{"kwp": 10, "neigung": 30, "ausrichtung": 0}])
         jetzt = datetime.now(self.zone).replace(tzinfo=None)
-        ergebnis = pv.bewerten(pv.Messung(ueberschuss, pv_w, soc), prognose, jetzt, profil, untergang)
+        ergebnis = strom.bewerten(strom.Messung(ueberschuss, erzeugung_w, soc), prognose, jetzt, profil, untergang)
         ergebnis["geraet"]["name"] = geraet
         return ergebnis
 
     def _schwellen_check(self, name: str, geraet: str, vorgabe: dict, kwh, stunden) -> dict:
         """Wie der Alexa-Skill: Überschuss gegen eine Schwelle, dazu Sonne und HA-Wettervorhersage."""
-        from . import pv
+        from . import strom
 
-        c = self.cfg["pv"]
-        zustand = self._ha("GET", f"/api/states/{c['ueberschuss_sensor']}")
-        wert = pv._zahl(zustand.get("state"))
-        if wert is not None and str(zustand.get("attributes", {}).get("unit_of_measurement", "W")).lower() == "kw":
-            wert *= 1000
-        if wert is not None and c.get("vorzeichen", "bezug_positiv") != "bezug_positiv":
-            wert = -wert
+        c = self.cfg["strom"]
+        wert = self._netz_w()
 
         schwelle = vorgabe.get("schwelle_w")
         if schwelle is None:  # unbekanntes Gerät: grob aus Verbrauch und Laufzeit
@@ -858,13 +859,54 @@ class Werkzeuge:
 
         s = self._ha("GET", "/api/states/sun.sun")
         a = s.get("attributes", {})
-        sonne = pv.Sonne(oben=s.get("state") == "above_horizon",
+        sonne = strom.Sonne(oben=s.get("state") == "above_horizon",
                          untergang=datetime.fromisoformat(a["next_setting"]),
                          aufgang=datetime.fromisoformat(a["next_rising"]))
         text = vorgabe.get("text") or f"das Gerät {geraet}"
-        ergebnis = pv.schwellen_check(wert, float(schwelle), wetter_zustand, wolken, vorhersage, sonne,
+        ergebnis = strom.schwellen_check(wert, float(schwelle), wetter_zustand, wolken, vorhersage, sonne,
                                       datetime.now(self.zone), text)
         ergebnis["hinweis"] = "Sprich 'antwort' im Wesentlichen so, wie sie ist."
+        return ergebnis
+
+    def _netz_w(self, entity: str | None = None) -> float | None:
+        """Leistung in W (kW umgerechnet); ohne entity der Netzzähler mit + = Bezug, − = Einspeisung. None = kein Wert."""
+        from . import strom
+
+        c = self.cfg["strom"]
+        zustand = self._ha("GET", f"/api/states/{entity or c['zaehler_sensor']}")
+        wert = strom._zahl(zustand.get("state"))
+        if wert is not None and str(zustand.get("attributes", {}).get("unit_of_measurement", "W")).lower() == "kw":
+            wert *= 1000
+        if wert is not None and entity is None and c.get("vorzeichen", "bezug_positiv") != "bezug_positiv":
+            wert = -wert
+        return wert
+
+    def _zaehler_jetzt(self) -> dict:
+        """strom_ueberschuss_pruefen ohne Gerät: was der Netzzähler gerade zeigt (wie die Statuskarte der App)."""
+        wert = self._netz_w()
+        if wert is None:
+            return {"antwort": "Ich bekomme gerade keine Daten vom Stromzähler."}
+        netz = int(round(wert))
+        if netz > 0:
+            antwort = f"Gerade werden {netz} Watt aus dem Netz bezogen."
+        elif netz < 0:
+            antwort = f"Gerade werden {-netz} Watt ins Netz eingespeist."
+        else:
+            antwort = "Gerade wird kein Strom aus dem Netz bezogen und keiner eingespeist."
+        ergebnis = {"netz_w": netz, "bezug_w": max(netz, 0), "einspeisung_w": max(-netz, 0), "antwort": antwort,
+                    "hinweis": "Sprich 'antwort' im Wesentlichen so, wie sie ist. Das ist der Saldo am Netzzähler; "
+                               "der Verbrauch im Haus ist höher, wenn gleichzeitig Solarstrom erzeugt wird."}
+        erzeugung_sensor = self.cfg["strom"].get("erzeugung_sensor")
+        if erzeugung_sensor:
+            try:
+                erzeugung = self._netz_w(erzeugung_sensor)
+            except Exception:  # noqa: BLE001
+                erzeugung = None
+                log.warning("Erzeugung %s nicht lesbar", erzeugung_sensor, exc_info=True)
+            if erzeugung is not None:
+                erzeugung = int(round(max(erzeugung, 0)))
+                ergebnis.update(erzeugung_w=erzeugung, hausverbrauch_w=max(netz + erzeugung, 0))
+                ergebnis["antwort"] += f" Die Anlage erzeugt {erzeugung} Watt, im Haus werden {max(netz + erzeugung, 0)} Watt verbraucht."
         return ergebnis
 
     def _ha_leistung_mittel(self, entity: str, minuten: int) -> float:
@@ -891,8 +933,8 @@ class Werkzeuge:
             raise RuntimeError(f"{entity} liefert keinen Zahlenwert ({aktuell.get('state')}).")
         return sum(werte) / len(werte) * faktor
 
-    def _pv_prognose(self, flaechen: list[dict]):
-        from . import pv
+    def _erzeugung_prognose(self, flaechen: list[dict]):
+        from . import strom
 
         a = self.cfg["assistent"]
         einstrahlung, stunden, untergang = [], [], None
@@ -910,7 +952,7 @@ class Werkzeuge:
             for s in d.get("daily", {}).get("sunset", []):
                 if s.startswith(heute):
                     untergang = datetime.fromisoformat(s)
-        return pv.pv_prognose_w(stunden, einstrahlung, flaechen), untergang
+        return strom.erzeugung_prognose_w(stunden, einstrahlung, flaechen), untergang
 
     # Audioausgabe (PipeWire) -------------------------------------------
 
@@ -1322,3 +1364,98 @@ def _http_adresse(wert) -> str:
         return ""
     teile = urlparse(u)
     return u if teile.scheme in ("http", "https") and teile.hostname else ""
+
+
+# ---------------------------------------------------------------- Übersicht fürs Webinterface (Reiter „Werkzeuge“)
+
+# Bereich je Werkzeug, in dieser Reihenfolge angezeigt
+BEREICHE = {
+    "Timer & Planen": ("timer_stellen", "timer_auflisten", "timer_loeschen", "aktion_planen"),
+    "Wissen": ("wetter", "wechselkurs", "web_search", "websuche", "webseite_lesen", "bild_suchen"),
+    "Gedächtnis": ("notiz_merken", "notiz_loeschen"),
+    "Einkaufsliste": ("einkaufsliste_hinzufuegen", "einkaufsliste_entfernen", "einkaufsliste_anzeigen",
+                      "einkaufsliste_leeren"),
+    "Ton & Bluetooth": ("lautstaerke_setzen", "ausgabe_waehlen", "ausgaben_zeigen", "box_neu_koppeln",
+                        "bluetooth_koppeln", "bluetooth_geraete", "bluetooth_trennen"),
+    "Musik": ("musik_abspielen", "musik_steuern"),
+    "Smart Home & Strom": ("smarthome_befehl", "smarthome_geraete", "smarthome_steuern", "strom_ueberschuss_pruefen"),
+}
+
+# Warum ein Werkzeug fehlt – was in config.yaml/.env dafür nötig ist
+BEDINGUNGEN = {
+    "bluetooth_koppeln": "bluetooth.empfaenger: true", "bluetooth_geraete": "bluetooth.empfaenger: true",
+    "bluetooth_trennen": "bluetooth.empfaenger: true",
+    "ausgabe_waehlen": "audio.system: pipewire", "ausgaben_zeigen": "audio.system: pipewire",
+    "box_neu_koppeln": "audio.system: pipewire",
+    "websuche": "websuche.anbieter (entfällt, wenn Claude selbst im Netz sucht)",
+    "webseite_lesen": "websuche.anbieter (entfällt, wenn Claude selbst im Netz sucht)",
+    "musik_abspielen": "Musiksammlung (musik.freigabe)", "musik_steuern": "Musiksammlung (musik.freigabe)",
+    "strom_ueberschuss_pruefen": "Home Assistant (homeassistant.url + HA_TOKEN)",
+    "smarthome_befehl": "Home Assistant (homeassistant.url + HA_TOKEN)",
+    "smarthome_geraete": "Home Assistant (homeassistant.url + HA_TOKEN)",
+    "smarthome_steuern": "Home Assistant (homeassistant.url + HA_TOKEN)",
+    "bild_suchen": "websuche.anbieter",
+    "web_search": "gehirn: claude und claude.websuche: true",
+}
+
+_TYPEN = {"string": "Text", "integer": "Zahl", "number": "Zahl", "boolean": "ja/nein", "array": "Liste",
+          "object": "Angaben"}
+
+
+def _parameter(schema: dict) -> list[dict]:
+    pflicht = set(schema.get("required") or [])
+    aus = []
+    for name, p in (schema.get("properties") or {}).items():
+        eintrag = {"name": name, "typ": _TYPEN.get(p.get("type"), p.get("type") or ""), "pflicht": name in pflicht,
+                   "beschreibung": p.get("description", "")}
+        if p.get("enum"):
+            eintrag["werte"] = [str(w) for w in p["enum"]]
+        aus.append(eintrag)
+    return aus
+
+
+def werkzeug_uebersicht(cfg: dict) -> dict:
+    """Alle Werkzeuge, die die KI nutzen kann – aktive mit der Beschreibung, wie das Modell sie sieht, dazu die
+    abgeschalteten mit dem Grund. Für `python -m assistent --werkzeuge` (das Webinterface ruft das als eigenen
+    Prozess auf, damit es selbst kein httpx/Werkzeuge laden muss)."""
+    w = Werkzeuge(cfg, ansage=lambda text: None)
+    try:
+        aktiv = w.definitionen()
+        aktiv_namen = {d["name"] for d in aktiv}
+        # Alles einschalten, um auch die abgeschalteten Werkzeuge beschreiben zu können
+        w.bt_aktiv = w.pipewire = w.web_aktiv = w.ha_aktiv = True
+        w.musik_moeglich = lambda: True
+        alle = aktiv + [d for d in w.definitionen() if d["name"] not in aktiv_namen]
+    finally:
+        w.http.close()
+        w.ha_http.close()
+
+    from .gehirn import BILD_WERKZEUG
+
+    gehirn = cfg.get("gehirn", "claude")
+    alle.append(dict(BILD_WERKZEUG, _hinweis="nur in der Handy-App (der Lautsprecher hat keinen Bildschirm)"))
+    if bool(w.web_anbieter):
+        aktiv_namen.add("bild_suchen")
+    alle.append({"name": "web_search", "_hinweis": "läuft bei Anthropic, nicht auf dem Pi",
+                 "description": "Websuche von Anthropic: Claude sucht selbst im Internet.", "input_schema": {}})
+    if gehirn == "claude" and cfg.get("claude", {}).get("websuche"):
+        aktiv_namen.add("web_search")
+
+    bereich_von = {n: b for b, namen in BEREICHE.items() for n in namen}
+    reihenfolge = [n for namen in BEREICHE.values() for n in namen]
+    liste = []
+    for d in alle:
+        n = d["name"]
+        liste.append({
+            "name": n,
+            "bereich": bereich_von.get(n, "Sonstiges"),
+            "beschreibung": d.get("description", ""),
+            "parameter": _parameter(d.get("input_schema") or {}),
+            "aktiv": n in aktiv_namen,
+            "bedingung": "" if n in aktiv_namen else BEDINGUNGEN.get(n, ""),
+            "hinweis": d.get("_hinweis", ""),
+            "schaltet": n in AKTIONEN,
+            "planbar": n in PLANBARE_WERKZEUGE,
+        })
+    liste.sort(key=lambda e: reihenfolge.index(e["name"]) if e["name"] in reihenfolge else len(reihenfolge))
+    return {"gehirn": gehirn, "bereiche": list(BEREICHE), "werkzeuge": liste}

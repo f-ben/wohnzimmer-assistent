@@ -209,6 +209,20 @@ def test_searxng_adresse_als_textfeld(tmp_path):
     assert laden(tmp_path / "config.yaml")["websuche"]["searxng_url"] == "http://searx.test:8888"
 
 
+def test_stromverbrauch_sensor_als_textfeld(tmp_path):
+    """Der Sensor für die Kachel „Stromverbrauch“ wird im Webinterface eingestellt (früher in der App)."""
+    assert regler.pruefen("strom.zaehler_sensor", " Sensor.Zahler_411_KPL_Leistung ") == ("sensor.zahler_411_kpl_leistung", "")
+    assert regler.pruefen("strom.zaehler_sensor", "") == ("", "")                        # leer = nicht eingerichtet
+    for falsch in ["light.wohnzimmer", "sensor.", "sensor.a b", "sensor.x/../../api", 5, "sensor." + "a" * 200]:
+        assert regler.pruefen("strom.zaehler_sensor", falsch)[1], falsch
+    m, neustarts = _modelle(tmp_path, text="strom:\n  modus: schwelle   # wie der Alexa-Skill\n")
+    r = next(r for g in m.regler()["gruppen"] for r in g["regler"] if r["schluessel"] == "strom.zaehler_sensor")
+    assert r["art"] == "sensor" and r["wert"] == ""
+    assert m.regler_speichern({"strom.zaehler_sensor": "sensor.zaehler"})["ok"] and not neustarts
+    neu = laden(tmp_path / "config.yaml")["strom"]
+    assert neu["zaehler_sensor"] == "sensor.zaehler" and neu["modus"] == "schwelle"
+
+
 def test_regler_speichern_prueft_nach(tmp_path):
     """Steht nach dem Speichern etwas anderes in config.yaml, wird das gemeldet statt „gespeichert“."""
     m, _ = _modelle(tmp_path, text="audio:\n  lautstaerke: 70\n")

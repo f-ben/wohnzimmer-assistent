@@ -192,12 +192,12 @@ STANDARD: dict = {
         "quelle": "auto",                    # auto = Home Assistant, wenn eingerichtet, sonst lokal | homeassistant | lokal
         "entity": "todo.shopping_list",      # To-do-Liste in Home Assistant
     },
-    "pv": {
+    "strom": {
         # "Kann ich jetzt Wäsche waschen?" – Sensoren aus Home Assistant
         "modus": "schwelle",                 # schwelle = wie der Alexa-Skill | prognose = Sonnenprognose
-        "ueberschuss_sensor": "",            # aktuelle Leistung am Netzzähler in W (oder kW)
+        "zaehler_sensor": "",                # aktuelle Leistung am Netzzähler in W (oder kW)
         "vorzeichen": "bezug_positiv",       # bezug_positiv: + = Netzbezug, − = Einspeisung | einspeisung_positiv
-        "pv_sensor": "",                     # optional: aktuelle PV-Leistung
+        "erzeugung_sensor": "",              # optional: aktuelle Leistung der eigenen Erzeugung
         "speicher_sensor": "",               # optional: Ladestand des Speichers in %
         "mittel_minuten": 10,                # nur prognose: Mittelwert über so viele Minuten
         "wetter_entity": "",                 # nur schwelle: z. B. weather.forecast_home

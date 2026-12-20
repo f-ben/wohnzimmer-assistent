@@ -419,22 +419,22 @@ def test_appstatus_lautstaerke_ausgabe_timer(tmp_path, server):
     assert z["zustand"] == "bereit" and z["lautstaerke"] == 35 and z["ausgabe"] == "Soundcore Boom 2"
     assert [t["name"] for t in z["timer"]] == ["Licht aus", "Nudeln"]          # nach Ablaufzeit
     assert 700 <= z["timer"][1]["rest_s"] <= 707 and z["timer"][0]["aktion"] and not z["timer"][1]["aktion"]
-    assert z["pv_kw"] is None                                                   # kein PV eingerichtet
+    assert z["strom_kw"] is None                                                   # kein Zählersensor eingerichtet
 
 
-def test_pv_ueberschuss_umrechnen():
-    cfg = _mischen(STANDARD, {"pv": {"ueberschuss_sensor": "sensor.zaehler", "vorzeichen": "bezug_positiv"}})
+def test_strom_kw_umrechnen():
+    cfg = _mischen(STANDARD, {"strom": {"zaehler_sensor": "sensor.zaehler", "vorzeichen": "bezug_positiv"}})
     w = StatusWerkzeuge(cfg, {"state": "-2300", "attributes": {"unit_of_measurement": "W"}})
-    assert steuerung.pv_ueberschuss_kw(w) == 2.3                 # Einspeisung = Überschuss
+    assert steuerung.strom_kw(w) == -2.3                # Einspeisung negativ
     w.ha_antwort = {"state": "0.4", "attributes": {"unit_of_measurement": "kW"}}
-    assert steuerung.pv_ueberschuss_kw(w) == -0.4                # Bezug
-    w.cfg["pv"]["vorzeichen"] = "einspeisung_positiv"
-    assert steuerung.pv_ueberschuss_kw(w) == 0.4
-    w.cfg["pv"]["ueberschuss_sensor"] = ""
-    assert steuerung.pv_ueberschuss_kw(w) is None
+    assert steuerung.strom_kw(w) == 0.4                 # Bezug positiv
+    w.cfg["strom"]["vorzeichen"] = "einspeisung_positiv"    # Zähler meldet Einspeisung positiv → gedreht
+    assert steuerung.strom_kw(w) == -0.4
+    w.cfg["strom"]["zaehler_sensor"] = ""
+    assert steuerung.strom_kw(w) is None
 
 
-def test_pv_cache_blockiert_nicht_und_fragt_selten():
+def test_strom_cache_blockiert_nicht_und_fragt_selten():
     """Regression-Schutz: Die App fragt alle paar Sekunden – Home Assistant höchstens einmal pro Minute,
     und eine langsame Antwort darf den Status nicht aufhalten."""
     uhr = [0.0]
@@ -446,7 +446,7 @@ def test_pv_cache_blockiert_nicht_und_fragt_selten():
         frei.wait(5)
         return 2.3
 
-    c = steuerung.PvCache(lesen, zeit=lambda: uhr[0])
+    c = steuerung.StromCache(lesen, zeit=lambda: uhr[0])
     assert c.holen() is None                   # erster Abruf: läuft im Hintergrund, sofort zurück
     assert c.holen() is None and len(aufrufe) <= 1
     frei.set()
@@ -455,7 +455,7 @@ def test_pv_cache_blockiert_nicht_und_fragt_selten():
             break
         threading.Event().wait(0.02)
     assert c.holen() == 2.3 and len(aufrufe) == 1
-    uhr[0] += steuerung.PV_CACHE_S - 1
+    uhr[0] += steuerung.STROM_CACHE_S - 1
     assert c.holen() == 2.3 and len(aufrufe) == 1
     uhr[0] += 2
     c.holen()
@@ -466,11 +466,11 @@ def test_pv_cache_blockiert_nicht_und_fragt_selten():
     assert len(aufrufe) == 2
 
 
-def test_pv_cache_fehler_gibt_none():
+def test_strom_cache_fehler_gibt_none():
     def kaputt():
         raise RuntimeError("HA weg")
 
-    c = steuerung.PvCache(kaputt, zeit=lambda: 0.0)
+    c = steuerung.StromCache(kaputt, zeit=lambda: 0.0)
     c.holen()
     for _ in range(50):
         if not c._laeuft:
@@ -479,27 +479,20 @@ def test_pv_cache_fehler_gibt_none():
     assert c.holen() is None
 
 
-def test_pv_sensor_aus_der_app(tmp_path, server):
-    """In der App einstellbarer Sensor: nur „sensor.…“, sonst gilt pv.ueberschuss_sensor."""
-    cfg = _mischen(STANDARD, {"pv": {"ueberschuss_sensor": "sensor.zahler_411_kpl_leistung"}})
-    w = StatusWerkzeuge(cfg, {"state": "-1200", "attributes": {"unit_of_measurement": "W"}})
-    assert steuerung.pv_sensor(w, "") == "sensor.zahler_411_kpl_leistung"
-    assert steuerung.pv_sensor(w, " Sensor.Neuer_Zaehler ") == "sensor.neuer_zaehler"
-    for unsinn in ("light.wohnzimmer", "sensor.x/../../api/services", "sensor.", "sensor.a b"):
-        assert steuerung.pv_sensor(w, unsinn) == "sensor.zahler_411_kpl_leistung", unsinn
-
+def test_strom_kw_aus_der_einstellung(tmp_path, server):
+    """Die Statuskarte liest immer strom.zaehler_sensor (im Webinterface einstellbar), ein Wunsch der App zählt nicht."""
+    cfg = _mischen(STANDARD, {"strom": {"zaehler_sensor": "sensor.zahler_411_kpl_leistung"}})
+    w = StatusWerkzeuge(cfg, {})
     gelesen = []
     w._ha = lambda methode, pfad: gelesen.append(pfad) or {"state": "-1200", "attributes": {}}
     a = _assistent(tmp_path)
     a.werkzeuge = w
     basis = server(a)
-    with urllib.request.urlopen(basis + "/appstatus?pv_sensor=sensor.neuer_zaehler") as r:
+    with urllib.request.urlopen(basis + "/appstatus?strom_sensor=sensor.anderer") as r:
         z = json.loads(r.read())
     # erster Abruf wartet kurz, damit die App gleich einen Wert hat
-    assert z["pv_sensor"] == "sensor.neuer_zaehler" and z["pv_kw"] == 1.2
-    assert gelesen == ["/api/states/sensor.neuer_zaehler"]
-    with urllib.request.urlopen(basis + "/appstatus") as r:
-        assert json.loads(r.read())["pv_sensor"] == "sensor.zahler_411_kpl_leistung"
+    assert z["strom_kw"] == -1.2 and "strom_sensor" not in z
+    assert gelesen == ["/api/states/sensor.zahler_411_kpl_leistung"]
 
 
 # ---------------------------------------------------------------- Kacheln, Licht umschalten, Sprachausgabe „Remote“

@@ -411,6 +411,20 @@ class App:
         rc, aus = self.run([sys.executable, "-m", "assistent", "--systemprompt"], 60)
         return {"text": aus, "ok": rc == 0}
 
+    # ------------------------------------------------------------ Werkzeuge der KI
+
+    def werkzeuge(self) -> dict:
+        """Reiter „Werkzeuge“: eigener Prozess, damit das Webinterface weder httpx noch die Werkzeuge lädt."""
+        rc, aus = self.run([sys.executable, "-m", "assistent", "--werkzeuge"], 60)
+        # stdout und stderr kommen zusammen – das JSON steht allein in einer Zeile
+        for zeile in reversed(aus.splitlines()):
+            if zeile.startswith("{"):
+                try:
+                    return json.loads(zeile)
+                except ValueError:
+                    break
+        return {"fehler": "Werkzeuge konnten nicht gelesen werden: " + (aus.strip()[-300:] or f"Fehler {rc}")}
+
 
 # ---------------------------------------------------------------- HTTP
 
@@ -574,6 +588,8 @@ def handler_fuer(app: App):
                 return self._json(200, dict(app.audioweg.uebersicht(), pipewire=True))
             if p == "/api/systemprompt":
                 return self._json(200, app.systemprompt())
+            if p == "/api/werkzeuge":
+                return self._json(200, app.werkzeuge())
             if p == "/api/modelle":
                 return self._json(200, {"wakeword": app.modelle.wakewords(), "stimme": app.modelle.stimmen(),
                                         "laden": app.modelle.fortschritt()})
@@ -611,15 +627,13 @@ def handler_fuer(app: App):
                 return
             if p == "/api/app/status":
                 pfad = "/appstatus"
-                sensor = q.get("pv_sensor", [""])[0].strip()
-                # geprüft wird im Assistenten (nur „sensor.…“ bzw. Lichter/Schalter); hier nur sauber weiterreichen
-                teile = [f"{k}={quote(q.get(k, [''])[0].strip()[:600], safe=',')}" for k in ("pv_sensor", "geraete")
-                         if q.get(k, [""])[0].strip()]
-                if teile:
-                    pfad += "?" + "&".join(teile)
+                # geprüft wird im Assistenten (nur Lichter/Schalter); hier nur sauber weiterreichen
+                geraete = q.get("geraete", [""])[0].strip()
+                if geraete:
+                    pfad += "?geraete=" + quote(geraete[:600], safe=",")
                 code, z = app.steuerung_anfrage(pfad, timeout=5)
                 assistent = {k: z.get(k) for k in ("zustand", "spricht", "letzte_frage", "letzte_antwort", "letzte_zeit",
-                                                     "lautstaerke", "ausgabe", "timer", "pv_kw", "pv_sensor",
+                                                     "lautstaerke", "ausgabe", "timer", "strom_kw",
                                                      "geraete")} if code == 200 else None
                 return self._json(200, {"name": app.cfg.get("assistent", {}).get("name", "Assistent"),
                                         "assistent": assistent})

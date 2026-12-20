@@ -52,7 +52,7 @@ Antwort: `{"token": "…", "name": "<Name des Assistenten>"}`. Den `token` gibt 
 | Methode und Pfad | Anfrage | Antwort |
 |---|---|---|
 | `POST /api/app/koppeln` | `{code, name}` | `{token, name}` |
-| `GET /api/app/status` | optional `?pv_sensor=sensor.…`, `?geraete=light.a,light.b` | `{name, assistent}`, siehe [Status](#status); mit `geraete` zusätzlich `assistent.geraete: {entity: {zustand, helligkeit}}` (Helligkeit in %) |
+| `GET /api/app/status` | optional `?geraete=light.a,light.b` | `{name, assistent}`, siehe [Status](#status); mit `geraete` zusätzlich `assistent.geraete: {entity: {zustand, helligkeit}}` (Helligkeit in %) |
 | `GET /api/app/befehle` | – | `{befehle: [{titel, satz, symbol, entity}]}` aus `app.befehle` |
 | `GET /api/app/einkauf` | – | `{artikel: [...], erledigt: [...]}` |
 | `POST /api/app/einkauf` | `{hinzufuegen: [...], entfernen: [...], loeschen: [...]}` | `{hinzugefuegt, stand_schon_drauf, entfernt, geloescht, nicht_gefunden, artikel, erledigt}` |
@@ -144,11 +144,10 @@ KI über die ursprüngliche Dauer („den 10-Minuten-Timer löschen“), den Nam
 ### Status
 
 `assistent` enthält `zustand`, `spricht`, `letzte_frage`, `letzte_antwort`, `letzte_zeit`, `lautstaerke`,
-`ausgabe`, `timer` (`[{name, rest_s, aktion}]`), `pv_kw` und `pv_sensor`. Läuft der Assistent nicht, ist
+`ausgabe`, `timer` (`[{name, rest_s, aktion}]`) und `strom_kw`. Läuft der Assistent nicht, ist
 `assistent` gleich `null`.
 
-`pv_kw` ist der Überschuss am Netzzähler in kW (negativ = Bezug) aus `pv.ueberschuss_sensor`. Mit
-`?pv_sensor=sensor.…` wird ein anderer Sensor gelesen (nur `sensor.`-Namen).
+`strom_kw` ist die Leistung am Netzzähler in kW (Bezug positiv, Einspeisung negativ – unabhängig von `strom.vorzeichen`) aus `strom.zaehler_sensor` (im Webinterface einstellbar).
 
 ### Einkaufsliste
 
@@ -219,6 +218,7 @@ Anmeldung gesperrt.
 | `/api/fragen` | | `{text, laut, anhaenge}` – Unterhaltung der Übersicht, Server-Sent Events wie [Fragen](#fragen); derselbe Verlauf wie die App. `anhaenge` (optional) wie bei [Anhänge](#anhänge), der Körper darf dafür rund 67 MB groß sein (sonst `413`) |
 | `/api/vergessen` | | `{}` – neue Unterhaltung (Verlauf der App/Übersicht löschen) |
 | `/api/systemprompt` | fertiger Prompt | |
+| `/api/werkzeuge` | `{gehirn, bereiche, werkzeuge: [{name, bereich, beschreibung, parameter: [{name, typ, pflicht, beschreibung, werte}], aktiv, bedingung, hinweis, schaltet, planbar}]}` – Reiter „Werkzeuge“ | |
 | `/api/wlan`, `/api/wlan/netze`, `/api/wlan/hotspot` | Zustand / Netze | `{ssid, passwort}` / `{an}` |
 | `/api/bt` | Geräte | `{aktion: kopplung\|kopplung_beenden\|trennen\|entfernen, mac}` |
 | `/api/ausgabe` | Ausgaben | `{aktion: suchen}`, `{aktion: koppeln, mac}`, `{mac}`, `{name}` |
@@ -245,7 +245,7 @@ Webinterface reicht die App- und Verwaltungsanfragen dorthin weiter.
 | Endpunkt | Inhalt |
 |---|---|
 | `GET /zustand` | Zustand, Pegel, Wake-Word-Score, letzte Frage und Antwort |
-| `GET /appstatus` | wie `/zustand` plus Lautstärke, Ausgabe, Timer, PV-Überschuss (`?pv_sensor=sensor.…`) und Gerätezustände (`?geraete=…`). Der PV-Wert wird je Sensor höchstens einmal pro Minute aus Home Assistant gelesen; beim ersten Abruf wird bis 2 s gewartet, danach nie |
+| `GET /appstatus` | wie `/zustand` plus Lautstärke, Ausgabe, Timer, Stromverbrauch (`strom.zaehler_sensor`) und Gerätezustände (`?geraete=…`). Der Stromwert wird höchstens einmal pro Minute aus Home Assistant gelesen; beim ersten Abruf wird bis 2 s gewartet, danach nie |
 | `POST /sagen` | `{text}` – Assistent spricht |
 | `POST /fragen` | `{text, laut, kachel}` – wie [Fragen](#fragen) |
 | `POST /schalten`, `GET /geraete` | wie bei der App-Schnittstelle |

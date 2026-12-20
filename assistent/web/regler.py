@@ -6,9 +6,11 @@ import math
 import re
 
 ADRESSE = re.compile(r"^https?://[^\s\"'#]+$")
+SENSOR = re.compile(r"^sensor\.[a-z0-9_]{1,100}$")
 
 # art: zahl (min, max, schritt, einheit) | schalter | auswahl (optionen: [(wert, titel), …])
 #      | adresse (Textfeld für eine http(s)-Adresse, leer erlaubt; platzhalter)
+#      | sensor (Textfeld für einen Home-Assistant-Sensor „sensor.…“, leer erlaubt; platzhalter)
 GRUPPEN: list[dict] = [
     {"titel": "Lautsprecher und Mikrofon", "regler": [
         {"schluessel": "audio.lautstaerke", "titel": "Lautstärke", "art": "zahl", "min": 0, "max": 100, "schritt": 5,
@@ -133,6 +135,10 @@ GRUPPEN: list[dict] = [
         {"schluessel": "homeassistant.bestaetigung", "titel": "Nach dem Schalten", "art": "auswahl",
          "optionen": [["ton", "nur kurzer Ton"], ["sprache", "Antwort sprechen"]],
          "text": "Was nach einem erfolgreichen Befehl an Home Assistant kommt."},
+        {"schluessel": "strom.zaehler_sensor", "titel": "Stromverbrauch", "art": "sensor",
+         "platzhalter": "sensor.zahler_411_kpl_leistung", "text": "Leistungssensor des Netzzählers in Home Assistant "
+         "(Bezug bzw. Einspeisung). Die App zeigt ihn in der Kachel „Stromverbrauch“, „Kann ich jetzt Wäsche "
+         "waschen?“ rechnet damit. Leer = nicht eingerichtet."},
         {"schluessel": "einkaufsliste.quelle", "titel": "Einkaufsliste", "art": "auswahl",
          "optionen": [["auto", "automatisch"], ["homeassistant", "Home Assistant"], ["lokal", "auf dem Pi"]],
          "text": "Wo die Einkaufsliste liegt. Automatisch = Home Assistant, wenn eingerichtet."},
@@ -184,7 +190,7 @@ def _mit_wert(r: dict, wert) -> dict:
     der Browser den ersten an und überschreibt damit beim Speichern den echten."""
     if r["art"] == "auswahl" and wert not in [o[0] for o in r["optionen"]]:
         return dict(r, wert=wert, optionen=r["optionen"] + [[wert, str(wert)]])
-    if r["art"] == "adresse":
+    if r["art"] in ("adresse", "sensor"):
         return dict(r, wert=str(wert or ""))
     return dict(r, wert=wert)
 
@@ -210,6 +216,13 @@ def pruefen(schluessel: str, wert):
         wert = wert.strip()
         if wert and not ADRESSE.match(wert):
             return None, f"{r['titel']}: muss mit http:// oder https:// beginnen, ohne Leerzeichen"
+        return wert, ""
+    if r["art"] == "sensor":
+        if not isinstance(wert, str) or len(wert) > 200:
+            return None, f"{r['titel']}: Text erwartet"
+        wert = wert.strip().lower()
+        if wert and not SENSOR.match(wert):
+            return None, f"{r['titel']}: muss „sensor.…“ heißen (nur Kleinbuchstaben, Ziffern, _)"
         return wert, ""
     if r["art"] == "auswahl":
         erlaubt = [o[0] for o in r["optionen"]]

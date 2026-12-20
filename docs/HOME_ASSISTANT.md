@@ -54,16 +54,22 @@ gelöscht (`remove_item`) wird nur über die Handy-App (✕ bei „Erledigte anz
 Die lokale Liste (`daten/einkaufsliste.json`) verhält sich genauso. Gibt HA einen Fehler zurück, steht der HA-Text im Log
 (z. B. 500 bei falscher Entity).
 
-## „Kann ich jetzt Wäsche waschen?“ (PV-Überschuss)
+## „Kann ich jetzt Wäsche waschen?“ (Stromüberschuss)
 
-Zwei Modi:
+Das Werkzeug `strom_ueberschuss_pruefen` beantwortet auch **„Wie viel Strom verbrauchen wir gerade?“** bzw.
+„Speisen wir gerade ein?“: Ruft die KI es ohne `geraet` auf, liest es nur `zaehler_sensor` (in beiden Modi, ohne
+Wetter) und liefert `netz_w` (+ Bezug, − Einspeisung), `bezug_w`, `einspeisung_w` und einen fertigen Satz
+(„Gerade werden 850 Watt aus dem Netz bezogen.“). Ist `erzeugung_sensor` gesetzt, kommen `erzeugung_w` und
+`hausverbrauch_w` (Bezug + Erzeugung) dazu – der Zähler allein zeigt nur den Saldo, nicht den Verbrauch im Haus.
+
+Für die Frage nach einem Gerät gibt es zwei Modi:
 
 **`modus: schwelle`** – exakte Portierung des früheren Alexa-Skills (HA-Template):
 
 ```yaml
-pv:
+strom:
   modus: schwelle
-  ueberschuss_sensor: sensor.zahler_411_kpl_leistung   # Leistung am Netzzähler in W
+  zaehler_sensor: sensor.zahler_411_kpl_leistung       # Leistung am Netzzähler in W (auch im Webinterface)
   vorzeichen: bezug_positiv                            # + = Bezug, − = Einspeisung
   wetter_entity: weather.forecast_home_2               # mit Stundenvorhersage
   schwelle_entity: input_number.waesche_schwelle_watt  # Schwelle in W, in HA änderbar
@@ -76,7 +82,7 @@ Stunden Wolken/Regen kommen. Sonst „noch nicht“ mit Zeitpunkt, wann es laut 
 **`modus: prognose`** – rechnet mit Open-Meteo-Einstrahlung, den Dachflächen (`flaechen`) und dem Lastprofil
 des Geräts (`geraete`: kWh, Laufzeit, Spitzenleistung), wann es heute oder morgen am besten passt.
 
-Eigene Geräte unter `pv.geraete` ergänzen (`text`, `schwelle_w`, `kwh`, `stunden`, `spitze_w`).
+Eigene Geräte unter `strom.geraete` ergänzen (`text`, `schwelle_w`, `kwh`, `stunden`, `spitze_w`).
 
 ## Bestätigungston statt Antwort
 

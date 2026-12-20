@@ -77,7 +77,7 @@ Android-App (`android/`, gehört nicht ins Pi-Paket): in Android Studio öffnen.
 - Gehirn: `gehirn: lokal` → Basalt `http://192.168.100.100:8080/v1`, Modell `Qwen4-35B-NVFP4`,
   `extra.reasoning_effort: none`. STT: Groq.
 - Wake Word `alexa`, Schwelle 0.8. Home Assistant `http://192.168.100.51:8123`; Einkaufsliste `todo.einkaufsliste`;
-  PV im Modus `schwelle` mit `sensor.zahler_411_kpl_leistung`, `weather.forecast_home_2`,
+  Stromüberschuss im Modus `schwelle` mit `sensor.zahler_411_kpl_leistung`, `weather.forecast_home_2`,
   `input_number.waesche_schwelle_watt`. Webinterface und Bluetooth-Empfänger sind eingerichtet.
 - Musik: NAS-Freigabe `\\192.168.100.250\public\Musik` (SMB, eingehängt nach `/mnt/musik`, `docs/MUSIK.md`).
   `musik_einhaengen.sh` läuft als root-eigene Kopie `/usr/local/sbin/assistent-musik-einhaengen` – nach Änderungen

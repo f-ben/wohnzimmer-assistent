@@ -7,7 +7,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.ui.Alignment
 import de.wohnzimmer.assistent.sprache.Sprachausgabe
 import de.wohnzimmer.assistent.sprache.Spracheingabe
-import de.wohnzimmer.assistent.daten.BefehleLogik
 import de.wohnzimmer.assistent.netz.WireGuard
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import de.wohnzimmer.assistent.sprache.Vorlesen
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -179,29 +177,6 @@ fun EinstellungenBildschirm(verbindung: Verbindung, modell: AppModell) {
                         "(„Allow remote control apps“) – sonst ignoriert WireGuard den Befehl still.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("PV-Kachel (Befehle)", style = MaterialTheme.typography.titleMedium)
-                var sensor by remember(vorlieben.pvSensor) { mutableStateOf(vorlieben.pvSensor) }
-                val gueltig = BefehleLogik.pvSensorGueltig(sensor)
-                OutlinedTextField(
-                    value = sensor, onValueChange = { sensor = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Sensor in Home Assistant") },
-                    placeholder = { Text("leer = Einstellung auf dem Pi") },
-                    isError = !gueltig,
-                    supportingText = {
-                        Text(if (gueltig) "Leistung am Netzzähler, z. B. sensor.zahler_411_kpl_leistung. Vorzeichen wie auf dem Pi (pv.vorzeichen)."
-                             else "Muss mit „sensor.“ beginnen (nur Kleinbuchstaben, Ziffern, _).")
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { modell.pvSensorUebernehmen(sensor) }),
-                )
-                Button(onClick = { modell.pvSensorUebernehmen(sensor) }, enabled = gueltig && !z.pvPrueft) {
-                    if (z.pvPrueft) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Übernehmen und prüfen")
-                }
-                z.pvMeldung?.let { Meldung(it, fehler = z.pvFehler) }
             }
         }
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {

@@ -12,7 +12,7 @@
 | `assistent/werkzeuge.py` | Alle Werkzeuge: `definitionen()` + je eine Methode `_w_<name>`; Timer/geplante Aktionen, Wetter, Notizen, HA, Websuche, Bluetooth, Ausgabe; `kontext()` |
 | `assistent/sprechen.py` | `Piper` (TTS), `Stimme` (eigener Thread, Satz → Audio → Lautsprecher, Zeitmessung), `SatzSplitter`, `fuer_sprache()` (Einheiten, Jahreszahlen, Uhrzeiten, Daten, Wörterbuch) |
 | `assistent/einkauf.py` | Einkaufsliste: `HaListe` (todo-Dienste) / `LokaleListe` (JSON), unscharfe Suche |
-| `assistent/pv.py` | PV-Überschuss: `schwellen_check` (Alexa-Port) und Prognose mit Open-Meteo |
+| `assistent/strom.py` | Stromüberschuss: `schwellen_check` (Alexa-Port) und Prognose mit Open-Meteo |
 | `assistent/bt.py` | `Bluetooth`: Handy-Kopplung (sichtbar machen, Agent, vertrauen), Geräte, AVRCP Pause/Weiter |
 | `assistent/audioweg.py` | `Audioweg` (PipeWire): Ausgaben aus `pw-dump`, Boxen suchen/koppeln/verbinden, `wpctl set-default`, Diagnose, Wachhund |
 | `assistent/steuerung.py` | interne HTTP-Schnittstelle auf 127.0.0.1 für das Webinterface: `/zustand`, `/sagen`; für die Handy-App `/fragen` (Streaming, eigenes App-Gehirn mit eigenem Verlauf), `/einkauf`, `/hoeren`, `/vergessen`, `/appstatus` |
@@ -90,6 +90,6 @@ nicht im Verlauf gespeichert. Claude-Variante analog mit dem Anthropic-SDK und s
 | eigener Server | Gehirn (lokal) | optional `LOKAL_API_KEY` |
 | Open-Meteo | Wetter, Einstrahlung | – |
 | DuckDuckGo (ddgs) / SearXNG | Websuche (lokal) | – |
-| Home Assistant | Smart Home, Einkaufsliste, PV | `HA_TOKEN` |
+| Home Assistant | Smart Home, Einkaufsliste, Stromüberschuss | `HA_TOKEN` |
 | NAS (SMB) | Musik | Benutzer/Passwort im Webinterface (liegt in `/etc/assistent`) |
 | Hugging Face / GitHub | Stimmen / Wake Words herunterladen | – |

@@ -1,8 +1,8 @@
 """Interne Steuer-Schnittstelle des Assistenten – nur auf 127.0.0.1, für das Webinterface (und darüber die Handy-App).
 
 GET  /zustand   Zustand, Mikro-Pegel, Wake-Word-Score, letzte Frage/Antwort
-GET  /appstatus Zustand + Lautstärke, Ausgabe, laufende Timer, PV-Überschuss – für die Statuskarte der App
-                (?pv_sensor=sensor.… liest einen anderen Sensor als pv.ueberschuss_sensor – in der App einstellbar)
+GET  /appstatus Zustand + Lautstärke, Ausgabe, laufende Timer, Stromverbrauch (strom.zaehler_sensor) – für die
+                Statuskarte der App
 POST /sagen     {"text": "..."} – Probesatz sprechen
 POST /fragen    {"text": "...", "laut": false} – Frage aus der Handy-App ans Gehirn (eigener Verlauf).
                 Antwort als Server-Sent Events: "text" {"text": Stück} …, dann "fertig" {"antwort"} oder
@@ -89,13 +89,12 @@ def zustand(a) -> dict:
 
 _gehirn_lock = threading.Lock()
 
-PV_CACHE_S = 60
-PV_ERSTER_WERT_S = 2.0     # beim ersten Abruf eines Sensors kurz warten, damit die App gleich einen Wert sieht
-SENSOR_NAME = re.compile(r"^sensor\.[a-z0-9_]{1,100}$")
+STROM_CACHE_S = 60
+STROM_ERSTER_WERT_S = 2.0     # beim ersten Abruf kurz warten, damit die App gleich einen Wert sieht
 
 
-class PvCache:
-    """Aktueller PV-Überschuss in kW aus Home Assistant – höchstens einmal pro Minute gelesen und nie blockierend:
+class StromCache:
+    """Aktuelle Leistung am Netzzähler in kW aus Home Assistant – höchstens einmal pro Minute gelesen und nie blockierend:
     Ist der Wert alt, wird er im Hintergrund erneuert und solange der alte geliefert."""
 
     def __init__(self, lesen, zeit=None):
@@ -111,7 +110,7 @@ class PvCache:
         try:
             wert = self.lesen()
         except Exception as e:  # noqa: BLE001
-            log.debug("PV-Wert nicht lesbar: %s", e)
+            log.debug("Stromwert nicht lesbar: %s", e)
             wert = None
         with self._lock:
             self.wert, self._laeuft = wert, False
@@ -119,35 +118,27 @@ class PvCache:
     def holen(self, warten_s: float = 0) -> float | None:
         """[warten_s]: so lange höchstens auf einen frischen Wert warten (nur sinnvoll beim allerersten Abruf)."""
         with self._lock:
-            if self._laeuft or self.zeit() - self.stand < PV_CACHE_S:
+            if self._laeuft or self.zeit() - self.stand < STROM_CACHE_S:
                 return self.wert
             self._laeuft, self.stand = True, self.zeit()
-        faden = threading.Thread(target=self._erneuern, daemon=True, name="pv-status")
+        faden = threading.Thread(target=self._erneuern, daemon=True, name="strom-status")
         faden.start()
         if warten_s > 0:
             faden.join(warten_s)
         return self.wert
 
 
-def pv_sensor(werkzeuge, wunsch: str | None = None) -> str | None:
-    """Welcher Sensor gilt: der aus der App (nur „sensor.…“), sonst pv.ueberschuss_sensor."""
-    wunsch = (wunsch or "").strip().lower()
-    if wunsch and SENSOR_NAME.match(wunsch):
-        return wunsch
-    return (getattr(werkzeuge, "cfg", None) or {}).get("pv", {}).get("ueberschuss_sensor") or None
-
-
-def pv_ueberschuss_kw(werkzeuge, sensor: str | None = None) -> float | None:
-    """Überschuss (+) bzw. Bezug (−) am Netzzähler in kW. Vorzeichen wie pv.vorzeichen."""
-    c = werkzeuge.cfg.get("pv", {})
-    sensor = sensor or c.get("ueberschuss_sensor")
+def strom_kw(werkzeuge) -> float | None:
+    """Leistung am Netzzähler in kW: Bezug (+) bzw. Einspeisung (−), unabhängig von strom.vorzeichen."""
+    c = werkzeuge.cfg.get("strom", {})
+    sensor = c.get("zaehler_sensor")
     if not (getattr(werkzeuge, "ha_aktiv", False) and sensor):
         return None
     z = werkzeuge._ha("GET", f"/api/states/{sensor}")
     wert = float(z["state"])
     if (z.get("attributes", {}).get("unit_of_measurement") or "W").strip().lower() != "kw":
         wert /= 1000
-    if c.get("vorzeichen", "bezug_positiv") == "bezug_positiv":
+    if c.get("vorzeichen", "bezug_positiv") == "einspeisung_positiv":
         wert = -wert
     return round(wert, 2)
 
@@ -208,7 +199,7 @@ def sprechen_wav(a, text: str) -> bytes:
     return puffer.getvalue()
 
 
-def app_status(a, pv_wunsch: str | None = None, geraete: list[str] | None = None) -> dict:
+def app_status(a, geraete: list[str] | None = None) -> dict:
     """Für die Statuskarte der App: billig genug, um alle paar Sekunden gefragt zu werden."""
     import time
 
@@ -226,18 +217,14 @@ def app_status(a, pv_wunsch: str | None = None, geraete: list[str] | None = None
     jetzt = time.time()
     z["timer"] = [{"name": n, "rest_s": max(0, round(e - jetzt)), "aktion": bool(akt)}
                   for n, (e, _, _, akt) in sorted(list(getattr(w, "timer", {}).items()), key=lambda x: x[1][0])]
-    sensor = pv_sensor(w, pv_wunsch)
-    z["pv_sensor"] = sensor
-    z["pv_kw"] = None
+    z["strom_kw"] = None
+    sensor = (getattr(w, "cfg", None) or {}).get("strom", {}).get("zaehler_sensor")
     if sensor and getattr(w, "ha_aktiv", False):   # ohne Home Assistant gar nicht erst versuchen
-        caches = getattr(a, "_pv_caches", None)
-        if caches is None:
-            caches = a._pv_caches = {}
-        cache = caches.get(sensor)
+        cache = getattr(a, "_strom_cache", None)
         neu = cache is None
         if neu:
-            cache = caches[sensor] = PvCache(lambda: pv_ueberschuss_kw(w, sensor))
-        z["pv_kw"] = cache.holen(PV_ERSTER_WERT_S if neu else 0)
+            cache = a._strom_cache = StromCache(lambda: strom_kw(w))
+        z["strom_kw"] = cache.holen(STROM_ERSTER_WERT_S if neu else 0)
     # Zustand der Geräte auf den Kacheln („an · 60 %“) – nur die gefragten, nur Lichter/Schalter
     z["geraete"] = {}
     if geraete and getattr(w, "ha_aktiv", False):
@@ -500,7 +487,7 @@ def steuerung_starten(assistent, port: int) -> RuhigerServer:
 
                 q = parse_qs(urlparse(self.path).query)
                 geraete = [e for e in q.get("geraete", [""])[0].split(",") if e.strip()]
-                return self._antwort(200, app_status(assistent, q.get("pv_sensor", [""])[0], geraete))
+                return self._antwort(200, app_status(assistent, geraete))
             if self.path == "/geraete":
                 try:
                     return self._antwort(200, {"geraete": schaltbare_geraete(assistent.werkzeuge)})

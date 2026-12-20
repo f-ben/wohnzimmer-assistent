@@ -192,14 +192,14 @@ class ApiTest {
     fun statusFuerDieStatuskarteUndBefehle() = runBlocking {
         antworten["/api/app/status"] = 200 to
             """{"name": "Alexa", "assistent": {"zustand": "bereit", "spricht": false, "lautstaerke": 35,
-               "ausgabe": "Soundcore Boom 2", "pv_kw": 0.1, "timer": [{"name": "Nudeln", "rest_s": 707, "aktion": false}]}}"""
+               "ausgabe": "Soundcore Boom 2", "strom_kw": 0.1, "timer": [{"name": "Nudeln", "rest_s": 707, "aktion": false}]}}"""
         val a = Api(adresse, "k").status().assistent!!
         assertEquals(35, a.lautstaerke)
         assertEquals("Soundcore Boom 2", a.ausgabe)
-        assertEquals(0.1, a.pvKw!!, 0.0001)
+        assertEquals(0.1, a.stromKw!!, 0.0001)
         assertEquals(listOf(TimerInfo("Nudeln", 707, false)), a.timer)
-        Api(adresse, "k").status(" sensor.neuer_zaehler ")
-        assertEquals("GET /api/app/status?pv_sensor=sensor.neuer_zaehler", anfragen.last().first)
+        Api(adresse, "k").status()
+        assertEquals("GET /api/app/status", anfragen.last().first)          // die App schickt keinen Sensor mehr
         antworten["/api/app/befehle"] = 200 to
             """{"befehle": [{"titel": "Wetter morgen", "satz": "Wie wird das Wetter morgen?", "symbol": "wetter"}]}"""
         assertEquals(listOf(Befehl("Wetter morgen", "Wie wird das Wetter morgen?", "wetter")), Api(adresse, "k").befehle())
@@ -289,7 +289,7 @@ class ApiTest {
         assertEquals("RIFF-ersatz", Api(adresse, "k").sprechen("Hallo").decodeToString())
         antworten["/api/app/status"] = 200 to """{"name": "Alexa", "assistent": {"zustand": "bereit",
             "geraete": {"light.wohnzimmer": {"zustand": "on", "helligkeit": 60}}}}"""
-        val st = Api(adresse, "k").status("", listOf("light.wohnzimmer", "light.flur"))
+        val st = Api(adresse, "k").status(listOf("light.wohnzimmer", "light.flur"))
         assertEquals(GeraetZustand("on", 60), st.assistent!!.geraete["light.wohnzimmer"])
         assertEquals("GET /api/app/status?geraete=light.wohnzimmer,light.flur", anfragen.last().first)
     }

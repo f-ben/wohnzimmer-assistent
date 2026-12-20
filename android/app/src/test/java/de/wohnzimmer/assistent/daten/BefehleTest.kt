@@ -32,26 +32,16 @@ class BefehleTest {
 
     @Test
     fun anzeigeDerStatuskarte() {
-        assertEquals("0,1 kW", BefehleLogik.pv(0.12))
-        assertEquals("2,3 kW", BefehleLogik.pv(2.3))
-        assertEquals("−1,5 kW", BefehleLogik.pv(-1.5))
-        assertEquals("0,0 kW", BefehleLogik.pv(-0.01))
-        assertEquals("–", BefehleLogik.pv(null))
+        assertEquals("0,1 kW", BefehleLogik.strom(0.12))
+        assertEquals("2,3 kW", BefehleLogik.strom(2.3))
+        assertEquals("−1,5 kW", BefehleLogik.strom(-1.5))
+        assertEquals("0,0 kW", BefehleLogik.strom(-0.01))
+        assertEquals("–", BefehleLogik.strom(null))
         assertEquals("35 %", BefehleLogik.lautstaerke(35))
         assertEquals("–", BefehleLogik.lautstaerke(null))
         assertEquals("11:47", BefehleLogik.restzeit(707))
         assertEquals("0:05", BefehleLogik.restzeit(5))
         assertEquals("1:05:00", BefehleLogik.restzeit(3900))
-    }
-
-    @Test
-    fun pvSensorPruefen() {
-        assertEquals(true, BefehleLogik.pvSensorGueltig(""))
-        assertEquals(true, BefehleLogik.pvSensorGueltig("sensor.zahler_411_kpl_leistung"))
-        assertEquals(true, BefehleLogik.pvSensorGueltig(" Sensor.Neu "))
-        assertEquals(false, BefehleLogik.pvSensorGueltig("light.wohnzimmer"))
-        assertEquals(false, BefehleLogik.pvSensorGueltig("sensor."))
-        assertEquals(false, BefehleLogik.pvSensorGueltig("sensor.a b"))
     }
 
     @Test

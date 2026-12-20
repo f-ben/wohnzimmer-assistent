@@ -109,9 +109,9 @@ homeassistant:
   bestaetigung: ton            # nach erfolgreichem Schalten: ton = nur kurzer Ton | sprache = Antwort sprechen
   erlaubte_domains: [light, switch, cover, climate, fan, media_player, scene, script, sensor, binary_sensor]
 
-pv:
+strom:
   modus: schwelle
-  ueberschuss_sensor: sensor.zahler_411_kpl_leistung
+  zaehler_sensor: sensor.zahler_411_kpl_leistung
   vorzeichen: bezug_positiv
   wetter_entity: weather.forecast_home_2
   schwelle_entity: input_number.waesche_schwelle_watt

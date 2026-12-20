@@ -58,7 +58,7 @@ SMARTHOME_HINWEIS = """
 - Das Haus wird über Home Assistant gesteuert. Für Smart-Home-Wünsche nutze zuerst "smarthome_befehl" mit einem klaren deutschen Satz pro Aktion. Meldet Home Assistant einen Fehler oder kennt das Gerät nicht, such es mit "smarthome_geraete" und steuere es mit "smarthome_steuern".
 - "Bluetooth koppeln/pairing" ohne Box heißt: das Gerät als Lautsprecher fürs Handy sichtbar machen (bluetooth_koppeln). Geht es um eine Box, über die DU spielen sollst ("kopple die Box", "verbinde dich mit der Soundcore"), nimm box_neu_koppeln bzw. für bekannte Boxen ausgabe_waehlen.
 - Für die Einkaufsliste nutze immer die einkaufsliste-Werkzeuge (nicht smarthome_befehl). Auch Links (z. B. zum Rezept) dürfen als eigener Eintrag drauf. Beim Vorlesen die Artikel natürlich aufzählen ("Milch, Butter und drei Äpfel"), bei vielen erst die Anzahl nennen.
-- Fragen wie "Kann ich jetzt Wäsche waschen?" beantwortest du mit "pv_ueberschuss_pruefen". Liefert es ein Feld "antwort", sprich diesen Satz im Wesentlichen unverändert; sonst kurz ja/nein, grob wie viel von der Sonne käme, und die nächste gute Zeit. Biete dann an, es per Erinnerung oder (falls schaltbar) per "aktion_planen" vorzumerken.
+- Fragen wie "Kann ich jetzt Wäsche waschen?" beantwortest du mit "strom_ueberschuss_pruefen". Fragen nach dem aktuellen Stromverbrauch oder der Einspeisung ("Wie viel Strom verbrauchen wir gerade?") ebenfalls, dann ohne "geraet". Liefert es ein Feld "antwort", sprich diesen Satz im Wesentlichen unverändert; sonst kurz ja/nein, grob wie viel von der Sonne käme, und die nächste gute Zeit. Biete dann an, es per Erinnerung oder (falls schaltbar) per "aktion_planen" vorzumerken.
 - Zeitversetzte Wünsche ("in 10 Minuten", "um 22 Uhr", "in einer Stunde Licht aus") planst du mit "aktion_planen" – nicht sofort ausführen. Bestätige mit der Zeit ("Okay, in 15 Sekunden geht das Bürolicht an.").
 {bestaetigung}
 - Frag nach, bevor du viele Geräte auf einmal schaltest.
@@ -1251,8 +1251,9 @@ WERKZEUG_GRUPPEN = [
     (re.compile(r"lauter|leiser|lautstärke", re.IGNORECASE), ("lautstaerke_setzen", "musik_steuern")),
     (re.compile(r"musik|lied|song|titel|album|playlist|\bspiel\w*|pause|weiter|nächste|vorherige|zurück|nochmal|"
                 r"stopp|stop\b|\bhör\w*|läuft|mischen", re.IGNORECASE), ("musik_abspielen", "musik_steuern")),
-    (re.compile(r"wäsche|waschmaschine|trockner|spülmaschine|solar|pv\b|überschuss|strom", re.IGNORECASE),
-     ("pv_ueberschuss_pruefen",)),
+    (re.compile(r"wäsche|waschmaschine|trockner|spülmaschine|solar|überschuss|strom|verbrauch|einspeis|\bspeis\w*\b.*\bein\b|watt",
+                re.IGNORECASE),
+     ("strom_ueberschuss_pruefen",)),
     (re.compile(r"bluetooth|koppl|box|lautsprecher|ausgabe|soundcore|kopfhörer", re.IGNORECASE),
      ("bluetooth_koppeln", "bluetooth_geraete", "bluetooth_trennen", "ausgabe_waehlen", "ausgaben_zeigen",
       "box_neu_koppeln")),

@@ -1,7 +1,7 @@
-"""PV-Überschuss: "Kann ich jetzt Wäsche waschen?"
+"""Stromüberschuss: "Kann ich jetzt Wäsche waschen?"
 
 Liest den aktuellen Überschuss aus Home Assistant (Mittelwert der letzten Minuten),
-schätzt mit der Open-Meteo-Einstrahlungsprognose, wie sich die PV-Leistung über die
+schätzt mit der Open-Meteo-Einstrahlungsprognose, wie sich die Erzeugung über die
 Laufzeit des Geräts entwickelt, und gibt eine Empfehlung samt nächster guter Zeit zurück.
 """
 from __future__ import annotations
@@ -17,13 +17,13 @@ PERFORMANCE_RATIO = 0.85  # Verluste Wechselrichter, Temperatur, Verschmutzung
 
 @dataclass
 class Messung:
-    ueberschuss_w: float            # positiv = Strom übrig (Einspeisung), negativ = Netzbezug
-    pv_w: float | None = None       # aktuelle PV-Leistung, wenn bekannt
+    ueberschuss_w: float              # positiv = Strom übrig (Einspeisung), negativ = Netzbezug
+    erzeugung_w: float | None = None  # aktuelle Leistung der eigenen Erzeugung, wenn bekannt
     speicher_prozent: float | None = None
 
 
-def pv_prognose_w(stunden: list[str], einstrahlung: list[list[float]], flaechen: list[dict]) -> dict[str, float]:
-    """Open-Meteo global_tilted_irradiance (W/m², eine Liste je Dachfläche) → erwartete PV-Leistung in W."""
+def erzeugung_prognose_w(stunden: list[str], einstrahlung: list[list[float]], flaechen: list[dict]) -> dict[str, float]:
+    """Open-Meteo global_tilted_irradiance (W/m², eine Liste je Dachfläche) → erwartete Erzeugung in W."""
     ergebnis = {}
     for i, zeit in enumerate(stunden):
         w = 0.0
@@ -50,15 +50,15 @@ def bewerten(messung: Messung, prognose: dict[str, float], jetzt: datetime,
              profil: list[float], sonnenuntergang: datetime | None = None) -> dict:
     """Wie viel vom Strombedarf des Geräts käme von der Sonne, wenn es jetzt startet – und wann es besser wäre.
 
-    prognose: 'YYYY-MM-DDTHH:00' (Ortszeit, Open-Meteo-Stempel) → erwartete PV-Leistung in W.
+    prognose: 'YYYY-MM-DDTHH:00' (Ortszeit, Open-Meteo-Stempel) → erwartete Erzeugung in W.
     profil:   Leistung des Geräts je Viertelstunde in W.
     """
-    pv_jetzt_prognose = _wert_zur_zeit(prognose, jetzt)
-    if messung.pv_w is not None:
-        hausverbrauch = max(0.0, messung.pv_w - messung.ueberschuss_w)
-        korrektur = messung.pv_w / pv_jetzt_prognose if pv_jetzt_prognose > 300 else 1.0
+    erzeugung_jetzt_prognose = _wert_zur_zeit(prognose, jetzt)
+    if messung.erzeugung_w is not None:
+        hausverbrauch = max(0.0, messung.erzeugung_w - messung.ueberschuss_w)
+        korrektur = messung.erzeugung_w / erzeugung_jetzt_prognose if erzeugung_jetzt_prognose > 300 else 1.0
     else:
-        hausverbrauch = max(0.0, pv_jetzt_prognose - messung.ueberschuss_w)
+        hausverbrauch = max(0.0, erzeugung_jetzt_prognose - messung.ueberschuss_w)
         korrektur = 1.0
     korrektur = max(0.3, min(korrektur, 2.0))  # Prognose an die echte Anlage anpassen, begrenzt
 
@@ -101,8 +101,8 @@ def bewerten(messung: Messung, prognose: dict[str, float], jetzt: datetime,
             "nein": "Jetzt lieber nicht, das Gerät liefe größtenteils mit Netzstrom.",
         }[urteil],
     }
-    if messung.pv_w is not None:
-        ergebnis["pv_jetzt_w"] = round(messung.pv_w)
+    if messung.erzeugung_w is not None:
+        ergebnis["erzeugung_jetzt_w"] = round(messung.erzeugung_w)
     if messung.speicher_prozent is not None:
         ergebnis["speicher_prozent"] = round(messung.speicher_prozent)
     if naechste is not None:

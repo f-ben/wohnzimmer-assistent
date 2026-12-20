@@ -209,6 +209,18 @@
   .szvt { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .szvu { font-size: 12px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .szvk.leer { grid-column: 1 / -1; text-align: center; color: var(--leise); font-size: 13px; }
+  /* Werkzeuge */
+  .wzliste { display: grid; gap: 0; }
+  .wz { border-top: 1px solid var(--linie); padding: 12px 0; }
+  .wz:first-child { border-top: 0; padding-top: 2px; }
+  .wz.aus { opacity: .6; }
+  .wzkopf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .wzname { font: 600 14px var(--mono); }
+  .wzbeschr { margin: 6px 0 0; }
+  .wzparam { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--leise); }
+  .wzparam code { font-family: var(--mono); color: var(--text); }
+  .wzfilter { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .wzfilter input[type=text] { flex: 1 1 220px; width: auto; }
 </style>
 </head>
 <body>
@@ -239,6 +251,7 @@
   <nav id="reiter">
     <button data-ziel="uebersicht" class="aktiv">Übersicht</button>
     <button data-ziel="schnellzugriff">Schnellzugriff</button>
+    <button data-ziel="werkzeuge">Werkzeuge</button>
     <button data-ziel="einstellungen">Einstellungen</button>
     <button data-ziel="wlan">WLAN</button>
     <button data-ziel="bluetooth">Bluetooth</button>
@@ -462,6 +475,21 @@
     <div class="meldung" id="szmeldung"></div>
   </section>
 
+  <!-- Werkzeuge -->
+  <section id="werkzeuge">
+    <div class="wzfilter">
+      <input type="text" id="wzsuche" placeholder="Werkzeug suchen …" autocomplete="off">
+      <label class="klein"><input type="checkbox" id="wzalle"> auch abgeschaltete zeigen</label>
+      <span class="klein" id="wzstand">Lade …</span>
+    </div>
+    <div class="klein" style="margin-bottom:14px">Das sind die Werkzeuge, die die KI aufrufen kann – mit der Beschreibung, die das
+      Sprachmodell zu sehen bekommt. <b>schaltet</b> = verändert etwas (Licht, Timer, Liste …),
+      <b>planbar</b> = lässt sich mit <code>aktion_planen</code> zeitversetzt ausführen.
+      Abgeschaltete Werkzeuge fehlen, weil in der Konfiguration etwas nicht eingerichtet ist.</div>
+    <div id="wzbereiche"></div>
+    <div class="meldung" id="wzmeldung"></div>
+  </section>
+
   <!-- WLAN -->
   <section id="wlan">
     <div class="karte">
@@ -627,9 +655,58 @@ document.querySelectorAll("#reiter button").forEach((b) => b.onclick = () => {
   if (reiter === "einstellungen") ladeMusik();
   if (reiter === "schnellzugriff" && szJson() === sz.geladen) ladeSchnellzugriff();   // Ungespeichertes nicht verwerfen
   if (reiter === "wlan") ladeWlan();
+  if (reiter === "werkzeuge") ladeWerkzeuge();
   if (reiter === "bluetooth") { ladeAusgabe(); ladeBt(); }
   if (reiter === "system") { ladeGeraete(); if (!configGeaendert()) ladeConfig(); if (!Object.keys(env.neu).length) ladeEnv(); }
 });
+
+/* ---------- Werkzeuge ---------- */
+let wzDaten = null;
+async function ladeWerkzeuge() {
+  const j = await api("/api/werkzeuge");
+  if (j.fehler) { $("wzstand").textContent = ""; return meldung("wzmeldung", j); }
+  $("wzmeldung").className = "meldung";
+  wzDaten = j; zeigeWerkzeuge();
+}
+function zeigeWerkzeuge() {
+  if (!wzDaten) return;
+  const suche = $("wzsuche").value.trim().toLowerCase(), alle = $("wzalle").checked;
+  const liste = wzDaten.werkzeuge.filter((w) => (alle || w.aktiv) && (!suche ||
+    (w.name + " " + w.beschreibung + " " + w.bereich).toLowerCase().includes(suche)));
+  const aktiv = wzDaten.werkzeuge.filter((w) => w.aktiv).length;
+  $("wzstand").textContent = aktiv + " aktiv, " + (wzDaten.werkzeuge.length - aktiv) + " abgeschaltet · Gehirn: " + wzDaten.gehirn;
+  const ziel = $("wzbereiche"); ziel.replaceChildren();
+  const bereiche = [...new Set(liste.map((w) => w.bereich))];
+  if (!bereiche.length) ziel.append(el("div", { className: "karte klein", textContent: "Kein Werkzeug passt." }));
+  for (const b of bereiche) {
+    const karte = el("div", { className: "karte" }, el("h2", { textContent: b }));
+    const box = el("div", { className: "wzliste" });
+    for (const w of liste.filter((x) => x.bereich === b)) {
+      const kopf = el("div", { className: "wzkopf" }, el("span", { className: "wzname", textContent: w.name }));
+      if (!w.aktiv) kopf.append(el("span", { className: "marke", textContent: "abgeschaltet" }));
+      if (w.schaltet) kopf.append(el("span", { className: "marke gut", textContent: "schaltet" }));
+      if (w.planbar) kopf.append(el("span", { className: "marke gut", textContent: "planbar" }));
+      const eintrag = el("div", { className: "wz" + (w.aktiv ? "" : " aus") }, kopf,
+        el("div", { className: "wzbeschr", textContent: w.beschreibung }));
+      if (w.hinweis) eintrag.append(el("div", { className: "klein", textContent: "Hinweis: " + w.hinweis }));
+      if (!w.aktiv && w.bedingung) eintrag.append(el("div", { className: "klein", textContent: "Braucht: " + w.bedingung }));
+      if (w.parameter.length) {
+        const ul = el("ul", { className: "wzparam" });
+        for (const p of w.parameter) {
+          const teile = [el("code", { textContent: p.name }), " (" + p.typ + (p.pflicht ? ", Pflicht" : "") + ")"];
+          if (p.beschreibung) teile.push(" – " + p.beschreibung);
+          if (p.werte) teile.push(" · Werte: " + p.werte.join(", "));
+          ul.append(el("li", {}, ...teile));
+        }
+        eintrag.append(ul);
+      }
+      box.append(eintrag);
+    }
+    karte.append(box); ziel.append(karte);
+  }
+}
+$("wzsuche").oninput = zeigeWerkzeuge;
+$("wzalle").onchange = zeigeWerkzeuge;
 
 /* ---------- Übersicht ---------- */
 const ZUSTAND = { bereit: "Wartet aufs Wake Word", zuhoeren: "Hört zu …", arbeiten: "Denkt nach / spricht" };
@@ -1178,9 +1255,10 @@ let regler = null;
 const zahlText = (v, r) => r.art === "schalter" ? (v ? "an" : "aus")
   : r.art === "auswahl" ? ((r.optionen.find((o) => o[0] === v) || [v, v])[1])
   : `${String(v).replace(".", ",")}${r.einheit ? " " + r.einheit : ""}`;
+const TEXTFELD = ["adresse", "sensor"];   // Regler, die ein Textfeld sind
 function reglerWert(r) {
   const e = $("r-" + r.schluessel);
-  return r.art === "schalter" ? e.checked : r.art === "auswahl" ? e.value : r.art === "adresse" ? e.value.trim() : Number(e.value);
+  return r.art === "schalter" ? e.checked : r.art === "auswahl" ? e.value : TEXTFELD.includes(r.art) ? e.value.trim() : Number(e.value);
 }
 async function ladeRegler() {
   const j = await api("/api/regler");
@@ -1191,17 +1269,17 @@ async function ladeRegler() {
       let eingabe;
       if (r.art === "schalter") eingabe = el("input", { type: "checkbox", checked: !!r.wert });
       else if (r.art === "auswahl") eingabe = el("select", {}, ...r.optionen.map(([w, t]) => el("option", { value: w, textContent: t, selected: w === r.wert })));
-      else if (r.art === "adresse") eingabe = el("input", { type: "text", value: r.wert, placeholder: r.platzhalter || "",
-                                                           autocapitalize: "off", autocomplete: "off", spellcheck: false });
+      else if (TEXTFELD.includes(r.art)) eingabe = el("input", { type: "text", value: r.wert, placeholder: r.platzhalter || "",
+                                                                 autocapitalize: "off", autocomplete: "off", spellcheck: false });
       else {
         // Liegt ein eigener Wert nicht auf dem Raster, würde der Regler ihn sonst still verschieben
         const raster = Math.abs((r.wert - r.min) / r.schritt - Math.round((r.wert - r.min) / r.schritt)) < 1e-6;
         eingabe = el("input", { type: "range", min: r.min, max: r.max, step: raster ? r.schritt : "any", value: r.wert });
       }
       eingabe.id = "r-" + r.schluessel;
-      const wert = el("span", { className: "wert", textContent: r.art === "adresse" ? "" : zahlText(r.wert, r) });
-      eingabe.addEventListener(["zahl", "adresse"].includes(r.art) ? "input" : "change", () => {
-        if (r.art !== "adresse") wert.textContent = zahlText(reglerWert(r), r);
+      const wert = el("span", { className: "wert", textContent: TEXTFELD.includes(r.art) ? "" : zahlText(r.wert, r) });
+      eingabe.addEventListener(r.art === "zahl" || TEXTFELD.includes(r.art) ? "input" : "change", () => {
+        if (!TEXTFELD.includes(r.art)) wert.textContent = zahlText(reglerWert(r), r);
         zeigeAenderungen();
       });
       const kopf = r.art === "schalter"

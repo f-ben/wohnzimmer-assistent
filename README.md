@@ -87,7 +87,7 @@ Mikrofon ─► Wake Word (openWakeWord, lokal) ─► Aufnahme bis zur Pause (W
 - **Timer, Erinnerungen, zeitversetzte Aktionen** („in 10 Minuten Licht aus“)
 - **Währungen umrechnen** (Europäische Zentralbank), **Wetter** (Open-Meteo, ohne Schlüssel), **Websuche** (eigenes SearXNG im Heimnetz) und **Webseiten lesen**
 - **Einkaufsliste** als To-do-Liste in Home Assistant (damit auch in der Companion-App am Handy)
-- **„Kann ich jetzt Wäsche waschen?“** – PV-Überschuss aus Home Assistant
+- **„Kann ich jetzt Wäsche waschen?“** – Stromüberschuss aus Home Assistant; auch „Wie viel Strom verbrauchen wir gerade?“
 - **Notizen** über den Haushalt, die er sich dauerhaft merkt
 - **Musik vom NAS** – „Spiel Queen“, „nächstes Lied“, „das letzte Lied nochmal“, „lauter“; auch im Reiter „Musik“ der Handy-App
 - **Bluetooth**: Handy koppeln und Musik zuspielen; Ton wahlweise über USB-Lautsprecher oder eine Bluetooth-Box
@@ -100,7 +100,7 @@ Die Android-App (Unterhaltung, Musik, Befehle, Einkaufsliste) spricht direkt mit
 <p align="center">
   <img src="screenshots/app1.png" alt="Unterhaltung: Rezept suchen, Zutaten auf die Einkaufsliste, Bildersuche" width="23%">
   <img src="screenshots/app2.png" alt="Musik vom NAS: Suche, Wiedergabe, Lautstärke" width="23%">
-  <img src="screenshots/app3.png" alt="Befehle: Schnellzugriffe, Status, Ausgabe, Lautstärke, PV-Leistung" width="23%">
+  <img src="screenshots/app3.png" alt="Befehle: Schnellzugriffe, Status, Ausgabe, Lautstärke, Stromverbrauch" width="23%">
   <img src="screenshots/app4.png" alt="Einkaufsliste aus Home Assistant" width="23%">
 </p>
 
@@ -148,7 +148,7 @@ Ausführlich: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 | [docs/KONFIGURATION.md](docs/KONFIGURATION.md) | Alle Abschnitte der `config.yaml` und `.env` erklärt |
 | [docs/FUNKTIONEN.md](docs/FUNKTIONEN.md) | Was man sagen kann, alle Werkzeuge des Gehirns |
 | [docs/GEHIRN_UND_WEBSUCHE.md](docs/GEHIRN_UND_WEBSUCHE.md) | Lokaler Server (empfohlen) vs. Claude, Websuche mit SearXNG, Systemprompt, Aussprache |
-| [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) | Anbindung, Assist, erlaubte Domains, Einkaufsliste, Wäsche/PV |
+| [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) | Anbindung, Assist, erlaubte Domains, Einkaufsliste, Wäsche/Stromüberschuss |
 | [docs/MUSIK.md](docs/MUSIK.md) | Musik vom NAS: einrichten, Sprachbefehle, App, Fehlersuche |
 | [docs/AUDIO_UND_BLUETOOTH.md](docs/AUDIO_UND_BLUETOOTH.md) | ALSA vs. PipeWire, Halbduplex, Bluetooth-Boxen, Handy als Quelle |
 | [docs/SPRACHSERVER.md](docs/SPRACHSERVER.md) | Spracherkennung, Sprachausgabe (Phonon, Parakeet, Vosk) und SearXNG auf einem Server im Heimnetz |
@@ -175,6 +175,7 @@ Ausführlich: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 | `… --geraete` | Audiogeräte auflisten |
 | `… --test-ha` | Home-Assistant-Verbindung, Räume und Assist prüfen |
 | `… --systemprompt` / `… --systemprompt-anlegen` | fertigen Systemprompt zeigen / als `systemprompt.txt` zum Bearbeiten anlegen |
+| `… --werkzeuge` | alle Werkzeuge der KI als JSON (aktive und abgeschaltete; Webinterface → Werkzeuge) |
 | `… --debug` | ausführliches Log |
 | `.venv/bin/python -m assistent.web --passwort` | Passwort fürs Webinterface setzen |
 

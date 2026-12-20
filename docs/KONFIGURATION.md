@@ -190,7 +190,7 @@ Android-App, siehe [ANDROID_APP.md](ANDROID_APP.md). Koppeln im Webinterface unt
 
 `aktiv`, `helligkeit` – LED-Ring der XVF3800 (ohne XVF3800 wirkungslos).
 
-## einkaufsliste, pv, homeassistant
+## einkaufsliste, strom, homeassistant
 
 Siehe [HOME_ASSISTANT.md](HOME_ASSISTANT.md).
 

@@ -43,10 +43,9 @@ data class AssistentZustand(
     val lautstaerke: Int? = null,
     val ausgabe: String? = null,
     val timer: List<TimerInfo> = emptyList(),
-    /** Überschuss (+) bzw. Bezug (−) am Netzzähler in kW; null = nicht eingerichtet oder gerade unbekannt. */
-    @SerialName("pv_kw") val pvKw: Double? = null,
-    /** Sensor, den der Pi für [pvKw] gelesen hat (aus der App oder pv.ueberschuss_sensor). */
-    @SerialName("pv_sensor") val pvSensor: String? = null,
+    /** Bezug (+) bzw. Einspeisung (−) am Netzzähler in kW (Sensor im Webinterface eingestellt); null = nicht eingerichtet
+     *  oder gerade unbekannt. */
+    @SerialName("strom_kw") val stromKw: Double? = null,
     /** Zustand der Geräte auf den Kacheln (nur die erfragten). */
     val geraete: Map<String, GeraetZustand> = emptyMap(),
 )
@@ -154,14 +153,11 @@ class Api(
         post("/api/app/koppeln", json.encodeToString(KoppelAnfrage.serializer(), KoppelAnfrage(code, geraetename)))
             .let { json.decodeFromString(KoppelAntwort.serializer(), it) }
 
-    /** [pvSensor]: anderer Home-Assistant-Sensor für die PV-Kachel (leer = Einstellung auf dem Pi). */
-    suspend fun status(pvSensor: String = "", geraete: List<String> = emptyList()): Status {
-        val teile = listOfNotNull(
-            pvSensor.trim().takeIf { it.isNotEmpty() }?.let { "pv_sensor=" + java.net.URLEncoder.encode(it, "UTF-8") },
-            geraete.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }
-                ?.let { g -> "geraete=" + g.joinToString(",") { java.net.URLEncoder.encode(it.trim(), "UTF-8") } },
-        )
-        val zusatz = if (teile.isEmpty()) "" else "?" + teile.joinToString("&")
+    /** [geraete]: Lichter/Schalter, deren Zustand die Kacheln zeigen. */
+    suspend fun status(geraete: List<String> = emptyList()): Status {
+        val liste = geraete.filter { it.isNotBlank() }
+        val zusatz = if (liste.isEmpty()) ""
+            else "?geraete=" + liste.joinToString(",") { java.net.URLEncoder.encode(it.trim(), "UTF-8") }
         return json.decodeFromString(Status.serializer(), get("/api/app/status$zusatz"))
     }
 

@@ -78,9 +78,6 @@ data class EinstellungenZustand(
     val prueft: Boolean = false,
     val meldung: String? = null,
     val fehler: Boolean = false,
-    val pvPrueft: Boolean = false,
-    val pvMeldung: String? = null,
-    val pvFehler: Boolean = false,
 )
 
 /** „Log anzeigen“ in den Einstellungen: Log des Pi, [suche] filtert auf dem Pi. */
@@ -700,7 +697,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         val api = api() ?: return
         viewModelScope.launch {
             try {
-                val s = api.status(vorlieben.value.pvSensor, _befehle.value.kachelGeraete)
+                val s = api.status(_befehle.value.kachelGeraete)
                 val uhr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.GERMANY).format(java.util.Date())
                 _befehle.update { it.copy(status = s, statusFehler = null, statusUhrzeit = uhr) }
             } catch (e: ApiFehler) {
@@ -973,32 +970,6 @@ class AppModell(app: Application) : AndroidViewModel(app) {
             } catch (e: ApiFehler) {
                 EinstellungenZustand(meldung = fehlerBehandeln(e), fehler = true)
             }
-        }
-    }
-
-    /** Sensor für die PV-Kachel übernehmen und gleich zeigen, was der Pi damit liest. */
-    fun pvSensorUebernehmen(text: String) {
-        val sensor = text.trim().lowercase()
-        if (!BefehleLogik.pvSensorGueltig(sensor)) {
-            _einstellungen.update { it.copy(pvMeldung = "So heißt kein Sensor – z. B. sensor.zahler_411_kpl_leistung.", pvFehler = true) }
-            return
-        }
-        vorliebenAendern(vorlieben.value.copy(pvSensor = sensor))
-        val api = api() ?: return
-        _einstellungen.update { it.copy(pvPrueft = true, pvMeldung = null) }
-        viewModelScope.launch {
-            val (meldung, fehler) = try {
-                val a = api.status(sensor).assistent
-                when {
-                    a == null -> "Gespeichert. Der Assistent läuft gerade nicht – Wert kommt später." to false
-                    a.pvKw == null -> "${a.pvSensor ?: "Kein Sensor"} liefert keinen Wert – Name in Home Assistant prüfen." to true
-                    else -> "PV jetzt: ${BefehleLogik.pv(a.pvKw)} (${a.pvSensor})" to false
-                }
-            } catch (e: ApiFehler) {
-                ("Gespeichert, aber nicht prüfbar: " + fehlerBehandeln(e)) to true
-            }
-            _einstellungen.update { it.copy(pvPrueft = false, pvMeldung = meldung, pvFehler = fehler) }
-            statusLaden()
         }
     }
 

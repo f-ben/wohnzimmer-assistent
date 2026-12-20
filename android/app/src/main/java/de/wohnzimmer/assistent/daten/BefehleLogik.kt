@@ -64,13 +64,10 @@ object BefehleLogik {
         else -> "nicht erreichbar"
     }
 
-    /** Leer (= Pi entscheidet) oder ein Home-Assistant-Sensor wie „sensor.zahler_411_kpl_leistung“. */
-    fun pvSensorGueltig(s: String): Boolean = s.isBlank() || Regex("^sensor\\.[a-z0-9_]{1,100}$").matches(s.trim().lowercase())
-
     fun lautstaerke(p: Int?) = p?.let { "$it %" } ?: "–"
 
-    /** 0.12 → „0,1 kW“, -1.5 → „−1,5 kW“ (Bezug). */
-    fun pv(kw: Double?): String {
+    /** 0.12 → „0,1 kW“ (Bezug), -1.5 → „−1,5 kW“ (Einspeisung). */
+    fun strom(kw: Double?): String {
         kw ?: return "–"
         val text = String.format(DE, "%.1f kW", kotlin.math.abs(kw))
         return if (kw < -0.05) "−$text" else text

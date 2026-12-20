@@ -148,7 +148,7 @@ fun BefehleBildschirm(modell: AppModell) {
     }
 }
 
-/** Grüne Karte aus dem Mockup: Zustand, letzte Antwort im Wohnzimmer, Ausgabe/Lautstärke/PV, laufende Timer. */
+/** Grüne Karte aus dem Mockup: Zustand, letzte Antwort im Wohnzimmer, Ausgabe/Lautstärke/Stromverbrauch, laufende Timer. */
 @Composable
 private fun Statuskarte(status: de.wohnzimmer.assistent.daten.Status?, fehler: String?, offline: Boolean, uhrzeit: String?) {
     val a = status?.assistent
@@ -182,7 +182,7 @@ private fun Statuskarte(status: de.wohnzimmer.assistent.daten.Status?, fehler: S
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Wert("Ausgabe", a?.ausgabe ?: "Standard", Modifier.weight(1f))
             Wert("Lautstärke", BefehleLogik.lautstaerke(a?.lautstaerke), Modifier.weight(1f))
-            Wert("PV", BefehleLogik.pv(a?.pvKw), Modifier.weight(1f))
+            Wert("Stromverbrauch", BefehleLogik.strom(a?.stromKw), Modifier.weight(1f))
         }
         a?.timer?.takeIf { it.isNotEmpty() && !offline }?.let { liste ->   // offline wären die Restzeiten veraltet
             Text(
