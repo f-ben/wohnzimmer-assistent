@@ -394,7 +394,7 @@ class Gehirn(GehirnBasis):
 
     def fragen(self, text: str, bei_text: Callable[[str], None],
                abbruch: threading.Event | None = None, bei_bildern: Callable[[list[dict]], None] | None = None,
-               handy_timer=None) -> str:
+               handy_timer=None, anhang=None) -> str:
         """Schickt die Frage an Claude, streamt Text an bei_text, führt Werkzeuge aus.
 
         Gibt den gesamten gesprochenen Antworttext zurück.
@@ -406,7 +406,7 @@ class Gehirn(GehirnBasis):
             self._frage_jetzt = text
             self._verlauf_vorbereiten()
             self._quittung_beginnen(text)
-            runde: list[dict] = [{"role": "user", "content": text}]
+            runde: list[dict] = [{"role": "user", "content": anhang.anthropic(text) if anhang else text}]
             gesamt = []
 
             for schritt in range(8):
@@ -469,6 +469,8 @@ class Gehirn(GehirnBasis):
 
             # Nur vollständige Runden in den Verlauf übernehmen
             if runde[-1]["role"] == "assistant":
+                if anhang:   # Bilder und Dateitext nicht im Verlauf mitschleppen
+                    runde[0] = {"role": "user", "content": anhang.verlauf(text)}
                 self.runden.append(runde)
             self.letzte_aktivitaet = time.monotonic()
             return "".join(gesamt)
@@ -1584,7 +1586,7 @@ class GehirnLokal(GehirnBasis):
 
     def fragen(self, text: str, bei_text: Callable[[str], None],
                abbruch: threading.Event | None = None, bei_bildern: Callable[[list[dict]], None] | None = None,
-               handy_timer=None) -> str:
+               handy_timer=None, anhang=None) -> str:
         abbruch = abbruch or threading.Event()
         with self._lock:
             self._bei_bildern = bei_bildern
@@ -1616,7 +1618,7 @@ class GehirnLokal(GehirnBasis):
             system = self._system_nachricht(fest)
             zusatz += self._vorab_kurs(text) or self._vorab_suche(text)
             self._quittung_beginnen(text)
-            runde: list[dict] = [{"role": "user", "content": text + zusatz}]
+            runde: list[dict] = [{"role": "user", "content": anhang.openai(text + zusatz) if anhang else text + zusatz}]
             gesamt: list[str] = []
             gewaehlt = False
             ausgefuehrt: set[str] = set()   # Kompaktmodus: schon gelaufene Aufrufe (Name + Argumente)
@@ -1762,7 +1764,8 @@ class GehirnLokal(GehirnBasis):
                     if m["role"] == "assistant" and isinstance(m.get("content"), str):
                         m["content"] = platzhalter_fuellen(m["content"], runde)
             if runde[-1]["role"] == "assistant":
-                runde[0] = {"role": "user", "content": text}  # Kontext und Suchtreffer nicht mitschleppen
+                # Kontext, Suchtreffer, Bilder und Dateitext nicht mitschleppen
+                runde[0] = {"role": "user", "content": anhang.verlauf(text) if anhang else text}
                 self.runden.append(runde)
             self.letzte_aktivitaet = time.monotonic()
             return gefuellt

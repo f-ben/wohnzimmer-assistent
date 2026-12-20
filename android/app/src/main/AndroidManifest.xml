@@ -69,6 +69,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Anhänge in der Unterhaltung: „Öffnen mit …“ und Teilen reichen die Kopie per Link an andere Apps -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.anhaenge"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Schnellzugriff auf dem Startbildschirm: Kacheln aus „Befehle“ als Liste bzw. als Kacheln -->
         <receiver
             android:name=".widget.SchnellzugriffListeEmpfaenger"

@@ -29,9 +29,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -84,6 +88,8 @@ fun UnterhaltungBildschirm(modell: AppModell) {
     val vorlieben by modell.vorlieben.collectAsStateWithLifecycle()
     val netz by modell.netz.collectAsStateWithLifecycle()
     val offline = netz.offline
+    val anhaenge by modell.anhaenge.collectAsStateWithLifecycle()
+    val dateiWahl = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { modell.anhaengeHinzufuegen(it) }
     var eingabe by rememberSaveable { mutableStateOf("") }
     val liste = rememberLazyListState()
     val mikro = mitMikrofon { modell.zuhoeren(Ziel.FRAGE) }
@@ -122,7 +128,7 @@ fun UnterhaltungBildschirm(modell: AppModell) {
     val balkenFarbe = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
 
     fun senden() {
-        if (eingabe.isNotBlank() && !z.antwortLaeuft) {
+        if ((eingabe.isNotBlank() || anhaenge.isNotEmpty()) && !z.antwortLaeuft && !offline) {
             modell.fragen(eingabe)
             eingabe = ""
         }
@@ -170,7 +176,7 @@ fun UnterhaltungBildschirm(modell: AppModell) {
                             )
                         } else Modifier,
                     ),
-                ) { Blase(n) }
+                ) { Blase(n, modell) }
             }
             if (offline) {
                 item(key = "offline") {
@@ -194,6 +200,7 @@ fun UnterhaltungBildschirm(modell: AppModell) {
 
         // ---- Eingabe wie im Mockup
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp)) {
+            if (anhaenge.isNotEmpty()) AnhangVorschau(anhaenge, modell.anhangSpeicher, modell::anhangEntfernen, Modifier.fillMaxWidth().padding(bottom = 6.dp))
             // Unten bündig: wächst das Feld mit langem Text in die Höhe, bleibt der Knopf neben der letzten Zeile
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val anzeige = when {
@@ -205,9 +212,11 @@ fun UnterhaltungBildschirm(modell: AppModell) {
                     Modifier.weight(1f).padding(bottom = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                         .background(if (offline) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceContainerLow)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
-                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                        .padding(start = 18.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
+                  // Text und Plus nebeneinander: Der Text endet vor dem Plus (bricht um), das Plus bleibt neben der letzten Zeile
+                  Row(verticalAlignment = Alignment.Bottom) {
                     BasicTextField(
                         value = anzeige,
                         onValueChange = {
@@ -224,17 +233,27 @@ fun UnterhaltungBildschirm(modell: AppModell) {
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { senden() }),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                         decorationBox = { feld ->
                             if (anzeige.isEmpty()) Text(if (offline) "Offline – nicht verfügbar" else "Frag etwas …", fontSize = 14.5.sp, color = MaterialTheme.colorScheme.outline)
                             feld()
                         },
                     )
+                    val plusAus = z.hoert || offline || z.antwortLaeuft
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).clickable(enabled = !plusAus, onClickLabel = "Anhang hinzufügen") { dateiWahl.launch(arrayOf("*/*")) }
+                            .semantics { contentDescription = "Anhang hinzufügen" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(22.dp),
+                            tint = if (anhaenge.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (plusAus) 0.4f else 1f))
+                    }
+                  }
                 }
                 val knopf: Triple<Int, String, () -> Unit> = when {
                     z.antwortLaeuft -> Triple(R.drawable.ic_stopp, "Antwort abbrechen", modell::antwortAbbrechen)
                     z.hoert -> Triple(R.drawable.ic_mikro, "Fertig gesprochen", modell::zuhoerenBeenden)
-                    eingabe.isNotBlank() -> Triple(R.drawable.ic_senden, "Senden", ::senden)
+                    eingabe.isNotBlank() || anhaenge.isNotEmpty() -> Triple(R.drawable.ic_senden, "Senden", ::senden)
                     else -> Triple(R.drawable.ic_mikro, "Sprechen", mikro)
                 }
                 MikroKnopf(knopf.first, knopf.second, hoert = z.hoert, aus = offline && !z.antwortLaeuft, onKlick = knopf.third)
@@ -261,10 +280,31 @@ private fun MikroKnopf(symbol: Int, beschreibung: String, hoert: Boolean, aus: B
 }
 
 @Composable
-private fun Blase(n: Nachricht) {
+private fun Blase(n: Nachricht, modell: AppModell) {
     val maxBreite = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (n.vonMir) Arrangement.End else Arrangement.Start) {
-        if (n.vonMir) {
+        if (n.vonMir && n.anhaenge.isNotEmpty()) {
+            // Meine Nachricht mit Dateien: Fotos und Kacheln, darunter der Text; Antippen öffnet die Kopie
+            val context = LocalContext.current
+            // Der Speicher kann inzwischen geleert sein („Speicher freigeben“): dann neu bestimmen, was noch da ist
+            val fotos = remember(n.anhaenge, modell.anhangBytes.collectAsStateWithLifecycle().value) { anhangBilder(n.anhaenge, modell.anhangSpeicher) }
+            var offen by remember { mutableStateOf<Int?>(null) }
+            Column(
+                Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.78f).dp).fillMaxWidth(if (n.anhaenge.size > 1) 0.78f else 0.6f)
+                    .clip(RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp))
+                    .background(MaterialTheme.colorScheme.primary).padding(6.dp),
+            ) {
+                AnhangBlock(n.anhaenge, modell.anhangSpeicher, onOeffnen = { a ->
+                    if (a.istBild) offen = n.anhaenge.filter { it.istBild && modell.anhangSpeicher.vorhanden(it) }.indexOf(a).takeIf { it >= 0 }
+                    else if (!anhangOeffnen(context, modell.anhangSpeicher, a)) modell.hinweisUnterhaltung("Keine App zum Öffnen von „${a.name}“ gefunden.")
+                })
+                if (n.text.isNotBlank()) Text(
+                    mitLinks(n.text, MaterialTheme.colorScheme.onPrimary), Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                    color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp, lineHeight = 19.sp,
+                )
+            }
+            offen?.let { BildVollbild(fotos, it) { offen = null } }
+        } else if (n.vonMir) {
             // Links in Nachrichten (z. B. das Rezept) öffnen den Browser
             Text(
                 mitLinks(n.text, MaterialTheme.colorScheme.onPrimary),

@@ -131,6 +131,8 @@ private data class FrageAnfrage(
     val kachel: Boolean = false,
     /** Laufende Timer des Handys – dann stellt der Pi Timer hier statt im Wohnzimmer (null = wie bisher). */
     @SerialName("handy_timer") val handyTimer: List<TimerAnPi>? = null,
+    /** Dateien zur Frage (Base64); fehlt = wie bisher. */
+    val anhaenge: List<AnhangDaten>? = null,
 )
 
 @Serializable
@@ -183,9 +185,13 @@ class Api(
      */
     /** [kachel]: von einer Schnellbefehl-Taste – der Pi sagt der KI dann, dass sie keine Rückfragen stellen darf. */
     /** [handyTimer]: laufende Timer des Handys – dann kommen Timer als [FrageEreignis.Timer] zurück. */
-    fun fragen(text: String, laut: Boolean, kachel: Boolean = false, handyTimer: List<TimerAnPi>? = null): Flow<FrageEreignis> = callbackFlow {
-        val koerper = json.encodeToString(FrageAnfrage.serializer(), FrageAnfrage(text, laut, kachel, handyTimer))
-        val call = client.newBuilder().readTimeout(FRAGE_TIMEOUT_S, TimeUnit.SECONDS).build()
+    /** [anhaenge]: Dateien zur Frage; der Pi liest sie und gibt sie dem Modell mit. */
+    fun fragen(
+        text: String, laut: Boolean, kachel: Boolean = false, handyTimer: List<TimerAnPi>? = null,
+        anhaenge: List<AnhangDaten>? = null,
+    ): Flow<FrageEreignis> = callbackFlow {
+        val koerper = json.encodeToString(FrageAnfrage.serializer(), FrageAnfrage(text, laut, kachel, handyTimer, anhaenge?.takeIf { it.isNotEmpty() }))
+        val call = client.newBuilder().readTimeout(FRAGE_TIMEOUT_S, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build()   // Anhänge: bis 12 MB hochladen
             .newCall(anfrage("/api/app/fragen").post(koerper.toRequestBody(JSON_TYP)).build())
         launch(Dispatchers.IO) {
             try {

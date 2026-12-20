@@ -11,6 +11,7 @@ pyyaml>=6.0
 python-dotenv>=1.0
 pyusb>=1.2
 ddgs>=9.0          # Websuche über DuckDuckGo für das lokale Gehirn
+pypdf>=4.0        # PDF-Anhänge der App als Text lesen (reines Python, wird nur bei einem PDF geladen)
 tinytag>=2.0       # Tags der Musik vom NAS lesen (reines Python, MIT); abgespielt wird mit mpv (apt)
 # openWakeWord wird von install.sh mit --no-deps installiert (seine tflite-Abhängigkeit
 # gibt es für aktuelles Python auf dem Pi nicht; wir nutzen ONNX). Dafür braucht es:

@@ -143,7 +143,8 @@ fun BildVollbild(bilder: List<Bild>, start: Int, onZu: () -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 16.dp)) {
                     if (b.titel.isNotBlank()) Text(b.titel, color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Eigene Anhänge (Datei auf dem Handy) haben keine Quelle im Netz
+                    if (!b.bild.startsWith("file:")) Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (b.quelle.isNotBlank()) Text(b.quelle + " · ", color = Color.White.copy(alpha = 0.7f), fontSize = 12.5.sp)
                         Row(Modifier.clip(RoundedCornerShape(6.dp)).clickable { oeffnen(context, b.seite.ifBlank { b.bild }) }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -214,6 +215,14 @@ private fun oeffnen(context: Context, adresse: String) {
 }
 
 private fun teilen(context: Context, b: Bild) {
+    if (b.bild.startsWith("file:")) {      // Anhang: die Datei selbst teilen
+        val datei = java.io.File(Uri.parse(b.bild).path.orEmpty())
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.anhaenge", datei)
+        val senden = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(senden, "Bild teilen").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return
+    }
     val text = listOf(b.titel, b.seite.ifBlank { b.bild }).filter { it.isNotBlank() }.joinToString("\n")
     val senden = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     context.startActivity(Intent.createChooser(senden, "Bild teilen").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -37,13 +37,16 @@ class FakeGehirn:
     def __init__(self, stuecke=("Morgen ", "bewölkt, ", "4 bis 9 Grad."), fehler=None):
         self.stuecke, self.fehler = list(stuecke), fehler
         self.fragen_gestellt = []
+        self.anhaenge = []
         self.abgebrochen = False
 
     def gedaechtnis(self):
         return {"runden": len(self.fragen_gestellt), "rest_s": 300}
 
-    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None):
+    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, anhang=None):
         self.fragen_gestellt.append(text)
+        if anhang is not None:
+            self.anhaenge.append(anhang)
         if self.fehler:
             raise self.fehler
         gesendet = []

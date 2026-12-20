@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.wohnzimmer.assistent.AppModell
+import de.wohnzimmer.assistent.daten.AnhangLogik
 import de.wohnzimmer.assistent.daten.Verbindung
 
 @Composable
@@ -58,6 +59,8 @@ fun EinstellungenBildschirm(verbindung: Verbindung, modell: AppModell) {
     val wgErlauben = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { modell.wgAktualisieren() }
     LaunchedEffect(Unit) { modell.wgAktualisieren() }
     var fragen by remember { mutableStateOf(false) }
+    val anhangBytes by modell.anhangBytes.collectAsStateWithLifecycle()
+    var freigeben by remember { mutableStateOf(false) }
     var logOffen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -88,6 +91,15 @@ fun EinstellungenBildschirm(verbindung: Verbindung, modell: AppModell) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = vorlieben.nacht, onCheckedChange = { modell.vorliebenAendern(vorlieben.copy(nacht = it)) })
+            }
+        }
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Anhänge", style = MaterialTheme.typography.titleMedium)
+                Wert("Belegter Speicher", AnhangLogik.groesse(anhangBytes))
+                Text("Kopien der Dateien, die du mit Nachrichten geschickt hast – damit sie sich im Verlauf öffnen lassen.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { freigeben = true }, enabled = anhangBytes > 0) { Text("Speicher freigeben") }
             }
         }
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -207,6 +219,16 @@ fun EinstellungenBildschirm(verbindung: Verbindung, modell: AppModell) {
     }
 
     if (logOffen) LogDialog(modell) { logOffen = false }
+
+    if (freigeben) {
+        AlertDialog(
+            onDismissRequest = { freigeben = false },
+            title = { Text("Speicher freigeben?") },
+            text = { Text("Die Kopien aller Anhänge (${AnhangLogik.groesse(anhangBytes)}) werden gelöscht. Im Verlauf bleiben die Nachrichten, die Anhänge lassen sich dann aber nicht mehr öffnen.") },
+            confirmButton = { TextButton(onClick = { freigeben = false; modell.anhangSpeicherFreigeben() }) { Text("Löschen") } },
+            dismissButton = { TextButton(onClick = { freigeben = false }) { Text("Abbrechen") } },
+        )
+    }
 
     if (fragen) {
         AlertDialog(

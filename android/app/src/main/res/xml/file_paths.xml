@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nur die Kopien der Anhänge (filesDir/anhaenge): Damit öffnet „Öffnen mit …“ die Datei in einer anderen App. -->
+<paths>
+    <files-path name="anhaenge" path="anhaenge/" />
+</paths>

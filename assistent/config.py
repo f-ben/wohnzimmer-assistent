@@ -164,6 +164,9 @@ STANDARD: dict = {
     "app": {
         # Android-App (docs/ANDROID_APP.md). Koppeln im Webinterface unter System → Handy-App.
         "adresse": "",                     # leer = die Adresse, über die das Webinterface geöffnet wurde
+        # Anhänge in der App: Bilder gehen als Bild ans Modell – es muss Bilder verstehen (sonst false: dann sieht das
+        # Modell nur, dass ein Bild dabei war). Textdateien, PDF, Word und Excel werden immer als Text gelesen.
+        "anhaenge_bilder": True,
         # Schnellbefehle: gespeicherte Sätze, die die App beim Antippen an den Assistenten schickt (die KI stellt
         # dabei keine Rückfragen). Mit entity: light.… / switch.… schaltet die Kachel direkt um, ohne KI:
         # an → aus, aus → an mit der zuletzt eingestellten Helligkeit; die Kachel zeigt „an · 60 %“ / „aus“.

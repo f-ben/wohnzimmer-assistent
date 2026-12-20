@@ -296,6 +296,21 @@ zwei Finger oder Doppeltippen zum Zoomen (gezoomt verschiebt Wischen das Bild), 
 (Browser) und eine Leiste mit allen Bildern, oben Teilen. Geladen wird mit Coil direkt aus dem Netz (die Bildseiten
 sehen dabei die Adresse des Handys, wie beim Surfen). Die Bilder bleiben im Verlauf, bis „Neue Unterhaltung“.
 
+**Anhänge** (`ui/Anhaenge.kt`, `daten/AnhangLogik.kt`, `daten/AnhangSpeicher.kt`, Mockup:
+[android/mockup_anhaenge.png](android/mockup_anhaenge.png)): Das **Plus** im Eingabefeld öffnet die Dateiauswahl des
+Handys (mehrere Dateien). Das Feld lässt rechts Platz für das Plus – langer Text bricht davor um, das Plus bleibt neben
+der letzten Zeile. Über dem Feld erscheint ein Streifen mit Mini-Vorschauen: Bilder als Foto, alles andere als Kachel mit
+der Endung (`.PDF`); **Antippen entfernt** den Anhang. Gesendet wird auch ohne Text (Pfeil statt Mikrofon). Die Dateien
+gehen als Base64 mit der Frage an den Pi (`anhaenge`, siehe [API.md](API.md#anhänge)), der sie liest und dem Modell
+gibt. Höchstens 8 Dateien, je 6 MB, zusammen 12 MB (`AnhangLogik.pruefen`).
+Beim Auswählen kopiert die App jede Datei in `filesDir/anhaenge/` (Bilder auf 1600 px verkleinert, nach EXIF gedreht, als
+JPEG): Vorschau, Upload und Verlauf brauchen so das Original nicht mehr, das ein Handy ohnehin nicht dauerhaft
+bereithält (`content://`-Adressen verfallen). In meiner Blase stehen die Fotos groß und die Dateien als Kachel;
+Antippen öffnet ein Bild im Vollbild (`BildVollbild`, ohne „Quelle öffnen“) und andere Dateien mit der passenden App
+(„Öffnen mit …“, `FileProvider`). **Einstellungen → Anhänge** zeigt die Größe des Ordners; **„Speicher freigeben“**
+löscht (nach Rückfrage) alle Kopien – im Verlauf bleiben die Kacheln, lassen sich aber nicht mehr öffnen. „Neue
+Unterhaltung“ räumt ebenfalls auf; beim Start fliegen Kopien raus, die zu keiner Nachricht gehören.
+
 **Einstellungen:** „Antwort auch auf dem Gerät im Raum ausgeben“ (früher Schalter über dem Eingabefeld) steht jetzt
 in der Karte „Spracheingabe“ – gilt für Fragen, Kacheln und Widgets.
 

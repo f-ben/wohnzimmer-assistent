@@ -13,6 +13,8 @@ data class Nachricht(
     val abgebrochen: Boolean = false,
     /** Bilder zur Antwort (Bildersuche), unter dem Text. */
     val bilder: List<Bild> = emptyList(),
+    /** Dateien, die ich mit der Frage geschickt habe (in meiner Blase). */
+    val anhaenge: List<Anhang> = emptyList(),
 )
 
 /**
@@ -42,9 +44,9 @@ object UnterhaltungLogik {
         return if (eingetippt) neu.replace("\n", "") to true else neu.replace('\n', ' ') to false
     }
 
-    fun frage(z: UnterhaltungZustand, text: String) = z.copy(
+    fun frage(z: UnterhaltungZustand, text: String, anhaenge: List<Anhang> = emptyList()) = z.copy(
         nachrichten = z.nachrichten +
-            Nachricht(z.naechsteId, vonMir = true, text = text) +
+            Nachricht(z.naechsteId, vonMir = true, text = text, anhaenge = anhaenge) +
             Nachricht(z.naechsteId + 1, vonMir = false, text = "", laeuft = true),
         naechsteId = z.naechsteId + 2,
         hinweis = null,
@@ -133,3 +135,6 @@ object UnterhaltungLogik {
         return ab
     }
 }
+
+/** Alle Dateinamen im Verlauf – was davon nicht dabei ist, darf aus dem Anhang-Ordner weg. */
+fun UnterhaltungZustand.anhangDateien(): Set<String> = nachrichten.flatMap { n -> n.anhaenge.map { it.datei } }.toSet()

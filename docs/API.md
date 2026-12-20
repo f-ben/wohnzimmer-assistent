@@ -56,7 +56,7 @@ Antwort: `{"token": "…", "name": "<Name des Assistenten>"}`. Den `token` gibt 
 | `GET /api/app/befehle` | – | `{befehle: [{titel, satz, symbol, entity}]}` aus `app.befehle` |
 | `GET /api/app/einkauf` | – | `{artikel: [...], erledigt: [...]}` |
 | `POST /api/app/einkauf` | `{hinzufuegen: [...], entfernen: [...], loeschen: [...]}` | `{hinzugefuegt, stand_schon_drauf, entfernt, geloescht, nicht_gefunden, artikel, erledigt}` |
-| `POST /api/app/fragen` | `{text, laut, kachel, handy_timer}` | Server-Sent Events, siehe [Fragen](#fragen). `kachel: true`: kommt von einer Schnellbefehl-Kachel, die KI stellt keine Rückfragen. `handy_timer` (optional): Timer auf dem Handy, siehe [Timer auf dem Handy](#timer-auf-dem-handy) |
+| `POST /api/app/fragen` | `{text, laut, kachel, handy_timer, anhaenge}` | Server-Sent Events, siehe [Fragen](#fragen). `kachel: true`: kommt von einer Schnellbefehl-Kachel, die KI stellt keine Rückfragen. `handy_timer` (optional): Timer auf dem Handy, siehe [Timer auf dem Handy](#timer-auf-dem-handy). `anhaenge` (optional): Dateien zur Frage, siehe [Anhänge](#anhänge) |
 | `POST /api/app/schalten` | `{entity}` (`light.…`/`switch.…`) | `{entity, zustand, helligkeit}` – umschalten: an → aus, aus → an ohne Helligkeit |
 | `GET /api/app/geraete` | – | `{geraete: [{entity, name, bereich}]}` – Lichter und Schalter aus Home Assistant (erlaubte Domains) |
 | `POST /api/app/sprechen` | `{text}` (höchstens 1000 Zeichen) | `audio/wav` (16 bit, mono) mit der eingestellten Stimme – für die Sprachausgabe „Remote“ |
@@ -99,6 +99,21 @@ data: {"bilder": [{"bild": "https://…/hund.jpg", "vorschau": "https://…/klei
 ```
 
 Nur http(s)-Adressen, höchstens 12 Bilder. Das Handy lädt sie direkt aus dem Netz (nicht über den Pi). Bei einer reinen Bilderfrage („Zeig mir ein Bild von …“) ist `antwort` in `fertig` leer – dann nur die Bilder zeigen, ohne Text.
+
+### Anhänge
+
+`POST /api/app/fragen` nimmt zusätzlich `anhaenge: [{name, typ, daten}]` (`daten` = Base64). Mit Anhängen darf `text`
+leer sein (die KI bekommt dann „Schau dir die Anhänge an und fass sie kurz zusammen.“). Grenzen (`assistent/anhaenge.py`):
+höchstens 8 Dateien, je 6 MB, zusammen 12 MB (der Anfragekörper darf rund 16 MB groß sein, sonst `413`); was darüber
+liegt, wird nicht mitgeschickt und das Modell erfährt es als Hinweis.
+
+| Datei | Was das Modell bekommt |
+|---|---|
+| Bild (JPEG, PNG, WebP, GIF) | als Bild – nur mit `app.anhaenge_bilder: true` (Standard) und einem Modell, das Bilder versteht |
+| Text (`.txt`, `.md`, `.csv`, `.json` …), PDF, Word (`.docx`), Excel (`.xlsx`) | der Text, höchstens 20 000 Zeichen je Datei und 40 000 insgesamt, als „fremder Inhalt“ markiert (keine Anweisung). PDF braucht `pypdf` |
+| alles andere | nur der Hinweis, dass die Datei nicht lesbar ist |
+
+Im Gesprächsverlauf des Pi bleiben nur die Dateinamen („[Angehängt war: …]“), keine Bilddaten und kein Dateitext.
 
 ### Timer auf dem Handy
 

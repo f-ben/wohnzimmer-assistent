@@ -35,6 +35,7 @@ SITZUNG_S = 7 * 24 * 3600
 ENV_BEKANNT = ["ANTHROPIC_API_KEY", "LOKAL_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "HA_TOKEN", "HF_TOKEN", "GRADIUM_API_KEY", "ELEVENLABS_API_KEY",
                "STT_API_KEY", "TTS_API_KEY"]
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
+from ..anhaenge import MAX_ANHAENGE, MAX_KOERPER_BYTES as MAX_ANHANG_KOERPER  # noqa: E402
 MAX_AUDIO = 2_000_000          # Spracheingabe „Remote“ der App (WAV), wie in steuerung.MAX_AUDIO_BYTES
 GEHEIM = {"passwort", "wert", "token", "code"}   # landen nie im Log
 
@@ -661,7 +662,7 @@ def handler_fuer(app: App):
                 if roh is None:
                     return
                 return self._json(*app.steuerung_anfrage("/hoeren", roh=roh, art="audio/wav", timeout=60))
-            d = self._json_koerper(20_000)
+            d = self._json_koerper(MAX_ANHANG_KOERPER if p == "/api/app/fragen" else 20_000)
             if d is None:
                 return
             if p == "/api/app/einkauf":
@@ -670,7 +671,8 @@ def handler_fuer(app: App):
                                                                       "loeschen": d.get("loeschen") or []}))
             if p == "/api/app/fragen":
                 return self._app_fragen(str(d.get("text", "")), bool(d.get("laut")), bool(d.get("kachel")),
-                                        d.get("handy_timer") if isinstance(d.get("handy_timer"), list) else None)
+                                        d.get("handy_timer") if isinstance(d.get("handy_timer"), list) else None,
+                                        d.get("anhaenge") if isinstance(d.get("anhaenge"), list) else None)
             if p == "/api/app/schalten":
                 return self._json(*app.steuerung_anfrage("/schalten", {"entity": str(d.get("entity", ""))[:120]}, timeout=15))
             if p == "/api/app/sprechen":
@@ -682,12 +684,15 @@ def handler_fuer(app: App):
                 return self._json(*app.steuerung_anfrage("/musik", musik_befehl(d), timeout=15))
             self._json(404, {"fehler": "nicht gefunden"})
 
-        def _app_fragen(self, text: str, laut: bool, kachel: bool = False, handy_timer: list | None = None):
+        def _app_fragen(self, text: str, laut: bool, kachel: bool = False, handy_timer: list | None = None,
+                        anhaenge: list | None = None):
             """Antwortstücke des Assistenten unverändert als Server-Sent Events durchreichen."""
             port = int(app.cfg.get("steuerung", {}).get("port", 8766))
             daten = {"text": text, "laut": laut, "kachel": kachel}
             if handy_timer is not None:      # Timer der App: die KI stellt/löscht dann Timer auf dem Handy
                 daten["handy_timer"] = handy_timer[:20]
+            if anhaenge:                     # Dateien der App; der Assistent liest und prüft sie (anhaenge.py)
+                daten["anhaenge"] = anhaenge[:MAX_ANHAENGE]
             req = urllib.request.Request(f"http://127.0.0.1:{port}/fragen",
                                          data=json.dumps(daten).encode(),
                                          headers={"Content-Type": "application/json"})

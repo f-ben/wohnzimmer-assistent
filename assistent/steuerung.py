@@ -44,6 +44,7 @@ VERBINDUNG_WEG = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError,
 MAX_JSON_BYTES = 10_000
 MAX_AUDIO_BYTES = 2_000_000     # gut 60 s WAV mit 16 kHz/16 bit; die App nimmt höchstens 30 s auf
 MAX_FRAGE_ZEICHEN = 1000
+from .anhaenge import MAX_KOERPER_BYTES  # noqa: E402  (Größe der Frage mit Anhängen)
 MAX_ARTIKEL = 50
 # Lang genug für Links (Rezepte, Produkte): Wird beim Abhaken gekürzt, passt der Eintrag nicht mehr und bleibt stehen
 MAX_ARTIKEL_LAENGE = 2000
@@ -274,12 +275,13 @@ def _fehlertext(a, e: Exception) -> str:
 
 
 def fragen(a, text: str, laut: bool, senden: Callable[[str, dict], None], kachel: bool = False,
-           handy_timer: list | None = None) -> None:
+           handy_timer: list | None = None, anhaenge: list | None = None) -> None:
     """Frage aus der App beantworten; senden(ereignis, daten) liefert Stücke an die App.
 
     Legt die App auf (senden wirft VERBINDUNG_WEG), bricht das Gehirn ab wie bei „Stopp“.
     handy_timer: die laufenden Timer der App – dann stellen und löschen die Timer-Werkzeuge Timer auf dem Handy
-    (Ereignis „timer“) statt im Wohnzimmer. None: wie bisher auf dem Pi (ältere App, „Antwort im Wohnzimmer“)."""
+    (Ereignis „timer“) statt im Wohnzimmer. None: wie bisher auf dem Pi (ältere App, „Antwort im Wohnzimmer“).
+    anhaenge: Dateien der App ({"name", "typ", "daten": Base64}), siehe anhaenge.py."""
     abbruch = threading.Event()
     splitter = None
     if laut:
@@ -315,7 +317,15 @@ def fragen(a, text: str, laut: bool, senden: Callable[[str, dict], None], kachel
         klingeln = int((a.cfg.get("timer") or {}).get("klingeldauer_s", 600) or 0)
         zusatz["handy_timer"] = HandyTimer(handy_timer, klingeln, lambda d: schicken("timer", d),
                                            getattr(a.werkzeuge, "zone", None))
-    log.info("App: %s", text)
+    if anhaenge:
+        from .anhaenge import STANDARD_FRAGE, vorbereiten
+
+        anhang = vorbereiten(anhaenge, bilder_erlaubt=bool((a.cfg.get("app") or {}).get("anhaenge_bilder", True)))
+        zusatz["anhang"] = anhang
+        text = text or STANDARD_FRAGE
+        log.info("App: %s (Anhänge: %s)", text, ", ".join(anhang.namen) or "keine lesbar")
+    else:
+        log.info("App: %s", text)
     try:
         antwort = app_gehirn(a).fragen(text + (KACHEL_HINWEIS if kachel else ""), bei_text, abbruch,
                                        bei_bildern=bei_bildern, **zusatz).strip()
@@ -539,7 +549,12 @@ def steuerung_starten(assistent, port: int) -> RuhigerServer:
         def do_POST(self):
             if self.path == "/hoeren":
                 return self._hoeren()
-            laenge = min(int(self.headers.get("Content-Length") or 0), MAX_JSON_BYTES)
+            laenge = int(self.headers.get("Content-Length") or 0)
+            if self.path == "/fragen":      # mit Anhängen deutlich größer als alles andere
+                if laenge > MAX_KOERPER_BYTES:
+                    return self._antwort(413, {"fehler": "Anhänge zu groß"})
+            else:
+                laenge = min(laenge, MAX_JSON_BYTES)
             try:
                 daten = json.loads(self.rfile.read(laenge) or b"{}")
             except ValueError:
@@ -554,7 +569,8 @@ def steuerung_starten(assistent, port: int) -> RuhigerServer:
                 return self._antwort(200, {"ok": True})
             if self.path == "/fragen":
                 text = str(daten.get("text", "")).strip()[:MAX_FRAGE_ZEICHEN]
-                if not text:
+                anhaenge = daten.get("anhaenge") if isinstance(daten.get("anhaenge"), list) else None
+                if not text and not anhaenge:
                     return self._antwort(400, {"fehler": "text fehlt"})
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -563,7 +579,7 @@ def steuerung_starten(assistent, port: int) -> RuhigerServer:
                 from .timerliste import handy_timer_lesen
 
                 return fragen(assistent, text, bool(daten.get("laut")), self._sse, kachel=bool(daten.get("kachel")),
-                              handy_timer=handy_timer_lesen(daten.get("handy_timer")))
+                              handy_timer=handy_timer_lesen(daten.get("handy_timer")), anhaenge=anhaenge)
             if self.path == "/schalten":
                 try:
                     return self._antwort(200, umschalten(assistent.werkzeuge, str(daten.get("entity", ""))))

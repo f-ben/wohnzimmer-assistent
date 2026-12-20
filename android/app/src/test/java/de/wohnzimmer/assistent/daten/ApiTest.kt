@@ -143,6 +143,17 @@ class ApiTest {
     }
 
     @Test
+    fun frageSchicktAnhaengeAlsBase64NurWennVorhanden() = runBlocking {
+        streamWeiter.countDown()
+        Api(adresse, "k").fragen("Was ist das?", false, anhaenge = listOf(AnhangDaten("p.jpg", "image/jpeg", "QUJD"))).toList()
+        assertTrue(anfragen.last().third.contains(""""anhaenge":[{"name":"p.jpg","typ":"image/jpeg","daten":"QUJD"}]"""))
+        Api(adresse, "k").fragen("Hallo", false, anhaenge = emptyList()).toList()
+        assertTrue(!anfragen.last().third.contains("anhaenge"))
+        Api(adresse, "k").fragen("Hallo", false).toList()
+        assertTrue(!anfragen.last().third.contains("anhaenge"))
+    }
+
+    @Test
     fun kachelAusDemWidgetAusfuehren() = runBlocking {
         streamWeiter.countDown()
         val e = KachelAusfuehrung.ausfuehren(Api(adresse, "k"), Befehl("Uhrzeit", "Wie spät ist es?"), laut = false)

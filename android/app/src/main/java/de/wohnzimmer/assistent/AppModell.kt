@@ -1,6 +1,7 @@
 package de.wohnzimmer.assistent
 
 import android.app.Application
+import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -25,7 +26,11 @@ import de.wohnzimmer.assistent.daten.EinkaufLogik
 import de.wohnzimmer.assistent.daten.EinkaufZustand
 import de.wohnzimmer.assistent.daten.Kopplungslink
 import de.wohnzimmer.assistent.daten.FrageEreignis
+import de.wohnzimmer.assistent.daten.Anhang
+import de.wohnzimmer.assistent.daten.AnhangFehler
+import de.wohnzimmer.assistent.daten.AnhangSpeicher
 import de.wohnzimmer.assistent.daten.Speicher
+import de.wohnzimmer.assistent.daten.anhangDateien
 import de.wohnzimmer.assistent.daten.UnterhaltungLogik
 import de.wohnzimmer.assistent.daten.UnterhaltungZustand
 import de.wohnzimmer.assistent.daten.Verbindung
@@ -103,6 +108,17 @@ data class Kopfzeile(val text: String = "", val erreichbar: Boolean? = null)
 
 class AppModell(app: Application) : AndroidViewModel(app) {
     private val speicher = Speicher(app)
+
+    /** Kopien der Anhänge im App-Ordner (Vorschau, Öffnen, „Speicher freigeben“). */
+    val anhangSpeicher = AnhangSpeicher(app)
+
+    /** Gewählt, noch nicht gesendet: Vorschau über dem Eingabefeld. */
+    private val _anhaenge = MutableStateFlow<List<Anhang>>(emptyList())
+    val anhaenge: StateFlow<List<Anhang>> = _anhaenge.asStateFlow()
+
+    /** Größe des Anhang-Ordners in Bytes (Einstellungen). */
+    private val _anhangBytes = MutableStateFlow(0L)
+    val anhangBytes: StateFlow<Long> = _anhangBytes.asStateFlow()
 
     private val _zugang = MutableStateFlow<Zugang>(Zugang.Laden)
     val zugang: StateFlow<Zugang> = _zugang.asStateFlow()
@@ -205,6 +221,9 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {          // Verlauf der Unterhaltung: bleibt, bis man „Neue Unterhaltung“ drückt
             _unterhaltung.value = UnterhaltungLogik.wiederhergestellt(speicher.unterhaltung())
+            // Reste von Anhängen, die nie gesendet wurden oder aus dem gekürzten Verlauf fielen, wegräumen
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { anhangSpeicher.aufraeumen(_unterhaltung.value.anhangDateien()) }
+            anhangGroesseLesen()
             _unterhaltung
                 .filter { !it.antwortLaeuft }               // nicht bei jedem Textstück schreiben
                 .map { Triple(it.nachrichten, it.gedaechtnisRunden to it.gedaechtnisBis, it.naechsteId) }
@@ -503,21 +522,63 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------ Anhänge
+
+    private suspend fun anhangGroesseLesen() {
+        _anhangBytes.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { anhangSpeicher.groesse() }
+    }
+
+    /** Gewählte Dateien kopieren und in die Vorschau legen; was nicht geht (zu groß, zu viele), steht als Hinweis. */
+    fun anhaengeHinzufuegen(uris: List<Uri>) {
+        viewModelScope.launch {
+            for (uri in uris) {
+                try {
+                    val a = anhangSpeicher.aufnehmen(uri, _anhaenge.value)
+                    _anhaenge.update { it + a }
+                } catch (e: AnhangFehler) {
+                    _unterhaltung.update { it.copy(hinweis = e.message) }
+                }
+            }
+            anhangGroesseLesen()
+        }
+    }
+
+    /** Antippen der Vorschau: Anhang wieder entfernen (auch die Kopie). */
+    fun anhangEntfernen(a: Anhang) {
+        _anhaenge.update { it - a }
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { anhangSpeicher.loeschen(a) }
+            anhangGroesseLesen()
+        }
+    }
+
+    /** „Speicher freigeben“: alle Kopien löschen. Im Verlauf bleiben die Kacheln, lassen sich aber nicht mehr öffnen. */
+    fun anhangSpeicherFreigeben() {
+        _anhaenge.value = emptyList()
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { anhangSpeicher.alleLoeschen() }
+            anhangGroesseLesen()
+        }
+    }
+
     fun fragen(text: String, perSprache: Boolean = false) {
         val api = api() ?: return
         val frage = text.trim()
-        if (frage.isEmpty() || _unterhaltung.value.antwortLaeuft || _netz.value.offline) return
+        val angehaengt = _anhaenge.value
+        if ((frage.isEmpty() && angehaengt.isEmpty()) || _unterhaltung.value.antwortLaeuft || _netz.value.offline) return
         vorlesenStoppen()
         val v = vorlieben.value
         val vorlesenJetzt = v.vorlesen.jetzt(perSprache, v.imWohnzimmer)
         // Satz für Satz schon beim Entstehen vorlesen (Schalter in den Einstellungen), sonst erst die fertige Antwort
         val strom = if (vorlesenJetzt && v.vorlesenSofort) SatzStrom() else null
         if (strom != null) vorlesenBeginnen()
-        _unterhaltung.update { UnterhaltungLogik.frage(it, frage) }
+        _unterhaltung.update { UnterhaltungLogik.frage(it, frage, angehaengt) }
+        _anhaenge.value = emptyList()           // die Dateien gehören jetzt zur Nachricht im Verlauf
         antwortJob = viewModelScope.launch {
             try {
                 var antwort: String? = null
-                api.fragen(frage, v.imWohnzimmer, handyTimer = handyTimerFuerPi(v)).collect { e ->
+                val dateien = angehaengt.mapNotNull { anhangSpeicher.lesen(it) }
+                api.fragen(frage, v.imWohnzimmer, handyTimer = handyTimerFuerPi(v), anhaenge = dateien).collect { e ->
                     when (e) {
                         is FrageEreignis.Stueck -> {
                             _unterhaltung.update { UnterhaltungLogik.stueck(it, e.text) }
@@ -598,6 +659,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         antwortAbbrechen()
         zuhoerenAbbrechen()
         _unterhaltung.value = UnterhaltungZustand()
+        anhangSpeicherFreigeben()               // neue Unterhaltung: die Kopien der alten Anhänge brauchen wir nicht mehr
         val api = api() ?: return
         viewModelScope.launch {
             try {
@@ -609,6 +671,9 @@ class AppModell(app: Application) : AndroidViewModel(app) {
     }
 
     fun hinweisWegUnterhaltung() = _unterhaltung.update { it.copy(hinweis = null) }
+
+    /** Kurze Meldung unter dem Verlauf (Tippen blendet sie aus). */
+    fun hinweisUnterhaltung(text: String) = _unterhaltung.update { it.copy(hinweis = text) }
 
     // ------------------------------------------------------------ Befehle
 

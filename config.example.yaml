@@ -147,6 +147,9 @@ timer:
                                # im Wohnzimmer stoppt ihn das Wake Word, am Handy „Stopp“ in der Benachrichtigung
 
 app:
+  # Anhänge in der App: Bilder gehen als Bild ans Modell (es muss Bilder verstehen). false: das Modell erfährt nur,
+  # dass ein Bild dabei war. Textdateien, PDF, Word und Excel werden immer als Text gelesen.
+  anhaenge_bilder: true
   befehle:
     - {titel: "Wetter morgen", satz: "Wie wird das Wetter morgen?", symbol: wetter}
     - {titel: "Aktueller Stromverbrauch", satz: "Wie viel Strom wird gerade verbraucht?", symbol: sonne}
