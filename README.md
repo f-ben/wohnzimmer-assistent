@@ -52,10 +52,10 @@ wenn man sie wirklich verwendet.
 
 Das Gehirn des Assistenten ist für **lokale KI** gebaut: ein Sprachmodell, das im eigenen Heimnetz läuft, z. B. auf
 einem PC oder kleinen Server. Vorzugsweise sind das **kleine lokale Modelle** wie **NVIDIA Nemotron** oder
-**SmolLM** – sie brauchen wenig Hardware und antworten schnell. Damit auch kleine Modelle die Werkzeuge (Licht,
+**Qwen3.5** – sie brauchen wenig Hardware und antworten schnell. Damit auch kleine Modelle die Werkzeuge (Licht,
 Timer, Einkaufsliste, Musik …) bedienen, gibt es einen Kompaktmodus, einen Ersatzweg „Werkzeuge als Text“ und eine
 allgemeine Werkzeugwahl, die erfundene Aufrufe abfängt. Der Assistent erkennt beim Start selbst,
-wie das Modell Werkzeuge bekommen muss (z. B. über die eigene Vorlage bei SmolLM3), und schaltet bei kleinen Modellen
+wie das Modell Werkzeuge bekommen muss (z. B. über die eigene Modellvorlage), und schaltet bei kleinen Modellen
 die Denkphase aus (siehe [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md#andere-und-kleine-modelle)).
 
 Vergleich kleiner Modelle auf einem eigenen Server (Dezember 2026, 14 Fragen: Licht, Websuche, Rezept mit
@@ -64,11 +64,10 @@ Einkaufsliste und Link, Gespräch mit Einwand, Bilder; Details in [Gehirn](docs/
 | Platz | Modell | Quantisierung | Größe | Empfohlen | Kurzurteil |
 |---|---|---|---|---|---|
 | 1 | `NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` | UD-Q3_K_XL | 5,6 GB | ✅ | Beste Leistung, löst alle Aufgaben, auch verkettete Aufträge, sehr zuverlässig |
-| 2 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | ✅ | Bestes Speicher/Leistung Verhältnis, fast gleichauf zu Nemotron aber viel kleiner, nur unsicher bei Korrekturen |
-| 3 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | | Am schnellsten, fragt bei mehrteiligen Aufträgen zurück |
-| 4 | `LFM2.5-24B-A2B-GGUF` | UD-Q2_K_XL | 9,0 GB | | Beste Texte, aber langsam, lässt Werkzeuge manchmal aus |
+| 2 | `Ornith-1.5-9B-GGUF` | Q4_K_M | 6,4 GB | ✅ | Gründlichste Websuche: liest Seiten, trägt echte Mengen ein, korrigiert die Liste wirklich; erzählt aber seine Schritte mit und patzt vereinzelt bei einfachen Befehlen |
+| 3 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | ✅ | Bestes Speicher/Leistung Verhältnis, fast gleichauf zu Nemotron aber viel kleiner, nur unsicher bei Korrekturen |
+| 4 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | | Am schnellsten, fragt bei mehrteiligen Aufträgen zurück |
 | 5 | `Qwen3.5-2B-GGUF` | UD-Q4_K_XL | 2,0 GB | ✅ | Gut für einfache Befehle, Licht und Wetter, nennt Links zuverlässig; Wissen und Websuche fehlerhaft, beharrt bei Einwänden auf Fehlern |
-| 6 | `SmolLM3-3B-128K-GGUF` | UD-Q4_K_XL | 1,9 GB | | Nur für simple Befehle geeignet, versagt bei verketteten Anfragen |
 
 Eingestellt wird nur die Serveradresse, das Modell und ggf. ein Schlüssel, im Webinterface unter
 Einstellungen → KI-Agent. Wer lieber einen Cloud-Dienst nutzt, wählt dort stattdessen Claude, OpenAI oder einen

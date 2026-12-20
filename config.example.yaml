@@ -68,9 +68,9 @@ lokal:                         # nur für gehirn: lokal
   timeout_s: 90
   # extra: {}                 # wird jeder Anfrage beigefügt (nur für Sonderfälle; die Denkphase steuert "denken")
   # werkzeuge: auto            # auto | nativ | vorlage | text – auto prüft beim Start: "tools", sonst ein Feld der
-  # vorlage_felder: [xml_tools] #   Modellvorlage (vorlage_felder, SmolLM3: xml_tools), sonst Text im Systemprompt
+  # vorlage_felder: [xml_tools] #   Modellvorlage (vorlage_felder, z. B. xml_tools), sonst Text im Systemprompt
   # kompakt: auto              # auto | true | false – kleine Modelle (bis kompakt_bis_b Mrd. Parameter laut
-  # kompakt_bis_b: 8           #   Modellname, z. B. SmolLM3-3B) bekommen einen kurzen Prompt und weniger Werkzeuge
+  # kompakt_bis_b: 8           #   Modellname, z. B. Qwen3.5-2B) bekommen einen kurzen Prompt und weniger Werkzeuge
   # denken: auto               # Denkphase – die einzige Einstellung dafür (die Felder für den Server schickt der
   #                            #   Assistent selbst): aus = schnell; an = immer nachdenken (langsamer); auto = aus bei
   #                            #   kleinen Modellen, sonst wie der Server will; websuche = sonst aus, aber bei

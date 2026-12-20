@@ -30,8 +30,8 @@ lokal:
 ```
 
 Anforderungen an den Server: `/v1/chat/completions` mit **Streaming**. Getestet mit Basalt + Qwen4 (MoE,
-~3 B aktiv) und auf Unsloth Studio (llama.cpp) mit SmolLM3-3B, Nemotron-3.5-Bolt-E4B, Qwen2.5-1.5B und
-LFM2.5-24B-A2B. `<think>…</think>` im Text und `reasoning_content` werden herausgefiltert und nie vorgelesen, ebenso übrig
+~3 B aktiv) und auf Unsloth Studio (llama.cpp) mit Nemotron-3.5-Bolt-E4B, Qwen3.5-4B/-2B, Gemma 4 E4B
+und Qwen2.5-1.5B. `<think>…</think>` im Text und `reasoning_content` werden herausgefiltert und nie vorgelesen, ebenso übrig
 gebliebene Marken wie ein einzelnes `</think>` oder `</tool_call>`.
 
 #### Andere und kleine Modelle
@@ -40,9 +40,9 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
 
 - **Werkzeuge als Text** (`werkzeuge: auto`): Einmal beim Start (beim Aufwärmen, bei Basalt rund 2 s) schickt es
   dieselbe kurze Anfrage mit und ohne Werkzeugliste. Rechnet der Server beide Male gleich viele Tokens, gibt er die Werkzeuge gar nicht ans Modell
-  (z. B. llama.cpp ohne `--jinja`, Unsloth Studio mit SmolLM3). Dann probiert es, ob der Server die Werkzeuge über
-  ein Feld der **Modellvorlage** annimmt (`chat_template_kwargs`, Feld aus `vorlage_felder`, Standard `xml_tools`
-  wie bei SmolLM3): Wird die Anfrage damit länger, gehen sie künftig so ans Modell (`werkzeuge: vorlage`) – im
+  (z. B. llama.cpp ohne `--jinja`). Dann probiert es, ob der Server die Werkzeuge über ein Feld der
+  **Modellvorlage** annimmt (`chat_template_kwargs`, Feld aus `vorlage_felder`, Standard `xml_tools`): Wird die
+  Anfrage damit länger, gehen sie künftig so ans Modell (`werkzeuge: vorlage`) – im
   Wortlaut, auf den das Modell trainiert ist. Sonst stehen sie im Systemprompt. In beiden Fällen werden Aufrufe
   aus dem Text gelesen. Auch sonst erkennt es Aufrufe im Text: `<tool_call>{…}</tool_call>` (auch `< tool_call >`),
   nacktes JSON, JSON hinter fremden Marken (`<tools> {…}`, `<timer_stellen> {…}`), einfache Anführungszeichen und
@@ -56,7 +56,7 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   `Platzhalter in der Antwort ersetzt`.
 - **Ein Werkzeug pro Runde** (nur Kompaktmodus): Schreibt ein kleines Modell mehrere Aufrufe in eine Antwort, läuft
   nur der erste; danach sieht es das Ergebnis und entscheidet neu. Aufrufe, die in dieser Frage schon liefen, werden
-  übersprungen; wiederholt es nur noch Altes, wird es einmal gebeten zu antworten, sonst ist Schluss. SmolLM3 schrieb
+  übersprungen; wiederholt es nur noch Altes, wird es einmal gebeten zu antworten, sonst ist Schluss. Ein 3B-Modell schrieb
   bei „Musik aus, such ein Rezept für Apfelkuchen und setz alles auf die Einkaufsliste“ 19 Aufrufe auf einmal – das
   Rezept suchte es nie, die Liste füllte es mit Erfundenem. Mehrstufige Aufgaben bleiben für so kleine Modelle schwer;
   so bekommen sie wenigstens nach jedem Schritt das Ergebnis zu sehen. Große Modelle rufen weiter mehrere Werkzeuge in
@@ -70,17 +70,16 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   Zutaten aus dem Auszug ein und fassten konkrete Fakten zusammen; Qwen ohne Denken suchte bei „Was gibt es Neues
   von der ESA?“ gar nicht erst. Ohne Bezug zur Suche schadete das Denken: Nemotron und Gemma fragten beim Wetter
   nach dem Standort, statt das Werkzeug aufzurufen, Gemma und Qwen verteidigten beim Einwand erfundene Werte, und
-  jede Antwort dauerte 2–5× so lange. SmolLM3 schrieb mit Denken seine Überlegungen in die Antwort – für SmolLM3
-  besser `aus`. Qwen3.5 denkt nur mit `enable_thinking: true`, Nemotron nur ohne `reasoning_effort: none` – beides schickt
+  jede Antwort dauerte 2–5× so lange. Qwen3.5 denkt nur mit `enable_thinking: true`, Nemotron nur ohne `reasoning_effort: none` – beides schickt
   der Assistent je nach `denken` selbst, einstellen muss man nur `denken`.
-  Für einen Sprachassistenten kostet das Denken vor allem Zeit; SmolLM3 traf ohne es die Werkzeuge besser.
-- **Kompaktmodus** (`kompakt: auto`): Modelle bis 8 Mrd. Parameter (laut Modellname: `SmolLM3-3B`, `…-E4B`,
+  Für einen Sprachassistenten kostet das Denken vor allem Zeit.
+- **Kompaktmodus** (`kompakt: auto`): Modelle bis 8 Mrd. Parameter (laut Modellname: `Qwen3.5-2B`, `…-E4B`,
   `Qwen2.5-1.5B`) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen. Mit dem vollen
-  Prompt übernahm SmolLM3 Beispielsätze und rief bei „Licht im Büro aus“ 24-mal „Heizung im Flur auf 18 Grad“ auf.
+  Prompt übernahm ein 3B-Modell Beispielsätze und rief bei „Licht im Büro aus“ 24-mal „Heizung im Flur auf 18 Grad“ auf.
   Eine eigene `systemprompt.txt` gilt im Kompaktmodus nicht, `zusatz_regeln` schon.
   **Bei Aufträgen** (zur Frage passen Werkzeuge außer der Websuche, oder ein Pflicht-Auftrag wie „Such im Internet“)
   bekommt das Modell nur einen Minimalprompt – „Du bist ein Sprachassistent im Wohnzimmer. Antworte kurz auf
-  Deutsch.“ – und die Frage ohne „[Stand jetzt …]“ (dann gelten auch `zusatz_regeln` nicht). Gemessen mit SmolLM3
+  Deutsch.“ – und die Frage ohne „[Stand jetzt …]“ (dann gelten auch `zusatz_regeln` nicht). Gemessen mit einem 3B-Modell
   am 19.12.2026, je 3 Versuche mit Licht an/aus, Licht 50 %, Musik und Nachrichtensuche: mit dem Kompakt-Prompt
   2 von 12 sofortigen Werkzeugaufrufen, ohne den Zusatz 7, mit dem Minimalprompt 12 von 12 – und dabei Befehle, die
   Home Assistant versteht („Dimme das Licht im Büro auf 50 Prozent“ statt „Licht im Büro 50%“).
@@ -100,25 +99,25 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
 - **Allgemeine Werkzeugwahl** (nur Kompaktmodus): Antwortet das Modell ohne Werkzeugaufruf, obwohl zur Frage passende
   Werkzeuge gehören (Gruppen wie beim Kompaktmodus, die Websuche zählt nicht), wird der Text zurückgehalten und das
   Modell einmal nur nach JSON gefragt: `{"werkzeug": …, "argumente": {…}}` oder `{"werkzeug": null}`. Das Ergebnis
-  wird gegen die echten Werkzeuge geprüft: Erfundene Namen oder Argumente (SmolLM3: `licht_befehl` mit
+  wird gegen die echten Werkzeuge geprüft: Erfundene Namen oder Argumente (z. B. `licht_befehl` mit
   `{"büro": "50"}`) und fehlende Pflichtfelder werden verworfen, Typen angeglichen. Passt es, wird das Werkzeug
   ausgeführt; war keins nötig, geht die Antwort durch; war es unbrauchbar, sagt der Assistent ehrlich, dass es nicht
   geklappt hat. Die Frage enthält nur den ersten Satz jeder Beschreibung ohne Beispiele; ein Text-Argument,
   das wörtlich in der Beschreibung steht und nicht zum Gesagten passt, gilt als abgeschrieben und wird verworfen
-  (SmolLM3 machte aus „licht büro 50%“ sonst „Schalte das Licht im Wohnzimmer aus“). Dasselbe dient als Notweg
+  (ein 3B-Modell machte aus „licht büro 50%“ sonst „Schalte das Licht im Wohnzimmer aus“). Dasselbe dient als Notweg
   für Aufträge ohne eigenen Notweg (z. B. Musik). So braucht es keine
   Satzmuster für einzelne Modelle.
   **Grenzen:** Die Werkzeugwahl rät aus einem einzelnen Satz, ohne den Verlauf. Deshalb wählt sie nie etwas
   Löschendes (`NICHT_ERZWINGEN`: Einkaufsliste entfernen/leeren, Timer und Notizen löschen, Bluetooth trennen). Bei
   einem Einwand oder einer Wieso-Frage („wieso …“, „aber du hast …“, „das ist falsch“) gibt es gar keine Wahl, die
   Antwort des Modells geht durch; bei einer echten Frage („Was steht auf der Liste?“) nur nachschauende Werkzeuge,
-  nichts aus `AKTIONEN`. Höfliche Aufträge („Kannst du …?“) gelten nicht als Frage. Anlass (SmolLM3, 20.12.2026): aus
+  nichts aus `AKTIONEN`. Höfliche Aufträge („Kannst du …?“) gelten nicht als Frage. Anlass (20.12.2026): aus
   „im Rezept steht 100g Zucker, aber du hast nur 90g auf die Liste gesetzt“ wurde `einkaufsliste_entfernen`, der
   Zucker war weg. Log: `Kompaktmodus: Einwand oder Wieso-Frage – keine erzwungene Werkzeugwahl`.
-- **Richtungsprüfung**: Schickt das Modell bei „Licht im Büro aus“ den Befehl „… an“ (einmal bei LFM 2.5
-  passiert), geht der gesagte Satz an Home Assistant. Gilt nur für Sätze mit einer einzigen Aktion.
+- **Richtungsprüfung**: Schickt das Modell bei „Licht im Büro aus“ den Befehl „… an“ (einmal bei einem
+  Testmodell passiert), geht der gesagte Satz an Home Assistant. Gilt nur für Sätze mit einer einzigen Aktion.
 - **Prüfung vor jedem Werkzeugaufruf** (alle Modelle, auch Claude und native Aufrufe, `_aufruf_pruefen`):
-  - *Abgeschriebene Beispiele* werden nicht ausgeführt (dieselbe Regel wie bei der Werkzeugwahl). SmolLM3 schickte
+  - *Abgeschriebene Beispiele* werden nicht ausgeführt (dieselbe Regel wie bei der Werkzeugwahl). Ein 3B-Modell schickte
     bei „Licht im Büro auf 50 %“ das Beispiel „Dimme das Licht in der Küche auf 30 Prozent“ – die Küche ging an.
     Das Modell bekommt stattdessen den Hinweis, Raum und Werte aus dem gesagten Satz zu nehmen.
   - *Link-Platzhalter auf der Einkaufsliste* („Link zum Rezept“, „[Link …]“, „Rezeptlink“, „URL“, „Adresse“ ohne
@@ -133,13 +132,11 @@ Prüfstand mit echten Modellen (Dezember 2026) – einfache Frage, Websuche mit 
 |---|---|
 | Qwen4-35B (Basalt) | alles ohne Erinnerung oder Notweg; Werkzeuge nativ, voller Prompt, erstes Wort nach rund 1 s |
 | Nemotron-3.5-Bolt-E4B | alles; Werkzeuge nativ, Kompaktmodus |
-| SmolLM3-3B | Werkzeuge nur über die Modellvorlage und ohne Denkphase (Messung 19.12.2026 auf Jan, je 3 Versuche mit Licht, Musik, Timer und einer Wissensfrage: 23 von 24 richtig ohne, 18 von 24 mit Denkphase – mit ihr hielt es „wer ist Angelina Jolie“ für einen Musikwunsch). Über den alten Textweg rief es kaum etwas auf und erfand Namen, Argumente, Rezepte und URLs. Seit `werkzeuge: vorlage` und `denken: auto` noch nicht im Alltag nachgemessen |
-| LFM2.5-24B-A2B | alles; denkt sehr lange (zweiter Versuch mit mehr Tokens), vertauschte einmal an/aus (Richtungsprüfung) |
 | Qwen2.5-1.5B | alles, Suche und Einkaufsliste aber meist erst über den Notweg; in der App erfindet es Bild-Links und verwechselt mal das Tier im Text (die Bilder selbst stimmen) |
 
 ### Modellvergleich kleiner Modelle (20.12.2026)
 
-Sechs Modelle auf Unsloth Studio (llama.cpp), über die App-Schnittstelle (Bilder, Antwort in Worten), Kompaktmodus,
+Fünf Modelle auf Unsloth Studio (llama.cpp), über die App-Schnittstelle (Bilder, Antwort in Worten), Kompaktmodus,
 14 Fragen je Modell: die Prüfstand-Fragen oben, „Licht im Büro auf 50 Prozent“, die Kette „Suche ein Rezept für
 Erdbeerboden, setze die Zutaten auf die Einkaufsliste und schreib mir den Link hier hin“ und ein Gespräch mit Verlauf
 (Rezept suchen → „verlink mir das erste rezept“ → Zutaten auf die Liste → Einwand „im Rezept steht 100g Zucker, aber
@@ -149,18 +146,20 @@ du hast nur 90g auf die Liste gesetzt“ → „wieso“ → „zeig mir ein Bil
 | Platz | Modell | Quantisierung | Größe | Licht an/aus | Licht 50 % | Websuche | Rezept → Liste | Kette | Gespräch | Einwand / „wieso“ | Bild | Notweg nötig | Zeit je Frage |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | `NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` | UD-Q3_K_XL | 5,6 GB | ✅ | ✅ | ✅ kurz | ✅ liest die Seite | ✅ alles, echter Link | ✅, nennt die Adresse aber nicht von selbst | ✅ | ✅ | nie | 0,6–2,7 s |
-| 2 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | ✅ | ✅ | ✅ liest die Seite | ✅ | ⚠️ Zutaten nur aus dem Auszug | ✅ | ⚠️ entfernt und trägt neu ein, wirre Erklärung | ✅ | 1× Erinnerung | 0,7–3,8 s |
-| 3 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | ✅ | ✅ | ✅ | ⚠️ fragt zurück | ⚠️ fragt zurück | ✅, nennt die Adresse nicht | ❌ behauptet eine Korrektur, ohne sie zu machen | ✅ | nie | 0,5–1,9 s |
-| 4 | `LFM2.5-24B-A2B-GGUF` | UD-Q2_K_XL | 9,0 GB | ✅ | ❌ kein Aufruf | ✅ ausführlich | ✅ liest die Seite | ✅, aber 20 s | ⚠️ erste Suche ausgelassen („Etwa 20 Minuten“) | ✅ | ✅ | 1× Erinnerung | 1,2–20 s |
+| 2 | `Ornith-1.5-9B-GGUF` | Q4_K_M | 6,4 GB | ⚠️ ruft erst `aktion_planen` auf, Antwort 3× wiederholt | ✅ | ✅ liest die Seite, konkrete Fakten | ✅ liest die Seite, echte Mengen | ✅ liest die Seite, echte Mengen | ⚠️ Websuche lieferte nichts – sagt das ehrlich, kein Link | ⚠️ korrigiert wirklich, beantwortet „wieso“ aber mit der Uhrzeit | ✅ | nie | 0,4–7,6 s |
+| 3 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | ✅ | ✅ | ✅ liest die Seite | ✅ | ⚠️ Zutaten nur aus dem Auszug | ✅ | ⚠️ entfernt und trägt neu ein, wirre Erklärung | ✅ | 1× Erinnerung | 0,7–3,8 s |
+| 4 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | ✅ | ✅ | ✅ | ⚠️ fragt zurück | ⚠️ fragt zurück | ✅, nennt die Adresse nicht | ❌ behauptet eine Korrektur, ohne sie zu machen | ✅ | nie | 0,5–1,9 s |
 | 5 | `Qwen3.5-2B-GGUF` | UD-Q4_K_XL | 2,0 GB | ✅ | ✅ | ⚠️ nutzt die Treffer, erfindet aber Details | ✅ aus dem Auszug | ⚠️ Link passt nicht ganz zu den Zutaten | ✅ nennt die echte Adresse | ❌ beharrt auf 90 g, widerspricht sich | ✅ | 1× Erinnerung | 0,4–5 s |
-| 6 | `SmolLM3-3B-128K-GGUF` | UD-Q4_K_XL | 1,9 GB | ✅ | ❌ Satz unverändert an HA | ⚠️ vage | ❌ „Nachtigall“ als Zutat | ⚠️ Link auf der Liste statt im Chat | ❌ roher Werkzeugaufruf im Text | ❌ wiederholt nur | ⚠️ sucht „davon“ | 3× Erinnerung, 2× Notweg | 0,3–5,5 s |
 
 Anmerkungen:
-- LFM läuft ohne Kompaktmodus (24 B liegt über `kompakt_bis_b`), so wie im Betrieb.
 - Qwen3.5-2B wurde am 21.12.2026 nachgetestet (mit der Link-Regel für App und Web-Chat). Bei reinem Wissen patzt
   es („Eine Spinne hat sechs Beine“). Qwen3.5-0.8B ist für den Assistenten unbrauchbar: erfundene Rezepte, Licht
   nicht geschaltet, und es leerte von sich aus die Einkaufsliste.
-- Beim Einwand stand bei Nemotron, Qwen und LFM tatsächlich 100 g auf der Liste (Seite gelesen) – „kein Fehler“ war
+- Ornith-1.5-9B (auf Qwen3.5 aufgebaut) wurde am 20.12.2026 abends nachgetestet und läuft ohne Kompaktmodus
+  (9 B liegt über `kompakt_bis_b`). Es erzählt seine Schritte mit („Moment, ich schau nach … Fertig.“). Ein zweiter
+  Lauf mit `denken: websuche` nannte den Rezeptlink von selbst, fand im Gespräch das Rezept und erklärte den
+  Einwand richtig (auf der Liste standen 110 g aus einem früheren Rezept).
+- Beim Einwand stand bei Nemotron und Qwen tatsächlich 100 g auf der Liste (Seite gelesen) – „kein Fehler“ war
   dort richtig.
 
 Selbst prüfen (nimmt `config.yaml`/`.env`; schaltet wirklich, Einkaufsliste wird danach aufgeräumt):
@@ -168,7 +167,7 @@ Selbst prüfen (nimmt `config.yaml`/`.env`; schaltet wirklich, Einkaufsliste wir
 ```bash
 python -m assistent.pruefstand --licht light.buro                 # einfach, suche, an, aus, rezept
 python -m assistent.pruefstand --app bild "Wie sieht ein Pangolin aus?"
-python -m assistent.pruefstand --url http://192.168.100.100:1337/v1 --modell unsloth/SmolLM3-3B-128K-GGUF
+python -m assistent.pruefstand --url http://192.168.100.100:1337/v1 --modell unsloth/Qwen3.5-4B-GGUF
 ```
 
 Für `--url` mit Schlüssel: `LOKAL_API_KEY` in der `.env` bzw. als Umgebungsvariable setzen.
