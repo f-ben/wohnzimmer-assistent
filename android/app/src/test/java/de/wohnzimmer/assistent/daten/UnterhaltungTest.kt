@@ -192,4 +192,11 @@ class UnterhaltungTest {
         z = UnterhaltungLogik.stueck(z, "bewölkt.")
         assertEquals("Morgen\nbewölkt.", z.nachrichten.last().text)
     }
+
+    @Test
+    fun rolltBisZumUnterstenEintrag() {
+        assertEquals(-1, UnterhaltungLogik.letzterEintrag(0, hinweis = false, offline = false))
+        assertEquals(3, UnterhaltungLogik.letzterEintrag(4, hinweis = false, offline = false))
+        assertEquals(5, UnterhaltungLogik.letzterEintrag(4, hinweis = true, offline = true))
+    }
 }

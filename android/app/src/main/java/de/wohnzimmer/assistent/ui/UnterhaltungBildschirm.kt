@@ -12,6 +12,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -87,11 +89,23 @@ fun UnterhaltungBildschirm(modell: AppModell) {
     val mikro = mitMikrofon { modell.zuhoeren(Ziel.FRAGE) }
 
     LaunchedEffect(Unit) { modell.kopfzeileLaden() }
-    // Immer zum Neuesten rollen, auch während die Antwort wächst
+    // Immer ganz ans Ende rollen (nicht nur an den Anfang der letzten Blase), auch während die Antwort wächst –
+    // egal ob getippt oder gesprochen
     val letzteLaenge = z.nachrichten.lastOrNull()?.text?.length ?: 0
-    LaunchedEffect(z.nachrichten.size, letzteLaenge, z.hinweis, offline) {
-        val n = z.nachrichten.size + (if (z.hinweis != null) 1 else 0) + (if (offline) 1 else 0)
-        if (n > 0) liste.animateScrollToItem(n - 1)
+    val ende = UnterhaltungLogik.letzterEintrag(z.nachrichten.size, z.hinweis != null, offline)
+    LaunchedEffect(z.nachrichten.size, letzteLaenge, z.hinweis, offline, z.hoert) {
+        if (ende >= 0) {
+            liste.animateScrollToItem(ende)
+            liste.scrollBy(100_000f)            // Rest bis ganz unten; mehr als möglich wird nicht gerollt
+        }
+    }
+    // Regression: Beim Sprechen wird das Eingabefeld mehrzeilig, die Liste darüber kleiner – danach stand die Antwort
+    // unterhalb des sichtbaren Bereichs. Ändert sich die Höhe der Liste (Feld, Tastatur), wieder ans Ende.
+    LaunchedEffect(liste) {
+        snapshotFlow { liste.layoutInfo.viewportSize.height }.collect {
+            val n = liste.layoutInfo.totalItemsCount
+            if (n > 0) { liste.scrollToItem(n - 1); liste.scrollBy(100_000f) }
+        }
     }
 
     // Gedächtnisbalken: ab der ältesten Nachricht, die der Pi noch kennt; läuft mit der Zeit ab (wie auf dem Pi)

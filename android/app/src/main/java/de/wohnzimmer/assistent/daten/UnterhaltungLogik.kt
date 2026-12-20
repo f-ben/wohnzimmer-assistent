@@ -58,6 +58,13 @@ object UnterhaltungLogik {
     }
 
     /**
+     * Index des untersten Eintrags im Verlauf (Nachrichten, danach ggf. Offline-Karte und Hinweis), -1 wenn leer.
+     * Dorthin rollt die Unterhaltung bei jeder Antwort.
+     */
+    fun letzterEintrag(nachrichten: Int, hinweis: Boolean, offline: Boolean): Int =
+        nachrichten + (if (hinweis) 1 else 0) + (if (offline) 1 else 0) - 1
+
+    /**
      * Ein Stück der Antwort anhängen. Leerzeichen und Zeilenumbrüche am Anfang fallen weg: Solange noch kein Zeichen
      * da ist, zeigt die Blase die Punkte – vorher machten führende Umbrüche sie leer, aber immer höher.
      */
