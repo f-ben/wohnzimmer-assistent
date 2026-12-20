@@ -61,13 +61,13 @@ die Denkphase aus (siehe [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md#andere-und-kleine-
 Vergleich kleiner Modelle auf einem eigenen Server (Dezember 2026, 14 Fragen: Licht, Websuche, Rezept mit
 Einkaufsliste und Link, Gespräch mit Einwand, Bilder; Details in [Gehirn](docs/GEHIRN_UND_WEBSUCHE.md#modellvergleich-kleiner-modelle-20122026)):
 
-| Platz | Modell | Quantisierung | Größe | Empfohlen | Kurzurteil |
-|---|---|---|---|---|---|
-| 1 | `NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` | UD-Q3_K_XL | 5,6 GB | ✅ | Beste Leistung, löst alle Aufgaben, auch verkettete Aufträge, sehr zuverlässig |
-| 2 | `Ornith-1.5-9B-GGUF` | Q4_K_M | 6,4 GB | ✅ | Gründlichste Websuche: liest Seiten, trägt echte Mengen ein, korrigiert die Liste wirklich; erzählt aber seine Schritte mit und patzt vereinzelt bei einfachen Befehlen |
-| 3 | `Qwen3.5-4B-GGUF` | UD-Q4_K_XL | 3,6 GB | ✅ | Bestes Speicher/Leistung Verhältnis, fast gleichauf zu Nemotron aber viel kleiner, nur unsicher bei Korrekturen |
-| 4 | `gemma-4-E4B-it-GGUF` | UD-Q4_K_XL | 6,2 GB | | Am schnellsten, fragt bei mehrteiligen Aufträgen zurück |
-| 5 | `Qwen3.5-2B-GGUF` | UD-Q4_K_XL | 2,0 GB | ✅ | Gut für einfache Befehle, Licht und Wetter, nennt Links zuverlässig; Wissen und Websuche fehlerhaft, beharrt bei Einwänden auf Fehlern |
+| Platz | Modell | Quantisierung | Größe | Vision | Kurzurteil | Nachteil |
+|---|---|---|---|---|---|---|
+| 1 | `Ornith-1.5-9B-GGUF` | Q4_K_M | 6,4 GB | ✅ | Beste Ergebnisse: Löst alle Aufgaben, liest und versteht Webseiten, löst verkettete Aufgaben zuverlässig | Größe des Modells |
+| 2 | `NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` | Q3_K_XL | 5,6 GB | ✅ | Sehr gute Ergebnisse, löst alle Aufgaben, auch verkettete Aufträge, zuverlässig | Größe des Modells |
+| 3 | `Qwen3.5-4B-GGUF` | Q4_K_XL | 3,6 GB | ✅ | Bestes Speicher/Leistung Verhältnis, fast gleichauf zu Nemotron aber viel kleiner | Unsicher bei Korrekturen |
+| 4 | `gemma-4-E4B-it-GGUF` | Q4_K_XL | 6,2 GB | ✅ | Hohe Geschwindigkeit, kann bei Verkettungen einzelne Schritte vergessen | Stellt gerne Rückfragen |
+| 5 | `Qwen3.5-2B-GGUF` | Q4_K_XL | 2,0 GB | ✅ | Gut für einfache Befehle, Licht und Wetter, nennt Links zuverlässig - kleinstes Modell | Wissen und Websuche ggf. fehlerhaft |
 
 Eingestellt wird nur die Serveradresse, das Modell und ggf. ein Schlüssel, im Webinterface unter
 Einstellungen → KI-Agent. Wer lieber einen Cloud-Dienst nutzt, wählt dort stattdessen Claude, OpenAI oder einen

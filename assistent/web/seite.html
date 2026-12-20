@@ -163,6 +163,11 @@
               border: 0; border-radius: 50%; background: none; color: var(--leise); cursor: pointer; display: grid; place-items: center; }
   .chatplus:hover { color: var(--akzent); background: var(--akzent-hell); }
   .chatplus.voll { color: var(--akzent); }
+  /* Dateien aufs Chatfenster ziehen: gestrichelter Rahmen mit Hinweis über der ganzen Karte */
+  #karte-chat { position: relative; }
+  #karte-chat.ziehen::after { content: "Dateien hier ablegen"; position: absolute; inset: 0; z-index: 5; border-radius: inherit;
+                              border: 2px dashed var(--akzent); background: var(--akzent-hell); color: var(--akzent);
+                              display: grid; place-items: center; font: 600 18px/1.2 system-ui, sans-serif; pointer-events: none; }
   .chatplus svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   /* Anhänge: Vorschau über dem Feld (Antippen entfernt), in der Blase nach dem Senden */
   .chatanhaenge { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding: 6px 4px 0; }
@@ -702,7 +707,7 @@ function chatGedaechtnisAb(runden, anzahl, bis, jetzt) {
     zeigt die Blase die Punkte (führende Umbrüche machten sie vorher leer, aber immer höher). Wie UnterhaltungLogik.stueck. */
 function chatAnzeige(text) { return text.replace(/^\s+/, ""); }
 /** Anhänge: dieselben Grenzen wie der Pi (assistent/anhaenge.py) und die App – so merkt man es schon vor dem Senden. */
-const CHAT_MAX_ANHAENGE = 8, CHAT_MAX_DATEI = 6000000, CHAT_MAX_GESAMT = 12000000;
+const CHAT_MAX_ANHAENGE = 8, CHAT_MAX_DATEI = 50000000, CHAT_MAX_GESAMT = 50000000;
 /** Dateiendung groß für die Platzhalter-Kachel („.PDF“ → „PDF“); ohne Endung „DATEI“, höchstens 5 Zeichen. */
 function chatEndung(name) { const m = /\.([^.\/\\\s]{1,5})$/.exec(name || ""); return m ? m[1].toUpperCase() : "DATEI"; }
 /** Gibt es von der Datei eine Bildvorschau? Dieselben Typen, die der Pi ans Modell weitergibt. */
@@ -714,9 +719,9 @@ function chatAnhaengePruefen(vorhanden, neue) {
   for (const n of neue) {
     let grund = "";
     if (!n.size) grund = "ist leer";
-    else if (n.size > CHAT_MAX_DATEI) grund = "ist zu groß (höchstens 6 MB je Datei)";
+    else if (n.size > CHAT_MAX_DATEI) grund = "ist zu groß (höchstens 50 MB je Datei)";
     else if (anzahl >= CHAT_MAX_ANHAENGE) grund = "ist zu viel (höchstens 8 Anhänge)";
-    else if (gesamt + n.size > CHAT_MAX_GESAMT) grund = "passt nicht mehr dazu (zusammen höchstens 12 MB)";
+    else if (gesamt + n.size > CHAT_MAX_GESAMT) grund = "passt nicht mehr dazu (zusammen höchstens 50 MB)";
     if (grund) { abgelehnt.push(`${n.name} ${grund}`); continue; }
     ok.push(n); gesamt += n.size; anzahl++;
   }
@@ -793,6 +798,22 @@ function chatAnhangDazu(dateien) {
 }
 $("chatplus").onclick = () => $("chatdatei").click();
 $("chatdatei").onchange = (e) => { chatAnhangDazu(e.target.files); e.target.value = ""; };   // leeren: dieselbe Datei erneut wählbar
+/* Drag & Drop: Dateien aufs Chatfenster ziehen. Nur echte Dateien (kein gezogener Text oder Link); ein Zähler,
+   weil dragenter/dragleave auch beim Wechsel zwischen Kind-Elementen kommen. Daneben abgelegte Dateien öffnet der
+   Browser nicht (sonst wäre die Seite weg). */
+const chatZieht = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+let chatZiehen = 0;
+const chatKarte = $("karte-chat");
+chatKarte.addEventListener("dragenter", (e) => { if (!chatZieht(e)) return; e.preventDefault(); chatZiehen++; chatKarte.classList.add("ziehen"); });
+chatKarte.addEventListener("dragover", (e) => { if (!chatZieht(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+chatKarte.addEventListener("dragleave", (e) => { if (!chatZieht(e)) return; if (--chatZiehen <= 0) { chatZiehen = 0; chatKarte.classList.remove("ziehen"); } });
+chatKarte.addEventListener("drop", (e) => {
+  if (!chatZieht(e)) return;
+  e.preventDefault(); chatZiehen = 0; chatKarte.classList.remove("ziehen");
+  chatAnhangDazu(e.dataTransfer.files); $("chattext").focus();
+});
+window.addEventListener("dragover", (e) => { if (chatZieht(e)) e.preventDefault(); });
+window.addEventListener("drop", (e) => { if (chatZieht(e)) e.preventDefault(); });
 const chatDateiLesen = (d) => new Promise((ok, fehl) => {
   const r = new FileReader();
   r.onload = () => ok({ name: d.name, typ: d.type, daten: String(r.result).split(",")[1] || "" });
