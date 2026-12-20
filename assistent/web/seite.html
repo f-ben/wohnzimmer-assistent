@@ -140,8 +140,19 @@
   .blase.du { align-self: flex-end; background: var(--akzent); color: #fff; border-bottom-right-radius: 4px; }
   .blase.er { align-self: flex-start; background: var(--karte); border: 1px solid var(--linie); border-bottom-left-radius: 4px; }
   .blase.fehler { background: var(--warn-hell); color: var(--warn); border-color: transparent; }
-  .blase.tippt .text:empty::after { content: "…"; color: var(--leise); }
-  .blase .text:empty + .chatbilder { margin-top: 0; }
+  /* „...“ von links nach rechts, bis das erste Zeichen kommt. Alle drei Punkte stehen immer da (nur unsichtbar),
+     so behält die Blase ihre Größe. */
+  .blase .punkte { display: none; color: var(--leise); font-weight: 700; letter-spacing: 1px; }
+  .blase.tippt .text:empty + .punkte { display: inline; }
+  .blase .punkte i { font-style: normal; opacity: 0; animation: 1.6s steps(1, end) infinite; }
+  .blase .punkte i:nth-child(1) { animation-name: punkt1; }
+  .blase .punkte i:nth-child(2) { animation-name: punkt2; }
+  .blase .punkte i:nth-child(3) { animation-name: punkt3; }
+  @keyframes punkt1 { 0% { opacity: 0; } 25%, 100% { opacity: 1; } }
+  @keyframes punkt2 { 0% { opacity: 0; } 50%, 100% { opacity: 1; } }
+  @keyframes punkt3 { 0% { opacity: 0; } 75%, 100% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .blase .punkte i { animation: none; opacity: 1; } }
+  .blase .text:empty ~ .chatbilder { margin-top: 0; }
   .chatbilder { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; margin-top: 8px; }
   .chatbilder img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
   #chatleer { margin: auto; text-align: center; max-width: 420px; }
@@ -657,6 +668,9 @@ function chatGedaechtnisAb(runden, anzahl, bis, jetzt) {
   for (let i = runden.length - 1; i >= 0 && anzahl > 0; i--) if (runden[i].ok) { ab = i; anzahl--; }
   return ab;
 }
+/** Was von der laufenden Antwort zu sehen ist: ohne Leerzeichen und Umbrüche am Anfang. Solange das leer ist,
+    zeigt die Blase die Punkte (führende Umbrüche machten sie vorher leer, aber immer höher). Wie UnterhaltungLogik.stueck. */
+function chatAnzeige(text) { return text.replace(/^\s+/, ""); }
 // CHAT-LOGIK-ENDE
 const chat = { runden: [], gedRunden: 0, gedBis: 0, uhr: null };
 function chatText(span, text) {
@@ -712,6 +726,7 @@ $("chatform").onsubmit = async (e) => {
   const blase = chatBlase("er", ""), text = blase.querySelector(".text");
   const runde = { du, ok: false };
   chat.runden.push(runde);
+  text.after(el("span", { className: "punkte", ariaLabel: "Antwort kommt" }, el("i", { textContent: "." }), el("i", { textContent: "." }), el("i", { textContent: "." })));
   blase.classList.add("tippt");
   chatLauf = new AbortController(); chatKnopf();
   let gesammelt = "";
@@ -732,7 +747,7 @@ $("chatform").onsubmit = async (e) => {
         let ereignis = "message", daten = "";
         block.split("\n").forEach((z) => { if (z.startsWith("event:")) ereignis = z.slice(6).trim(); else if (z.startsWith("data:")) daten += z.slice(5).trim(); });
         let d = {}; try { d = JSON.parse(daten); } catch (_) {}
-        if (ereignis === "text") { gesammelt += d.text || ""; chatText(text, gesammelt); }
+        if (ereignis === "text") { gesammelt += d.text || ""; chatText(text, chatAnzeige(gesammelt)); }
         else if (ereignis === "fertig") {
           gesammelt = (d.antwort || gesammelt).trim(); chatText(text, gesammelt);   // nur Bilder: kein Text
           runde.ok = true;
@@ -745,10 +760,10 @@ $("chatform").onsubmit = async (e) => {
     }
   } catch (err) {
     runde.ok = false;
-    if (err.name === "AbortError") chatText(text, gesammelt + (gesammelt ? " " : "") + "(abgebrochen)");
+    if (err.name === "AbortError") chatText(text, chatAnzeige(gesammelt + (gesammelt.trim() ? " " : "") + "(abgebrochen)"));
     else { blase.classList.add("fehler"); text.textContent = err.message; }
   } finally {
-    blase.classList.remove("tippt");
+    blase.classList.remove("tippt"); blase.querySelector(".punkte")?.remove();
     if (!text.textContent && !blase.querySelector(".chatbilder")) text.textContent = "(keine Antwort)";   // nur Bilder: ohne Text
     chatLauf = null; chatKnopf(); chatUnten(); $("chattext").focus();
   }

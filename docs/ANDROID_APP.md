@@ -188,7 +188,7 @@ Verbindungstest, Entfernen im Webinterface → App fällt zurück aufs Koppeln.
 | `sprache/AndroidErkennung.kt` | Spracherkennung des Handys (Deutsch, Zwischenergebnisse); nach 30 s Schluss |
 | `sprache/Aufnahme.kt`, `SprachEnde.kt`, `Wav.kt` | „Remote“: 16 kHz mono aufnehmen, Ende nach 1,2 s Stille (Schwelle 10 dB über dem Grundrauschen), höchstens 30 s, WAV an den Pi |
 | `sprache/Vorleser.kt` | Vorlesen mit der Sprachausgabe des Handys: nie / wenn gesprochen / immer – nie doppelt, wenn das Wohnzimmer schon spricht |
-| `ui/UnterhaltungBildschirm.kt` | dünner Balken links über allen Nachrichten, die der Pi noch im Gedächtnis hat (verschwindet nach `verlauf_minuten`), Sprechblasen, „…“ beim Warten, Bernstein-Knopf: Mikrofon / Senden / Stopp (der Schalter „Antwort auch auf dem Gerät im Raum ausgeben“ ist inzwischen in den Einstellungen) |
+| `ui/UnterhaltungBildschirm.kt` | dünner Balken links über allen Nachrichten, die der Pi noch im Gedächtnis hat (verschwindet nach `verlauf_minuten`), Sprechblasen, „...“ beim Warten (Punkte bauen sich von links nach rechts auf, die Blase behält ihre Größe bis zum ersten Zeichen), Bernstein-Knopf: Mikrofon / Senden / Stopp (der Schalter „Antwort auch auf dem Gerät im Raum ausgeben“ ist inzwischen in den Einstellungen) |
 
 Das Mikrofon der Einkaufsliste diktiert ins Eingabefeld (nicht gleich auf die Liste) – so lassen sich Kommas noch setzen.
 Berechtigungen: Mikrofon wird beim ersten Antippen abgefragt. `<queries>` im Manifest sorgt dafür, dass Android 11+

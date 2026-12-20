@@ -1,6 +1,13 @@
 package de.wohnzimmer.assistent.ui
 
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -23,7 +30,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -254,7 +260,7 @@ private fun Blase(n: Nachricht) {
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp, lineHeight = 19.sp,
             )
-        } else if (n.laeuft && n.text.isEmpty()) {
+        } else if (n.laeuft && n.text.isBlank()) {
             Tippt()
         } else if (n.bilder.isNotEmpty()) {
             // Antwort mit Bildern (Bildersuche): Text, darunter das Raster; Antippen öffnet das Vollbild
@@ -291,19 +297,25 @@ private fun Blase(n: Nachricht) {
     }
 }
 
-/** Drei Punkte, solange noch kein Wort der Antwort da ist. */
+/**
+ * „...“, von links nach rechts aufgebaut, solange noch kein Zeichen der Antwort da ist. Alle drei Punkte stehen
+ * immer im Text (unsichtbar, bis sie dran sind) und die Blase hat Rand und Schrift wie eine einzeilige Antwort –
+ * so ändert sie ihre Größe nicht, bis das erste Zeichen kommt.
+ */
 @Composable
 private fun Tippt() {
     val form = RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
-    val t = rememberInfiniteTransition(label = "tippt")
-    Row(
+    val schritt by rememberInfiniteTransition(label = "tippt").animateFloat(
+        0f, 4f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "schritt",
+    )
+    val farbe = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(
+        buildAnnotatedString {
+            repeat(3) { i -> withStyle(SpanStyle(color = if (schritt >= i + 1) farbe else Color.Transparent)) { append('.') } }
+        },
         Modifier.clip(form).background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, form).padding(horizontal = 14.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        repeat(3) { i ->
-            val a by t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(500, delayMillis = i * 160), RepeatMode.Reverse), label = "p$i")
-            Box(Modifier.size(7.dp).alpha(a).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
-        }
-    }
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, form).padding(horizontal = 14.dp, vertical = 10.dp)
+            .semantics { contentDescription = "Antwort kommt" },
+        fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+    )
 }

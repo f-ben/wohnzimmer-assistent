@@ -181,4 +181,15 @@ class UnterhaltungTest {
         val nichts = UnterhaltungLogik.abgebrochen(leer, "Abgebrochen.")
         assertEquals("Abgebrochen.", nichts.nachrichten.last().text)
     }
+
+    @Test
+    fun fuehrendeUmbruecheLassenDiePunkteStehen() {
+        // Regression: Antwort fing mit Zeilenumbrüchen an – die Punkte verschwanden, die leere Blase wurde höher
+        var z = UnterhaltungLogik.frage(UnterhaltungZustand(), "a")
+        z = UnterhaltungLogik.stueck(z, "\n\n ")
+        assertEquals("", z.nachrichten.last().text)
+        z = UnterhaltungLogik.stueck(z, "\nMorgen\n")
+        z = UnterhaltungLogik.stueck(z, "bewölkt.")
+        assertEquals("Morgen\nbewölkt.", z.nachrichten.last().text)
+    }
 }

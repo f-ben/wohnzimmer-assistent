@@ -57,7 +57,11 @@ object UnterhaltungLogik {
         return z.copy(nachrichten = z.nachrichten.dropLast(1) + aendern(l))
     }
 
-    fun stueck(z: UnterhaltungZustand, text: String) = letzte(z) { it.copy(text = it.text + text) }
+    /**
+     * Ein Stück der Antwort anhängen. Leerzeichen und Zeilenumbrüche am Anfang fallen weg: Solange noch kein Zeichen
+     * da ist, zeigt die Blase die Punkte – vorher machten führende Umbrüche sie leer, aber immer höher.
+     */
+    fun stueck(z: UnterhaltungZustand, text: String) = letzte(z) { it.copy(text = (it.text + text).trimStart()) }
 
     /** Bilder zur laufenden Antwort; dasselbe Bild nicht zweimal. */
     fun bilder(z: UnterhaltungZustand, bilder: List<Bild>) =

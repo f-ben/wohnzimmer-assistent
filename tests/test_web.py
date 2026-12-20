@@ -549,3 +549,15 @@ def test_chat_gedaechtnisbalken_wie_in_der_app():
     assert _chat_logik(f"chatGedaechtnisAb({runden}, 9, 1000, 0)") == 0
     assert _chat_logik(f"chatGedaechtnisAb({runden}, 2, 1000, 1000)") is None  # abgelaufen
     assert _chat_logik(f"chatGedaechtnisAb({runden}, 0, 1000, 0)") is None    # vergessen
+
+
+def test_chat_punkte_bis_zum_ersten_zeichen():
+    # Regression: Die Antwort fing mit Zeilenumbrüchen an – die Blase galt als nicht leer, das „…“ verschwand und
+    # die Blase wurde immer höher, bevor ein Buchstabe zu sehen war
+    assert _chat_logik(r'chatAnzeige("\n\n  ")') == ""
+    assert _chat_logik(r'chatAnzeige("\n\nMorgen\n wird es")') == "Morgen\n wird es"
+    seite = (Path(__file__).parent.parent / "assistent" / "web" / "seite.html").read_text(encoding="utf-8")
+    assert "chatText(text, chatAnzeige(gesammelt))" in seite
+    # Drei Punkte stehen immer da (nur unsichtbar, bis sie dran sind) – die Blase ändert ihre Größe nicht
+    assert 'className: "punkte"' in seite and "@keyframes punkt3" in seite
+    assert ".blase.tippt .text:empty + .punkte { display: inline; }" in seite
