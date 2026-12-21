@@ -409,3 +409,34 @@ def test_app_logs_live_filtert_und_beendet_journalctl(pi, monkeypatch):
     assert code == 200
     assert text == "data: y WARNING Groq langsam\n\n"
     assert Proc.getoetet
+
+
+# ---------------------------------------------------------------- KI-Modell aus der App (/api/app/sprachmodell)
+
+def test_app_sprachmodell_nur_modell_umstellbar(pi, monkeypatch):
+    basis, admin, app, _ = pi
+    aufrufe = []
+    monkeypatch.setattr(app.modelle, "aktives_gehirn", lambda: "lokal")
+    monkeypatch.setattr(app.modelle, "sprachmodell",
+                        lambda gehirn="", url="": aufrufe.append(("lesen", gehirn, url)) or
+                        {"gehirn": "lokal", "modell": "a", "liste": [{"id": "a", "titel": "A"}], "hinweis": ""})
+
+    def anwenden(gehirn, modell, url="", neustart=True):
+        aufrufe.append(("anwenden", gehirn, modell, url, neustart))
+        return {"fehler": "Bitte ein Modell wählen oder eintragen."} if not modell else {"ok": True, "hinweis": "übernommen"}
+
+    monkeypatch.setattr(app.modelle, "sprachmodell_anwenden", anwenden)
+    assert anfrage(basis, "/api/app/sprachmodell")[0] == 401
+    assert anfrage(basis, "/api/app/sprachmodell", {"modell": "x"})[0] == 401
+    assert aufrufe == []
+    token = koppeln(basis, admin)
+    code, j = anfrage(basis, "/api/app/sprachmodell?gehirn=claude&url=http://fremd", token=token)
+    assert code == 200 and j["liste"][0]["id"] == "a"
+    assert aufrufe[-1] == ("lesen", "", "")                  # immer der eingestellte Anbieter und Server
+    code, j = anfrage(basis, "/api/app/sprachmodell",
+                      {"gehirn": "claude", "modell": "Qwen", "url": "http://fremd"}, token=token)
+    assert code == 200 and j["ok"]
+    assert aufrufe[-1] == ("anwenden", "lokal", "Qwen", "", True)   # Anbieter/Server aus der App zählen nicht
+    code, j = anfrage(basis, "/api/app/sprachmodell", {"modell": ""}, token=token)
+    assert code == 400 and "Modell" in j["fehler"]
+

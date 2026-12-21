@@ -13,7 +13,7 @@ die Alternativen für den, der Cloud-Dienste nutzen möchte.
 | Datenschutz | bleibt im Haus (mit lokaler Spracherkennung, siehe [SPRACHSERVER.md](SPRACHSERVER.md), vollständig) | Text geht zu Anthropic | Text geht zu OpenAI |
 | Schlüssel | ggf. `LOKAL_API_KEY` | `ANTHROPIC_API_KEY` | `OPENAI_API_KEY` |
 
-**Modell wählen:** Im Webinterface unter Einstellungen → KI-Agent gibt es das Feld „Modell“. Beim eigenen Server
+**Modell wählen:** Im Webinterface unter Einstellungen → KI-Agent gibt es das Feld „Modell“. Umstellen geht auch in der Handy-App unter Einstellungen → KI-Modell. Beim eigenen Server
 gilt der Name wie beim Server (`GET /v1/models`); bei Claude bzw. OpenAI fragt der
 Pi die Liste bei Anthropic bzw. OpenAI ab (braucht den Schlüssel; ohne ihn steht eine kurze Standardliste da), unter
 „Anderes Modell …“ geht auch ein eigener Name. Ohne eigene Wahl gelten `claude-haiku-5-5` bzw. `gpt-4.1-mini`.

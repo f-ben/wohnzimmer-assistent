@@ -17,6 +17,7 @@ import de.wohnzimmer.assistent.netz.WireGuard
 import de.wohnzimmer.assistent.timer.TimerWecker
 import de.wohnzimmer.assistent.widget.EinkaufWidget
 import de.wohnzimmer.assistent.daten.Api
+import de.wohnzimmer.assistent.daten.KiModellZustand
 import de.wohnzimmer.assistent.daten.Befehl
 import de.wohnzimmer.assistent.daten.BefehleLogik
 import de.wohnzimmer.assistent.daten.BefehleZustand
@@ -969,6 +970,47 @@ class AppModell(app: Application) : AndroidViewModel(app) {
                 EinstellungenZustand(meldung = zustand, fehler = s.assistent == null)
             } catch (e: ApiFehler) {
                 EinstellungenZustand(meldung = fehlerBehandeln(e), fehler = true)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ KI-Modell (wie KI-Agent im Webinterface)
+
+    private val _kiModell = MutableStateFlow(KiModellZustand())
+    val kiModell: StateFlow<KiModellZustand> = _kiModell.asStateFlow()
+    private var kiLaden: Job? = null
+
+    /** Modelle des eingestellten Anbieters holen. */
+    fun kiModellLaden() {
+        val api = api() ?: return
+        kiLaden?.cancel()
+        _kiModell.update { it.copy(laedt = true, meldung = null, fehler = false) }
+        kiLaden = viewModelScope.launch {
+            try {
+                val a = api.kiModelle()
+                _kiModell.update { it.mit(a) }
+            } catch (e: ApiFehler) {
+                val meldung = KiModellZustand.fehlertext(e, fehlerBehandeln(e))
+                _kiModell.update { it.copy(laedt = false, meldung = meldung, fehler = true) }
+            }
+        }
+    }
+
+    fun kiModellWaehlen(modell: String) = _kiModell.update { it.copy(modell = modell, meldung = null, fehler = false) }
+
+    /** Auswahl auf dem Pi einstellen; der Assistent startet dabei neu (etwa 30 s). */
+    fun kiModellUebernehmen() {
+        val api = api() ?: return
+        val z = _kiModell.value
+        if (!z.geaendert || z.speichert) return
+        _kiModell.update { it.copy(speichert = true, meldung = null, fehler = false) }
+        viewModelScope.launch {
+            try {
+                val hinweis = api.kiModellSetzen(z.modell)
+                _kiModell.update { it.uebernommen(hinweis) }
+            } catch (e: ApiFehler) {
+                val meldung = KiModellZustand.fehlertext(e, fehlerBehandeln(e))
+                _kiModell.update { it.copy(speichert = false, meldung = meldung, fehler = true) }
             }
         }
     }

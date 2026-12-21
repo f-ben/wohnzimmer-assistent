@@ -48,6 +48,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.wohnzimmer.assistent.AppModell
 import de.wohnzimmer.assistent.daten.AnhangLogik
 import de.wohnzimmer.assistent.daten.Verbindung
+import de.wohnzimmer.assistent.daten.KiModellZustand
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 
 @Composable
 fun EinstellungenBildschirm(verbindung: Verbindung, modell: AppModell) {
@@ -62,7 +66,7 @@ fun EinstellungenBildschirm(verbindung: Verbindung, modell: AppModell) {
     var logOffen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-    Kopf("Einstellungen", "Verbindung, Sprache und Kopplung")
+    Kopf("Einstellungen", "Verbindung, KI-Modell, Sprache und Kopplung")
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -81,6 +85,7 @@ fun EinstellungenBildschirm(verbindung: Verbindung, modell: AppModell) {
                 OutlinedButton(onClick = { logOffen = true }) { Text("Log anzeigen") }
             }
         }
+        KiModellKarte(modell)
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -232,6 +237,52 @@ private fun Wert(name: String, wert: String) {
     Column {
         Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(wert, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** KI-Modell des Assistenten umstellen – nur das Modell; Anbieter und Server bleiben dem Webinterface vorbehalten. */
+@Composable
+private fun KiModellKarte(modell: AppModell) {
+    val ki by modell.kiModell.collectAsStateWithLifecycle()
+    var offen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { modell.kiModellLaden() }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("KI-Modell", style = MaterialTheme.typography.titleMedium)
+            ki.aktiv?.let {
+                Wert("Läuft gerade", "${it.modell.ifBlank { "–" }} (${KiModellZustand.anbieterTitel(it.gehirn)})")
+            }
+            Box(Modifier.padding(top = 4.dp)) {
+                OutlinedButton(
+                    onClick = { offen = true }, enabled = !ki.laedt && !ki.speichert && ki.liste.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (ki.laedt) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(ki.modellTitel.ifBlank { "Modell wählen" }, maxLines = 1)
+                }
+                DropdownMenu(expanded = offen, onDismissRequest = { offen = false }) {
+                    ki.liste.forEach { m ->
+                        DropdownMenuItem(
+                            text = { Text(m.anzeige, fontWeight = if (m.id == ki.modell) FontWeight.Bold else null) },
+                            onClick = { offen = false; modell.kiModellWaehlen(m.id) },
+                        )
+                    }
+                }
+            }
+            if (ki.hinweis.isNotBlank()) {
+                Text(ki.hinweis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(onClick = modell::kiModellUebernehmen, enabled = ki.geaendert && !ki.speichert && !ki.laedt,
+                modifier = Modifier.padding(top = 4.dp)) {
+                if (ki.speichert) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Übernehmen")
+            }
+            ki.meldung?.let { Meldung(it, fehler = ki.fehler) }
+            Text(
+                "Beim Übernehmen startet der Assistent neu (etwa 30 Sekunden). Anbieter und Server stellst du im " +
+                    "Webinterface unter KI-Agent ein.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

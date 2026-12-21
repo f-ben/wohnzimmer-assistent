@@ -137,6 +137,35 @@ private data class FrageAnfrage(
 @Serializable
 private data class LogAntwort(val text: String = "")
 
+/** Ein Modell zur Auswahl: [id] geht an den Pi, [titel] wird angezeigt. */
+@Serializable
+data class KiModell(val id: String, val titel: String = "") {
+    val anzeige: String get() = titel.ifBlank { id }
+}
+
+/** Was der Pi gerade benutzt („Anbieter“: claude, lokal oder openai). */
+@Serializable
+data class KiAktiv(val gehirn: String = "", val modell: String = "", val url: String = "")
+
+/**
+ * KI-Modell: [aktiv] läuft gerade, [liste] sind die Modelle des eingestellten Anbieters, [modell] ist darin
+ * vorgewählt; [hinweis], wenn die Liste nicht abrufbar war (dann eine Ersatzliste).
+ */
+@Serializable
+data class KiAuswahl(
+    val aktiv: KiAktiv = KiAktiv(),
+    val gehirn: String = "",
+    val modell: String = "",
+    val liste: List<KiModell> = emptyList(),
+    val hinweis: String = "",
+)
+
+@Serializable
+private data class KiAnfrage(val modell: String)
+
+@Serializable
+private data class Hinweis(val hinweis: String = "")
+
 @Serializable
 private data class Erkannt(val text: String = "")
 
@@ -268,6 +297,14 @@ class Api(
         )
         return json.decodeFromString(LogAntwort.serializer(), get("/api/app/logs?" + teile.joinToString("&"))).text
     }
+
+    /** Modelle des eingestellten Anbieters samt dem, was gerade läuft. Anbieter und Server stellt nur das Webinterface um. */
+    suspend fun kiModelle(): KiAuswahl = json.decodeFromString(KiAuswahl.serializer(), get("/api/app/sprachmodell"))
+
+    /** Modell umstellen; der Assistent startet dann neu. Antwort: Hinweis des Pi für die Anzeige. */
+    suspend fun kiModellSetzen(modell: String): String =
+        json.decodeFromString(Hinweis.serializer(),
+            post("/api/app/sprachmodell", json.encodeToString(KiAnfrage.serializer(), KiAnfrage(modell)))).hinweis
 
     suspend fun vergessen() {
         post("/api/app/vergessen", "{}")

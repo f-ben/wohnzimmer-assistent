@@ -657,6 +657,8 @@ def handler_fuer(app: App):
                 return self._json(200, {"text": log_filtern(app.system.logs(zeilen), suche)})
             if p == "/api/app/logs/live":
                 return self._logs_live(q.get("suche", [""])[0].strip()[:200])
+            if p == "/api/app/sprachmodell":   # Modelle des eingestellten Anbieters; Anbieter und Server bleiben
+                return self._json(200, app.modelle.sprachmodell())
             self._json(404, {"fehler": "nicht gefunden"})
 
         def _app_post(self, p: str):
@@ -670,7 +672,8 @@ def handler_fuer(app: App):
                     return self._json(401, {"fehler": "Code falsch oder abgelaufen – im Webinterface neu erzeugen"})
                 return self._json(200, {"token": ergebnis["token"],
                                         "name": app.cfg.get("assistent", {}).get("name", "Assistent")})
-            if self._app_geraet() is None:
+            geraet = self._app_geraet()
+            if geraet is None:
                 return
             if p == "/api/app/hoeren":
                 roh = self._koerper(MAX_AUDIO)
@@ -697,6 +700,12 @@ def handler_fuer(app: App):
                 return self._json(*app.steuerung_anfrage("/vergessen", {}))
             if p == "/api/app/musik":
                 return self._json(*app.steuerung_anfrage("/musik", musik_befehl(d), timeout=15))
+            if p == "/api/app/sprachmodell":
+                # Nur das Modell – Anbieter und Serveradresse ändert allein das Webinterface
+                gehirn = app.modelle.aktives_gehirn()
+                self._aktion(f"App {geraet.get('name', '')!r}: KI-Modell ({gehirn}) → {d.get('modell', '')!r}")
+                e = app.modelle.sprachmodell_anwenden(gehirn, str(d.get("modell", "")))
+                return self._json(400 if "fehler" in e else 200, e)
             self._json(404, {"fehler": "nicht gefunden"})
 
         def _app_fragen(self, text: str, laut: bool, kachel: bool = False, handy_timer: list | None = None,

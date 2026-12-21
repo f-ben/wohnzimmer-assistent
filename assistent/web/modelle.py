@@ -939,10 +939,15 @@ class Modelle:
             return ersatz, f"Modellliste nicht abrufbar ({e})."
         return (liste, "") if liste else (ersatz, "Es wurden keine Modelle gemeldet.")
 
+    def aktives_gehirn(self) -> str:
+        """Der eingestellte Anbieter: claude, lokal oder openai (wie gehirn_erstellen)."""
+        g = self._aktuell().get("gehirn")
+        return g if g in ("lokal", "openai") else "claude"
+
     def sprachmodell(self, gehirn: str = "", url: str = "") -> dict:
         """Aktuelle Einstellung und Auswahlliste – für gehirn/url oder, wenn leer, für das Eingestellte."""
         cfg = self._aktuell()
-        aktiv = cfg.get("gehirn") if cfg.get("gehirn") in ("lokal", "openai") else "claude"   # wie gehirn_erstellen
+        aktiv = self.aktives_gehirn()
         eingestellt = str(cfg["lokal"].get("url") or "").rstrip("/")
         gehirn = gehirn if gehirn in ("claude", "lokal", "openai") else aktiv
         url = (url or "").strip().rstrip("/") or eingestellt

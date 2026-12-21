@@ -66,6 +66,8 @@ Antwort: `{"token": "…", "name": "<Name des Assistenten>"}`. Den `token` gibt 
 | `GET /api/app/musik/suche` | `?q=queen` | `{kuenstler: [{name, titel}], alben: [{name, kuenstler, titel}], titel: [...], listen: [...]}` |
 | `POST /api/app/musik` | genau eins davon: `{aktion, wert}` (`pause`, `weiter`, `stopp`, `naechstes`, `vorheriges`, `nochmal`, `lauter`, `leiser`, `lautstaerke`, `mischen`, `info`) · `{suche, art, mischen}` wie per Sprache (`art`: `auto`, `titel`, `album`, `kuenstler`, `liste`, `alles`) · `{album, kuenstler}` bzw. `{kuenstler}` bzw. `{liste}` genau so wie in der Suche · `{pfade: [...], start}` (höchstens 200) | Zustand wie `GET`, dazu `text` (kurze Rückmeldung, z. B. „Nächster Titel: …“) |
 | `GET /api/app/logs` | optional `?zeilen=300` (10–5000), `?suche=text` | `{text}` – das Log des Assistenten und Webinterfaces wie unter System → Logs; mit `suche` nur Zeilen, die den Text enthalten (Groß-/Kleinschreibung egal) |
+| `GET /api/app/sprachmodell` | – | wie `GET /api/sprachmodell` für den eingestellten Anbieter und Server: `{aktiv: {gehirn, modell, url}, gehirn, url, modell, liste: [{id, titel}], hinweis}` |
+| `POST /api/app/sprachmodell` | `{modell}` | `{ok, hinweis}` bzw. `400 {fehler}` – stellt nur das Modell des eingestellten Anbieters um, der Assistent startet neu; Anbieter, Serveradresse und Schlüssel ändert allein das Webinterface (andere Felder werden ignoriert) |
 | `GET /api/app/logs/live` | optional `?suche=text` | Server-Sent Events, je neue Logzeile ein `data: …`; läuft, bis die Verbindung getrennt wird |
 
 ### Fragen

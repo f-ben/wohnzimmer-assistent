@@ -685,3 +685,10 @@ def test_phonon_abgelegter_ordner_wird_genommen(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "ptts", ptts)
     tts_erstellen(_mischen(STANDARD, {"tts": {"engine": "phonon"}, "basis_ordner": tmp_path}))
     assert ptts.modell[0] == str(ordner)
+
+
+def test_aktives_gehirn(tmp_path):
+    """Die Handy-App darf nur das Modell dieses Anbieters umstellen."""
+    for wert, erwartet in (("lokal", "lokal"), ("openai", "openai"), ("claude", "claude"), ("quatsch", "claude")):
+        m = Modelle(tmp_path, lambda w=wert: {"text": f"gehirn: {w}\n"}, lambda t: {}, lambda: (0, ""))
+        assert m.aktives_gehirn() == erwartet

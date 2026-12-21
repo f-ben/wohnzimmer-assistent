@@ -295,6 +295,30 @@ class ApiTest {
     }
 
     @Test
+    fun kiModellLesenUndSetzen() = runBlocking {
+        antworten["/api/app/sprachmodell"] = 200 to """{"aktiv": {"gehirn": "lokal", "modell": "Qwen", "url": "http://basalt/v1"},
+            "gehirn": "claude", "url": "http://basalt/v1", "modell": "claude-x", "unbekannt": 1,
+            "liste": [{"id": "claude-x", "titel": "Claude X"}, {"id": "claude-y"}], "hinweis": ""}"""
+        val a = Api(adresse, "k").kiModelle()
+        assertEquals("GET /api/app/sprachmodell", anfragen.last().first)
+        assertEquals(KiAktiv("lokal", "Qwen", "http://basalt/v1"), a.aktiv)
+        assertEquals(listOf("Claude X", "claude-y"), a.liste.map { it.anzeige })
+
+        antworten["/api/app/sprachmodell"] = 200 to """{"ok": true, "hinweis": "claude-x übernommen"}"""
+        assertEquals("claude-x übernommen", Api(adresse, "k").kiModellSetzen("claude-x"))
+        assertEquals("POST /api/app/sprachmodell", anfragen.last().first)
+        assertEquals("""{"modell":"claude-x"}""", anfragen.last().third)   // nur das Modell, kein Anbieter/Server
+
+        antworten["/api/app/sprachmodell"] = 400 to """{"fehler": "Für Claude fehlt der ANTHROPIC_API_KEY"}"""
+        try {
+            Api(adresse, "k").kiModellSetzen("claude-x")
+            fail()
+        } catch (e: ApiFehler.Server) {
+            assertEquals("Für Claude fehlt der ANTHROPIC_API_KEY", e.message)
+        }
+    }
+
+    @Test
     fun vergessen() = runBlocking {
         antworten["/api/app/vergessen"] = 200 to """{"ok": true}"""
         Api(adresse, "k").vergessen()

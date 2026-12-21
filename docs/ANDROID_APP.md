@@ -127,7 +127,7 @@ Berechtigung, zeigt die App „Pi nicht erreichbar – VPN starten“ und öffne
    Lautstärke; Suche nach Künstlern, Alben, Playlists und Titeln, Antippen spielt ab; „Zufall aus der ganzen
    Sammlung“. Aktualisiert sich alle 2 s, solange der Reiter offen ist (siehe [MUSIK.md](MUSIK.md)).
 4. **Befehle** – Kacheln aus `app.befehle`, darunter letzte Antwort; langes Drücken = Satz bearbeiten (lokal).
-5. **Einstellungen** – Koppeln per QR, Verbindung testen, Vorlesen ein/aus, Farbschema Tag/Nacht (Nacht = dunkel, Standard; Tag = helles Schema der Webseite), Abmelden.
+5. **Einstellungen** – Koppeln per QR, Verbindung testen, KI-Modell umstellen (nur das Modell des eingestellten Anbieters; Anbieter und Server bleiben dem Webinterface vorbehalten; der Assistent startet dabei neu), Vorlesen ein/aus, Farbschema Tag/Nacht (Nacht = dunkel, Standard; Tag = helles Schema der Webseite), Abmelden.
 
 Extras für später: Startbildschirm-Widget (Einkaufsliste), „Teilen → Einkaufsliste“, Kachel in den
 Schnelleinstellungen für eine Sprachfrage.
