@@ -99,7 +99,9 @@ fun UnterhaltungBildschirm(modell: AppModell) {
     // egal ob getippt oder gesprochen
     val letzteLaenge = z.nachrichten.lastOrNull()?.text?.length ?: 0
     val ende = UnterhaltungLogik.letzterEintrag(z.nachrichten.size, z.hinweis != null, offline)
-    LaunchedEffect(z.nachrichten.size, letzteLaenge, z.hinweis, offline, z.hoert) {
+    // Bilder kommen oft nach dem Text dazu: Text und Anzahl der Nachrichten bleiben gleich, die Blase wird aber höher
+    val letzteBilder = z.nachrichten.lastOrNull()?.bilder?.size ?: 0
+    LaunchedEffect(z.nachrichten.size, letzteLaenge, letzteBilder, z.hinweis, offline, z.hoert) {
         if (ende >= 0) {
             liste.animateScrollToItem(ende)
             liste.scrollBy(100_000f)            // Rest bis ganz unten; mehr als möglich wird nicht gerollt
