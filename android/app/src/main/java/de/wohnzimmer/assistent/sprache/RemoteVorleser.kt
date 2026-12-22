@@ -8,6 +8,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
@@ -23,12 +26,17 @@ class RemoteVorleser(private val context: Context) {
     private var spieler: MediaPlayer? = null
     private var saetze: Channel<String>? = null
 
+    /** Vorlesen läuft (oder wartet auf den nächsten Satz) – so lange bleibt der Bildschirm an. */
+    private val _spricht = MutableStateFlow(false)
+    val spricht: StateFlow<Boolean> = _spricht.asStateFlow()
+
     /** [holen] liefert das WAV zu einem Satz; [beiFehler] bekommt jeden Satz ab dem ersten, der nicht ging. */
     fun beginnen(scope: CoroutineScope, holen: suspend (String) -> ByteArray, beiFehler: (String) -> Unit) {
         stopp()
         val eingang = Channel<String>(Channel.UNLIMITED).also { saetze = it }
         val toene = Channel<ByteArray>(1)   // höchstens ein Satz im Voraus geholt
-        job = scope.launch {
+        _spricht.value = true
+        val neu = scope.launch {
             var fehlerAb: String? = null
             val holer = launch {
                 var aktuell: String? = null
@@ -55,6 +63,8 @@ class RemoteVorleser(private val context: Context) {
                 for (satz in eingang) beiFehler(satz)   // was danach noch kommt, auch mit der Handy-Stimme
             }
         }
+        job = neu
+        neu.invokeOnCompletion { if (job === neu) _spricht.value = false }   // nicht, wenn schon die nächste läuft
     }
 
     fun anhaengen(satz: String) {
@@ -95,6 +105,7 @@ class RemoteVorleser(private val context: Context) {
         saetze = null
         job?.cancel()
         job = null
+        _spricht.value = false
         spieler?.let { runCatching { it.stop(); it.release() } }
         spieler = null
     }

@@ -1,6 +1,7 @@
 package de.wohnzimmer.assistent
 
 import android.app.Application
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
@@ -32,6 +33,7 @@ import de.wohnzimmer.assistent.daten.AnhangFehler
 import de.wohnzimmer.assistent.daten.AnhangSpeicher
 import de.wohnzimmer.assistent.daten.Speicher
 import de.wohnzimmer.assistent.daten.anhangDateien
+import de.wohnzimmer.assistent.daten.mitWiederholung
 import de.wohnzimmer.assistent.daten.UnterhaltungLogik
 import de.wohnzimmer.assistent.daten.UnterhaltungZustand
 import de.wohnzimmer.assistent.daten.Verbindung
@@ -45,6 +47,7 @@ import de.wohnzimmer.assistent.sprache.Sprachausgabe
 import de.wohnzimmer.assistent.sprache.Spracheingabe
 import de.wohnzimmer.assistent.sprache.Vorleser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +55,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -60,6 +64,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface Zugang {
     data object Laden : Zugang
@@ -145,16 +150,30 @@ class AppModell(app: Application) : AndroidViewModel(app) {
     private val _unterhaltungZeigen = MutableStateFlow(0L)
     val unterhaltungZeigen: StateFlow<Long> = _unterhaltungZeigen.asStateFlow()
 
+    /** Erste Nachricht, die über dem Sperrbildschirm sichtbar ist (UnterhaltungLogik.beiGesperrt); null = keine. */
+    private val _gesperrtAb = MutableStateFlow<Long?>(null)
+    val gesperrtAb: StateFlow<Long?> = _gesperrtAb.asStateFlow()
+
+    /** Der gespeicherte Verlauf ist da – vorher würde er eine neue Frage überschreiben (Kaltstart als Assistent). */
+    private val verlaufGeladen = CompletableDeferred<Unit>()
+
     /** Ein/Aus-Taste gedrückt gehalten: Unterhaltung zeigen und (wenn möglich) gleich zuhören. */
     fun alsAssistentGestartet(zuhoeren: Boolean) {
         _unterhaltungZeigen.value = _unterhaltungZeigen.value + 1
-        if (!zuhoeren) return
+        _gesperrtAb.value = null
         viewModelScope.launch {
+            verlaufGeladen.await()
+            _gesperrtAb.value = _unterhaltung.value.naechsteId
+            if (!zuhoeren) return@launch
             // Kaltstart: erst abwarten, ob die App gekoppelt ist (Zugang wird gerade geladen)
             if (zugang.first { it !is Zugang.Laden } !is Zugang.Gekoppelt) return@launch
             if (_unterhaltung.value.hoert || _unterhaltung.value.antwortLaeuft) return@launch
-            // Offline geht nur die Android-Erkennung – mit „Remote“ erkennt der Pi
-            if (_netz.value.offline && vorlieben.value.spracheingabe == Spracheingabe.REMOTE) return@launch
+            // Offline geht nur die Android-Erkennung – mit „Remote“ erkennt der Pi. „Offline“ kann aber der alte Stand
+            // von vor der Pause sein: erst neu prüfen
+            if (_netz.value.offline && vorlieben.value.spracheingabe == Spracheingabe.REMOTE && !verbindungAbwarten()) {
+                _unterhaltung.update { it.copy(hinweis = "Der Pi ist nicht erreichbar.") }
+                return@launch
+            }
             zuhoeren(Ziel.FRAGE)
         }
     }
@@ -179,6 +198,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         erreichbar = { api()?.erreichbar() ?: false },
         tunnelAn = { wireGuard.schalten(true, vorlieben.value.tunnel) },
         warten = { delay(it) },
+        netzDa = { app.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null },
     )
     private var pruefJob: Job? = null
     private var wiederJob: Job? = null
@@ -208,7 +228,15 @@ class AppModell(app: Application) : AndroidViewModel(app) {
     private val erkennung = AndroidErkennung(app)
     private val aufnahme = Aufnahme()
     private val vorleser by lazy { Vorleser(app) }
-    private val fernVorleser by lazy { RemoteVorleser(app) }
+    private val fernVorleser = RemoteVorleser(app)
+
+    /**
+     * Hört zu, antwortet oder spricht: Bildschirm anlassen. Geht er aus, zählt die App als Hintergrund-App – Android
+     * schaltet ihr dann den Ton stumm bzw. sperrt das Netz, und statt der Pi-Stimme käme die des Handys.
+     */
+    val beschaeftigt: StateFlow<Boolean> =
+        combine(_unterhaltung, fernVorleser.spricht) { u, spricht -> u.hoert || u.antwortLaeuft || spricht }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     private var antwortJob: Job? = null
     private var aufnahmeJob: Job? = null
     private var hoertFuer = Ziel.FRAGE
@@ -219,6 +247,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {          // Verlauf der Unterhaltung: bleibt, bis man „Neue Unterhaltung“ drückt
             _unterhaltung.value = UnterhaltungLogik.wiederhergestellt(speicher.unterhaltung())
+            verlaufGeladen.complete(Unit)
             // Reste von Anhängen, die nie gesendet wurden oder aus dem gekürzten Verlauf fielen, wegräumen
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { anhangSpeicher.aufraeumen(_unterhaltung.value.anhangDateien()) }
             anhangGroesseLesen()
@@ -304,7 +333,10 @@ class AppModell(app: Application) : AndroidViewModel(app) {
 
     /** Zugangsschlüssel gilt nicht mehr (im Webinterface entfernt): zurück zum Koppeln. */
     private suspend fun fehlerBehandeln(e: ApiFehler): String {
-        if (e is ApiFehler.NichtErreichbar && !LokalesNetz.fehlt(getApplication())) offlineMelden()
+        // Ein einzelner Fehlschlag heißt noch nicht offline (WLAN wacht gerade auf): prüfen, das entscheidet. Steht
+        // „offline“ schon fest und der nächste Versuch ist geplant, dabei bleiben.
+        val stehtFest = _netz.value.netz == Netz.OFFLINE && wiederJob?.isActive == true
+        if (e is ApiFehler.NichtErreichbar && !stehtFest && !LokalesNetz.fehlt(getApplication())) verbindungPruefen()
         if (e is ApiFehler.NichtGekoppelt) {
             val bisher = (zugang.value as? Zugang.Gekoppelt)?.verbindung
             speicher.vergessen()
@@ -563,20 +595,28 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         val api = api() ?: return
         val frage = text.trim()
         val angehaengt = _anhaenge.value
-        if ((frage.isEmpty() && angehaengt.isEmpty()) || _unterhaltung.value.antwortLaeuft || _netz.value.offline) return
+        if ((frage.isEmpty() && angehaengt.isEmpty()) || _unterhaltung.value.antwortLaeuft) return
+        // Gesprochenes nie still verwerfen: „offline“ kann der Stand von vor der Pause sein, unten wird neu geprüft
+        if (_netz.value.offline && !perSprache) return
         vorlesenStoppen()
         val v = vorlieben.value
         val vorlesenJetzt = v.vorlesen.jetzt(perSprache, v.imWohnzimmer)
         // Satz für Satz schon beim Entstehen vorlesen (Schalter in den Einstellungen), sonst erst die fertige Antwort
         val strom = if (vorlesenJetzt && v.vorlesenSofort) SatzStrom() else null
-        if (strom != null) vorlesenBeginnen()
         _unterhaltung.update { UnterhaltungLogik.frage(it, frage, angehaengt) }
         _anhaenge.value = emptyList()           // die Dateien gehören jetzt zur Nachricht im Verlauf
         antwortJob = viewModelScope.launch {
             try {
+                if (_netz.value.offline && !verbindungAbwarten()) {
+                    _unterhaltung.update { UnterhaltungLogik.fehler(it, "Der Pi ist nicht erreichbar.") }
+                    return@launch
+                }
+                // Erst jetzt: Vorher könnte „offline“ noch gelten, dann spräche die Handy-Stimme
+                if (strom != null) vorlesenBeginnen()
                 var antwort: String? = null
                 val dateien = angehaengt.mapNotNull { anhangSpeicher.lesen(it) }
-                api.fragen(frage, v.imWohnzimmer, handyTimer = handyTimerFuerPi(v), anhaenge = dateien).collect { e ->
+                val handyTimer = handyTimerFuerPi(v)
+                mitWiederholung(::verbindungAbwarten) { api.fragen(frage, v.imWohnzimmer, handyTimer = handyTimer, anhaenge = dateien).collect { e ->
                     when (e) {
                         is FrageEreignis.Stueck -> {
                             _unterhaltung.update { UnterhaltungLogik.stueck(it, e.text) }
@@ -592,9 +632,10 @@ class AppModell(app: Application) : AndroidViewModel(app) {
                         }
                         is FrageEreignis.Fehler -> _unterhaltung.update { UnterhaltungLogik.fehler(it, e.meldung) }
                         is FrageEreignis.Bilder -> _unterhaltung.update { UnterhaltungLogik.bilder(it, e.bilder) }
+                        is FrageEreignis.Videos -> _unterhaltung.update { UnterhaltungLogik.videos(it, e.videos) }
                         is FrageEreignis.Timer -> TimerWecker.anwenden(getApplication(), e)
                     }
-                }
+                } }
                 if (strom != null) vorlesenEnde()
                 _unterhaltung.update { UnterhaltungLogik.abgebrochen(it, "Die Verbindung ist abgerissen – bitte noch einmal fragen.") }
                 antwort?.let { if (vorlesenJetzt && strom == null) vorlesen(it) }
@@ -602,6 +643,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
                 _unterhaltung.update { UnterhaltungLogik.abgebrochen(it, "Abgebrochen.") }
                 throw e
             } catch (e: ApiFehler) {
+                if (strom != null) vorlesenEnde()        // sonst wartet das Vorlesen ewig und hält den Bildschirm an
                 val meldung = fehlerBehandeln(e)
                 _unterhaltung.update { UnterhaltungLogik.fehler(it, meldung) }
             }
@@ -623,7 +665,10 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         val api = api()
         fernAktiv = vorlieben.value.sprachausgabe == Sprachausgabe.REMOTE && api != null && !_netz.value.offline
         if (fernAktiv && api != null) {
-            fernVorleser.beginnen(viewModelScope, holen = { api.sprechen(it) }, beiFehler = { vorleser.anhaengen(it) })
+            fernVorleser.beginnen(viewModelScope, holen = { satz ->
+                // Kurzer Aussetzer: noch einmal, bevor die Handy-Stimme übernimmt
+                mitWiederholung({ delay(SPRECHEN_NEU_MS); true }, darf = { it.kurzerAussetzer }) { api.sprechen(satz) }
+            }, beiFehler = { vorleser.anhaengen(it) })
         }
     }
 
@@ -726,7 +771,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
                         is FrageEreignis.Stueck -> text += e.text
                         is FrageEreignis.Fertig -> text = e.antwort.ifBlank { text }
                         is FrageEreignis.Fehler -> { text = e.meldung; fehler = true }
-                        is FrageEreignis.Bilder -> Unit       // Kacheln zeigen nur den Text
+                        is FrageEreignis.Bilder, is FrageEreignis.Videos -> Unit   // Kacheln zeigen nur den Text
                         is FrageEreignis.Timer -> TimerWecker.anwenden(getApplication(), e)
                     }
                 }
@@ -814,6 +859,14 @@ class AppModell(app: Application) : AndroidViewModel(app) {
             }
             if (ergebnis.online) online() else offlineMelden()
         }
+    }
+
+    /** Verbindung neu prüfen und das Ergebnis abwarten (WLAN aufwachen lassen, ggf. Tunnel einschalten). */
+    private suspend fun verbindungAbwarten(): Boolean {
+        verbindungPruefen()
+        // Nicht auf pruefJob warten: der gleicht nach „online“ noch die Einkaufsliste ab
+        val stand = withTimeoutOrNull(VERBINDEN_MAX_MS) { _netz.first { it.netz == Netz.ONLINE || it.netz == Netz.OFFLINE } }
+        return stand?.netz == Netz.ONLINE
     }
 
     private suspend fun online() {
@@ -931,6 +984,9 @@ class AppModell(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val MAX_ZUHOEREN_MS = 30_000L
         const val LOG_ZEILEN = 500
+        const val SPRECHEN_NEU_MS = 700L
+        /** Länger als der Verbindungswächter mit Tunnel höchstens braucht. */
+        const val VERBINDEN_MAX_MS = 60_000L
     }
 
     private fun remoteZuhoeren() {
@@ -941,7 +997,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
                 val wav = aufnahme.aufnehmen()
                 if (wav == null) return@launch hinweisZeigen("Nichts gehört – noch einmal?")
                 _unterhaltung.update { it.copy(zwischentext = "Erkenne …") }
-                gehoert(api.hoeren(wav))
+                gehoert(mitWiederholung(::verbindungAbwarten) { api.hoeren(wav) })
             } catch (e: ApiFehler) {
                 hinweisZeigen(fehlerBehandeln(e))
             } catch (e: IllegalStateException) {

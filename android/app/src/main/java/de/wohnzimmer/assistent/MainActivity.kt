@@ -1,10 +1,16 @@
 package de.wohnzimmer.assistent
 
 import android.Manifest
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,12 +20,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.wohnzimmer.assistent.netz.WireGuard
 import de.wohnzimmer.assistent.timer.TimerWecker
 import de.wohnzimmer.assistent.ui.Hauptbildschirm
 import de.wohnzimmer.assistent.ui.KoppelnBildschirm
+import de.wohnzimmer.assistent.ui.Sperrbildschirm
 import de.wohnzimmer.assistent.ui.WohnzimmerThema
 
 class MainActivity : ComponentActivity() {
@@ -62,7 +72,18 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            WohnzimmerThema(nacht = v.nacht) { App(modell) }
+            // Hört zu, antwortet oder spricht: Bildschirm nicht ausgehen lassen (sonst verstummt die Pi-Stimme)
+            val beschaeftigt by modell.beschaeftigt.collectAsStateWithLifecycle()
+            androidx.compose.runtime.DisposableEffect(beschaeftigt) {
+                if (beschaeftigt) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            }
+            WohnzimmerThema(nacht = v.nacht) {
+                // Reiter und angefangener Text der App bleiben über den Sperrbildschirm hinweg erhalten
+                val merker = rememberSaveableStateHolder()
+                if (gesperrt) Sperrbildschirm(modell, onEntsperren = ::entsperren)
+                else merker.SaveableStateProvider("app") { App(modell) }
+            }
         }
     }
 
@@ -70,6 +91,52 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         linkVerarbeiten(intent)
     }
+
+    override fun onStart() {
+        super.onStart()
+        gesperrtLesen()
+        ContextCompat.registerReceiver(this, entsperrt, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gesperrtLesen()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        unregisterReceiver(entsperrt)
+        // Bildschirm aus oder App verlassen: beim nächsten Einschalten kommt wieder der normale Sperrbildschirm
+        if (!isChangingConfigurations) ueberSperrbildschirm(false)
+    }
+
+    /** Handy gesperrt (PIN, Finger …)? Dann zeigt die App nur [Sperrbildschirm] statt Verlauf, Listen und Einstellungen. */
+    private var gesperrt by mutableStateOf(false)
+
+    private fun gesperrtLesen() {
+        gesperrt = getSystemService(KeyguardManager::class.java).isDeviceLocked
+    }
+
+    private val entsperrt = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = gesperrtLesen()
+    }
+
+    /**
+     * Als Assistent bei gesperrtem Handy: über dem Sperrbildschirm zeigen. Sonst läuft die App unsichtbar dahinter und
+     * zählt als Hintergrund-App – Android schaltet dann die Pi-Stimme stumm bzw. sperrt das Netz (Handy-Stimme sprang ein).
+     */
+    private fun ueberSperrbildschirm(an: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(an)
+            setTurnScreenOn(an)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (an) window.addFlags(flags) else window.clearFlags(flags)
+        }
+    }
+
+    private fun entsperren() = getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, null)
 
     /**
      * QR-Code mit der Kamera-App gescannt → wohnzimmer://koppeln?… koppelt gleich.
@@ -83,6 +150,8 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(EINKAUF_ZEIGEN, false) -> modell.einkaufNachVorne()
             intent.getBooleanExtra(BEFEHLE_ZEIGEN, false) -> modell.befehleNachVorne()
             intent.action == Intent.ACTION_ASSIST -> {
+                gesperrtLesen()
+                ueberSperrbildschirm(true)
                 // Als Standard-Assistent aufgerufen: Unterhaltung nach vorne und gleich zuhören (wenn das Mikro darf)
                 val mikro = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 modell.alsAssistentGestartet(zuhoeren = mikro)

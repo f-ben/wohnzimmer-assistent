@@ -28,8 +28,8 @@ class OfflineTest {
     }
 
     @Test
-    fun unterwegsTunnelEinUndNachEinerSekundeOnline() = runTest {
-        val w = Welt(antwortetAbVersuch = 3)       // 1. Versuch ohne Tunnel, dann zwei Sekunden bis er steht
+    fun unterwegsTunnelEinUndOnline() = runTest {
+        val w = Welt(antwortetAbVersuch = 3)       // zwei Versuche ohne Tunnel, der erste mit Tunnel klappt
         assertEquals(Verbindungswaechter.Ergebnis(online = true, tunnelEingeschaltet = true), w.waechter.pruefen(true))
         assertEquals(1, w.tunnelBefehle)
         assertEquals(2_000L, w.gewartetMs)
@@ -39,8 +39,8 @@ class OfflineTest {
     fun tunnelHilftNichtNachZehnSekundenOffline() = runTest {
         val w = Welt()
         assertEquals(Verbindungswaechter.Ergebnis(online = false, tunnelEingeschaltet = true), w.waechter.pruefen(true))
-        assertEquals(1 + Verbindungswaechter.VERSUCHE_MIT_TUNNEL, w.versuche)
-        assertEquals(10_000L, w.gewartetMs)
+        assertEquals(1 + Verbindungswaechter.NEU_VOR_TUNNEL + Verbindungswaechter.VERSUCHE_MIT_TUNNEL, w.versuche)
+        assertEquals(11_000L, w.gewartetMs)
     }
 
     @Test
@@ -49,7 +49,7 @@ class OfflineTest {
         // nächste Versuch wieder einschalten – früher blieb die App dann für immer offline
         val w = Welt()
         w.waechter.pruefen(true)
-        w.antwortetAbVersuch = w.versuche + 2
+        w.antwortetAbVersuch = w.versuche + 3
         val e = w.waechter.pruefen(true)
         assertEquals(2, w.tunnelBefehle)
         assertTrue(e.online)
@@ -63,7 +63,7 @@ class OfflineTest {
             val e = w.waechter.pruefen(auto)
             assertFalse(e.online)
             assertFalse(e.tunnelEingeschaltet)
-            assertEquals("kein Warten", 0L, w.gewartetMs)
+            assertEquals("höchstens kurz warten", if (auto) 1_000L else 3_000L, w.gewartetMs)
         }
     }
 
@@ -123,5 +123,50 @@ class OfflineTest {
     fun zwischengespeicherteListeMitWarteschlange() {
         assertEquals(listOf("Eier", "Brot"),
             EinkaufLogik.anwenden(listOf("Milch", "Eier"), listOf(Aenderung(false, "milch"), Aenderung(true, "Brot"))))
+    }
+
+    @Test
+    fun nachLangerPauseAufWlanWartenStattGleichOffline() = runTest {
+        // Regression: Bildschirm war länger aus, das WLAN wacht erst auf – der erste Fehlversuch hieß sofort „offline“
+        for (auto in listOf(true, false)) {
+            val w = Welt(antwortetAbVersuch = 2)
+            assertEquals(Verbindungswaechter.Ergebnis(online = true, tunnelEingeschaltet = false), w.waechter.pruefen(auto))
+            assertEquals("Tunnel zu Hause nicht anfassen", 0, w.tunnelBefehle)
+        }
+    }
+
+    @Test
+    fun ohneJedesNetzErstDaraufWarten() = runTest {
+        // Regression: Ohne Netz scheitert jeder Versuch sofort – die App gab auf, bevor das WLAN wieder da war
+        for ((netzNachMs, online) in listOf(6_000L to true, Long.MAX_VALUE to false)) {
+            var zeit = 0L
+            val e = Verbindungswaechter(
+                erreichbar = { zeit >= netzNachMs }, tunnelAn = { false }, warten = { zeit += it }, netzDa = { zeit >= netzNachMs },
+            ).pruefen(false)
+            assertEquals(online, e.online)
+            assertTrue("nicht ewig", zeit <= Verbindungswaechter.NETZ_WARTEN_MS + 3_000L)
+        }
+    }
+
+    @Test
+    fun wiederholungNurWennNichtsGesendetWurde() = runTest {
+        var versuche = 0
+        var verbunden = 0
+        assertEquals("Antwort", mitWiederholung({ verbunden++; true }) {
+            if (++versuche == 1) throw ApiFehler.NichtErreichbar("ConnectException", gesendet = false)
+            "Antwort"
+        })
+        assertEquals(2 to 1, versuche to verbunden)
+
+        // Schon unterwegs: „Licht umschalten“ darf nicht doppelt laufen. Und ohne Verbindung bleibt es beim Fehler.
+        for ((gesendet, geht) in listOf(true to true, false to false)) {
+            versuche = 0
+            try {
+                mitWiederholung<String>({ geht }) { versuche++; throw ApiFehler.NichtErreichbar("x", gesendet) }
+                org.junit.Assert.fail()
+            } catch (e: ApiFehler.NichtErreichbar) {
+                assertEquals(1, versuche)
+            }
+        }
     }
 }

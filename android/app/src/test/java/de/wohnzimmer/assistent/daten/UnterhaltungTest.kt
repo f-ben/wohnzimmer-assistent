@@ -118,6 +118,56 @@ class UnterhaltungTest {
     }
 
     @Test
+    fun videosEreignisVomPi() {
+        // „Öffne doch mal so einen Link“ zu einer Mediathek-Seite (Log vom 21.12.2026): der Pi schickt eine Video-Karte
+        val l = SseLeser()
+        val roh = listOf(
+            "event: videos",
+            """data: {"videos": [{"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "titel": "Flugzeugbau",""" +
+                """ "vorschau": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", "quelle": "YouTube", "art": "youtube",""" +
+                """ "einbetten": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", "dauer": "12:34", "neu": 1},""" +
+                """ {"url": "https://www.ardmediathek.de/video/die-maus/x", "quelle": "ARD Mediathek", "art": "mediathek"},""" +
+                """ {"url": "javascript:alert(1)"}]}""",
+            "",
+        )
+        val e = roh.mapNotNull { l.zeile(it) }.single() as FrageEreignis.Videos
+        assertEquals(listOf("YouTube", "ARD Mediathek"), e.videos.map { it.quelle })
+        assertEquals("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", e.videos[0].player)
+        assertEquals("12:34", e.videos[0].dauer)
+        assertNull("Mediathek: kein Player, Antippen öffnet die Seite", e.videos[1].player)
+        assertNull(listOf("event: videos", "data: {\"videos\": [{\"url\": \"ftp://x\"}]}", "").mapNotNull { l.zeile(it) }.singleOrNull())
+    }
+
+    @Test
+    fun nurBekanntePlayerLaufenInDerApp() {
+        assertNull(Video("https://a.test/", einbetten = "https://evil.test/embed/1").player)
+        assertNull(Video("https://a.test/", einbetten = "http://www.youtube-nocookie.com/embed/x").player)   // nur https
+        assertNull(Video("https://a.test/", einbetten = "kaputt ::").player)
+        assertEquals("https://player.vimeo.com/video/76979871",
+            Video("https://vimeo.com/76979871", einbetten = "https://player.vimeo.com/video/76979871").player)
+    }
+
+    @Test
+    fun nurVideosOhneErledigtUndOhneDoppelte() {
+        val v = Video("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        var z = UnterhaltungLogik.videos(UnterhaltungLogik.frage(UnterhaltungZustand(), "Zeig mir ein Video"), listOf(v))
+        z = UnterhaltungLogik.videos(z, listOf(v))
+        z = UnterhaltungLogik.fertig(z, "")
+        assertEquals("", z.nachrichten.last().text)
+        assertEquals(listOf(v), z.nachrichten.last().videos)
+        assertEquals(z, UnterhaltungLogik.videos(z, listOf(Video("https://vimeo.com/1"))))   // nach dem Ende nichts mehr
+    }
+
+    @Test
+    fun playerSeiteMitAutoplayUndSauberemAttribut() {
+        val seite = de.wohnzimmer.assistent.ui.playerSeite("https://www.youtube-nocookie.com/embed/abc?start=5")
+        assertTrue(seite.contains("""src="https://www.youtube-nocookie.com/embed/abc?start=5&amp;autoplay=1&amp;playsinline=1""""))
+        assertTrue(seite.contains("referrerpolicy=\"strict-origin-when-cross-origin\""))
+        val ohne = de.wohnzimmer.assistent.ui.playerSeite("https://player.vimeo.com/video/1")
+        assertTrue(ohne.contains("video/1?autoplay=1"))
+    }
+
+    @Test
     fun bilderHaengenAnDerLaufendenAntwortUndBleiben() {
         val a = Bild("https://b.test/a.jpg")
         val b = Bild("https://b.test/b.jpg")
@@ -198,5 +248,15 @@ class UnterhaltungTest {
         assertEquals(-1, UnterhaltungLogik.letzterEintrag(0, hinweis = false, offline = false))
         assertEquals(3, UnterhaltungLogik.letzterEintrag(4, hinweis = false, offline = false))
         assertEquals(5, UnterhaltungLogik.letzterEintrag(4, hinweis = true, offline = true))
+    }
+
+    @Test
+    fun ueberDemSperrbildschirmNurDieNeueFrage() {
+        var z = UnterhaltungLogik.fertig(UnterhaltungLogik.frage(UnterhaltungZustand(), "Geheim?"), "Alter Verlauf")
+        val ab = z.naechsteId
+        assertEquals(emptyList<Nachricht>(), UnterhaltungLogik.beiGesperrt(z, ab))
+        z = UnterhaltungLogik.fertig(UnterhaltungLogik.frage(z, "Wie spät ist es?"), "Halb elf.")
+        assertEquals(listOf("Wie spät ist es?", "Halb elf."), UnterhaltungLogik.beiGesperrt(z, ab).map { it.text })
+        assertEquals("Verlauf noch nicht geladen", emptyList<Nachricht>(), UnterhaltungLogik.beiGesperrt(z, null))
     }
 }

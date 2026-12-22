@@ -336,4 +336,47 @@ class ApiTest {
             assertTrue(e.message!!.contains("nicht erreichbar"))
         }
     }
+
+    @Test
+    fun abgerissenerSatzWirdNochEinmalGeholt() = runBlocking {
+        // Regression: Riss das WAV mittendrin ab (Mobilfunk → WLAN beim Aufwachen), sprach den Rest die Handy-Stimme
+        val s = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        var nr = 0
+        val faden = kotlin.concurrent.thread {
+            repeat(2) {
+                s.accept().use { c ->
+                    c.getInputStream().read(ByteArray(4096))
+                    val koerper = if (nr++ == 0) "RI" else "RIFF"
+                    c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n$koerper".toByteArray())
+                }
+            }
+        }
+        val api = Api("http://127.0.0.1:${s.localPort}", "k")
+        val wav = mitWiederholung({ true }, darf = { it.kurzerAussetzer }) { api.sprechen("Hallo") }
+        assertEquals("RIFF", wav.decodeToString())
+        faden.join(2_000)
+        s.close()
+        assertEquals("nach langem Warten nicht noch einmal", false, ApiFehler.NichtErreichbar("SocketTimeoutException").kurzerAussetzer)
+    }
+
+    @Test
+    fun fehlerWeissObDieAnfrageRausging() = runBlocking {
+        // Annehmen und sofort auflegen, nachdem die Anfrage da ist: gesendet. Kein Server: nicht gesendet.
+        val auflegen = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        val faden = kotlin.concurrent.thread {
+            runCatching { while (true) auflegen.accept().use { it.getInputStream().read(ByteArray(4096)) } }
+        }
+        val besetzt = "http://127.0.0.1:${auflegen.localPort}"
+        suspend fun gesendet(a: String, tun: suspend (Api) -> Unit): Boolean = try {
+            tun(Api(a, "k"))
+            error("hätte scheitern müssen")
+        } catch (e: ApiFehler.NichtErreichbar) {
+            e.gesendet
+        }
+        val arten = listOf<suspend (Api) -> Unit>({ it.fragen("Hallo", false).toList() }, { it.sprechen("Hallo") }, { it.hoeren(ByteArray(4)) })
+        for (art in arten) assertTrue(gesendet(besetzt, art))
+        auflegen.close()
+        faden.join(2_000)
+        for (art in arten) assertEquals(false, gesendet(besetzt, art))
+    }
 }

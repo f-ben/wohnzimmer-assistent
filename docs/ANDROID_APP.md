@@ -172,7 +172,7 @@ Adresse und Code eintippen.
 
 **Bauen und installieren:** `android/` in Android Studio öffnen, Handy per USB (Entwickleroptionen → USB-Debugging)
 anschließen, ▶ drücken. Ohne Android Studio: `./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`.
-Tests: `./gradlew testDebugUnitTest` (54 Tests, auch Offline-Logik und Verbindungswächter: API samt Streaming gegen einen nachgebauten Server, Kopplungslink, Listen- und Unterhaltungslogik, WAV, Sprachende, Vorlesen).
+Tests: `./gradlew testDebugUnitTest` (113 Tests, auch Offline-Logik und Verbindungswächter: API samt Streaming gegen einen nachgebauten Server, Kopplungslink, Listen- und Unterhaltungslogik, WAV, Sprachende, Vorlesen).
 
 Im Emulator geprüft (Android 17, gegen das echte Webinterface mit nachgebautem Assistenten auf dem PC, Adresse
 `http://10.0.2.2:…`): Erlaubnis-Abfrage, Koppeln per Link, Liste laden, schnelles Abhaken, Hinzufügen mit Komma,
@@ -232,8 +232,13 @@ Zähler zählt; angezeigt wird immer Bezug positiv, Einspeisung negativ.
 **Offline-Modus** (`daten/Verbindungswaechter.kt`, `AppModell.kt`):
 
 - Erreichbarkeit: beim Start, beim Zurückkehren in die App und alle 30 s solange offline – **oder sofort beim Tippen auf
-  den roten Balken** („VERBINDE …“). Test mit 3 s Zeitlimit; jede Anfrage, die am Netz scheitert, schaltet ebenfalls
-  offline. Nach dem Koppeln wird sofort geprüft und alles geladen, damit offline eine Liste da ist.
+  den roten Balken** („VERBINDE …“). Test mit 3 s Zeitlimit; scheitert eine Anfrage am Netz, wird neu geprüft und erst
+  dann offline geschaltet. Nach dem Koppeln wird sofort geprüft und alles geladen, damit offline eine Liste da ist.
+- **Nach längerer Pause** wacht das WLAN erst auf: Ohne jedes Netz wartet die Prüfung bis 10 s darauf, danach fragt sie
+  noch einmal (mit „VPN automatisch“) bzw. dreimal (ohne) nach, bevor Tunnel oder Offline-Modus drankommen. Eine
+  gesprochene Frage wartet das Ergebnis ab, statt mit „nicht erreichbar“ zu enden. Kam eine Anfrage nachweislich nicht
+  auf die Leitung, wird sie einmal wiederholt (`mitWiederholung` in `daten/Api.kt`); war sie schon unterwegs, nicht –
+  sonst würde womöglich doppelt geschaltet. Sätze der Pi-Stimme werden auch nach einem Abriss noch einmal geholt.
 - Balken „OFFLINE MODUS“ (`#B85C55`) über allen Bildschirmen. Unterhaltung: Verlauf gedimmt, Eingabe gesperrt, Karte
   „Keine Verbindung zum Pi“ mit „Erneut versuchen · automatisch in N s“. Befehle: Statuskarte grau mit „Letzter Stand
   von HH:MM“, Kacheln gedimmt, Knopf „VPN ‚Zuhause‘ starten“ (ohne WireGuard „Erneut versuchen“).
@@ -296,6 +301,13 @@ zwei Finger oder Doppeltippen zum Zoomen (gezoomt verschiebt Wischen das Bild), 
 (Browser) und eine Leiste mit allen Bildern, oben Teilen. Geladen wird mit Coil direkt aus dem Netz (die Bildseiten
 sehen dabei die Adresse des Handys, wie beim Surfen). Die Bilder bleiben im Verlauf, bis „Neue Unterhaltung“.
 
+**Videos im Chat** (`ui/Videos.kt`): Ereignis `videos` (siehe `API.md`) → Karten unter der Antwort mit Vorschaubild,
+Abspiel-Knopf, Länge, Titel und Quelle. YouTube, Vimeo und Dailymotion öffnen ein Player-Fenster (WebView mit dem
+Einbett-Player; YouTube über `youtube-nocookie.com`, als Herkunft gilt `https://<Paketname>/`, sonst verweigert YouTube
+das Abspielen mit Fehler 153). Oben „Schließen“ und „Im Browser öffnen“; Klicks aus dem Player hinaus öffnen Browser
+bzw. YouTube-App. Mediatheken (ARD, ZDF …) haben keinen Player: Antippen öffnet die Seite bzw. die Mediathek-App.
+Nur Player von den drei bekannten Adressen und nur über https (`Video.player`). Videos bleiben im Verlauf wie Bilder.
+
 **Anhänge** (`ui/Anhaenge.kt`, `daten/AnhangLogik.kt`, `daten/AnhangSpeicher.kt`, Mockup:
 [android/mockup_anhaenge.png](android/mockup_anhaenge.png)): Das **Plus** im Eingabefeld öffnet die Dateiauswahl des
 Handys (mehrere Dateien). Das Feld lässt rechts Platz für das Plus – langer Text bricht davor um, das Plus bleibt neben
@@ -321,6 +333,13 @@ Die Rolle lässt sich nicht per Abfrage vergeben – die Karte „Assistent des 
 Stand und öffnet die richtige Einstellungsseite. Je nach Handy muss zusätzlich unter „System“ → „Gesten“ (bzw.
 „Seitentaste“) „Ein/Aus-Taste gedrückt halten“ auf den digitalen Assistenten stehen. Offline mit Spracheingabe
 „Remote“ öffnet sie nur die Unterhaltung (der Pi erkennt die Sprache).
+
+**Assistent bei gesperrtem Handy** (`ui/Sperrbildschirm.kt`): Die App legt sich dann über den Sperrbildschirm
+(`setShowWhenLocked`) und zeigt nur die neue Frage und ihre Antwort, Mikrofon und „Entsperren“ – Verlauf, Listen und
+Einstellungen erst nach dem Entsperren. Das ist nötig, weil die App hinter dem Sperrbildschirm als Hintergrund-App
+zählt: Android 17 schaltet ihr dann die Wiedergabe stumm (Log: „AudioHardening background playback muted“) und kann
+das Netz sperren – statt der Pi-Stimme war die des Handys zu hören. Solange die App zuhört, antwortet oder mit der
+Pi-Stimme spricht, bleibt der Bildschirm an. Wer ihn dabei von Hand ausschaltet, hört die Pi-Stimme womöglich nicht weiter.
 
 **Widgets „Schnellzugriff Liste“ und „Schnellzugriff Kacheln“** (`widget/SchnellzugriffWidget.kt`): die Kacheln aus
 „Befehle“ (vom Pi zwischengespeichert und eigene) – als Liste bzw. als Kacheln, ab 230 dp Breite zwei

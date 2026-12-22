@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Nach dem Aufwachen erkennen, ob WLAN/Mobilfunk schon steht -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 17+: Zugriff auf Geräte im Heimnetz (der Pi); wird beim ersten Start abgefragt -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Spracheingabe (Android-Erkennung oder Aufnahme für „Remote“) -->

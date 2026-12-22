@@ -100,7 +100,7 @@ fun UnterhaltungBildschirm(modell: AppModell) {
     val letzteLaenge = z.nachrichten.lastOrNull()?.text?.length ?: 0
     val ende = UnterhaltungLogik.letzterEintrag(z.nachrichten.size, z.hinweis != null, offline)
     // Bilder kommen oft nach dem Text dazu: Text und Anzahl der Nachrichten bleiben gleich, die Blase wird aber höher
-    val letzteBilder = z.nachrichten.lastOrNull()?.bilder?.size ?: 0
+    val letzteBilder = z.nachrichten.lastOrNull()?.let { it.bilder.size + it.videos.size } ?: 0
     LaunchedEffect(z.nachrichten.size, letzteLaenge, letzteBilder, z.hinweis, offline, z.hoert) {
         if (ende >= 0) {
             liste.animateScrollToItem(ende)
@@ -266,7 +266,7 @@ fun UnterhaltungBildschirm(modell: AppModell) {
 
 /** Der Bernstein-Knopf aus dem Mockup; pulsiert, solange das Mikrofon offen ist. */
 @Composable
-private fun MikroKnopf(symbol: Int, beschreibung: String, hoert: Boolean, aus: Boolean = false, onKlick: () -> Unit) {
+internal fun MikroKnopf(symbol: Int, beschreibung: String, hoert: Boolean, aus: Boolean = false, onKlick: () -> Unit) {
     val puls by rememberInfiniteTransition(label = "puls").animateFloat(
         1f, 0.55f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "puls",
     )
@@ -318,8 +318,8 @@ private fun Blase(n: Nachricht, modell: AppModell) {
             )
         } else if (n.laeuft && n.text.isBlank()) {
             Tippt()
-        } else if (n.bilder.isNotEmpty()) {
-            // Antwort mit Bildern (Bildersuche): Text, darunter das Raster; Antippen öffnet das Vollbild
+        } else if (n.bilder.isNotEmpty() || n.videos.isNotEmpty()) {
+            // Antwort mit Bildern (Bildersuche) und/oder Videos: Text, darunter Raster bzw. Video-Karten
             var offen by remember { mutableStateOf<Int?>(null) }
             val form = RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
             Column(
@@ -330,12 +330,15 @@ private fun Blase(n: Nachricht, modell: AppModell) {
             ) {
                 if (n.text.isNotBlank()) Text(mitLinks(n.text.trim(), MaterialTheme.colorScheme.primary), Modifier.padding(horizontal = 4.dp),
                     color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, lineHeight = 19.sp)
-                BildRaster(n.bilder, onOeffnen = { offen = it }, modifier = Modifier.padding(top = 9.dp).fillMaxWidth())
-                Row(Modifier.padding(start = 4.dp, top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(R.drawable.ic_bild), null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.outline)
-                    Text(if (n.bilder.size == 1) "Bildersuche · 1 Bild" else "Bildersuche · ${n.bilder.size} Bilder",
-                        Modifier.padding(start = 5.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                if (n.bilder.isNotEmpty()) {
+                    BildRaster(n.bilder, onOeffnen = { offen = it }, modifier = Modifier.padding(top = 9.dp).fillMaxWidth())
+                    Row(Modifier.padding(start = 4.dp, top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_bild), null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.outline)
+                        Text(if (n.bilder.size == 1) "Bildersuche · 1 Bild" else "Bildersuche · ${n.bilder.size} Bilder",
+                            Modifier.padding(start = 5.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                    }
                 }
+                if (n.videos.isNotEmpty()) VideoKarten(n.videos, Modifier.padding(top = 9.dp).fillMaxWidth())
             }
             offen?.let { BildVollbild(n.bilder, it) { offen = null } }
         } else {
@@ -359,7 +362,7 @@ private fun Blase(n: Nachricht, modell: AppModell) {
  * so ändert sie ihre Größe nicht, bis das erste Zeichen kommt.
  */
 @Composable
-private fun Tippt() {
+internal fun Tippt() {
     val form = RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     val schritt by rememberInfiniteTransition(label = "tippt").animateFloat(
         0f, 4f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "schritt",

@@ -19,6 +19,9 @@ sealed interface FrageEreignis {
     /** Bilder zur Antwort (Bildersuche des Pi) – erscheinen unter dem Text. */
     data class Bilder(val bilder: List<Bild>) : FrageEreignis
 
+    /** Videos zur Antwort – erscheinen als Karten unter dem Text. */
+    data class Videos(val videos: List<Video>) : FrageEreignis
+
     /** Timer auf dem Handy stellen bzw. löschen (nur, wenn die Frage „handy_timer“ mitgeschickt hat). */
     data class Timer(val stellen: TimerNeu? = null, val loeschen: List<String> = emptyList()) : FrageEreignis
 }
@@ -75,6 +78,14 @@ class SseLeser {
                 liste?.let { Api.json.decodeFromJsonElement(ListSerializer(Bild.serializer()), it) }
                     ?.filter { it.bild.startsWith("http://") || it.bild.startsWith("https://") }
                     ?.takeIf { it.isNotEmpty() }?.let { FrageEreignis.Bilder(it) }
+            } catch (e: Exception) {
+                null
+            }
+            "videos" -> try {
+                val liste = Api.json.parseToJsonElement(roh).jsonObject["videos"]
+                liste?.let { Api.json.decodeFromJsonElement(ListSerializer(Video.serializer()), it) }
+                    ?.filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
+                    ?.takeIf { it.isNotEmpty() }?.let { FrageEreignis.Videos(it) }
             } catch (e: Exception) {
                 null
             }

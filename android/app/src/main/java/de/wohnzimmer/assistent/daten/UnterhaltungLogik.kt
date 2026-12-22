@@ -13,6 +13,8 @@ data class Nachricht(
     val abgebrochen: Boolean = false,
     /** Bilder zur Antwort (Bildersuche), unter dem Text. */
     val bilder: List<Bild> = emptyList(),
+    /** Videos zur Antwort (Karten unter dem Text). */
+    val videos: List<Video> = emptyList(),
     /** Dateien, die ich mit der Frage geschickt habe (in meiner Blase). */
     val anhaenge: List<Anhang> = emptyList(),
 )
@@ -76,14 +78,18 @@ object UnterhaltungLogik {
     fun bilder(z: UnterhaltungZustand, bilder: List<Bild>) =
         letzte(z) { n -> n.copy(bilder = (n.bilder + bilder).distinctBy { it.bild }) }
 
+    /** Videos zur laufenden Antwort; dasselbe Video nicht zweimal. */
+    fun videos(z: UnterhaltungZustand, videos: List<Video>) =
+        letzte(z) { n -> n.copy(videos = (n.videos + videos).distinctBy { it.url }) }
+
     /**
-     * Der Pi schickt am Ende die ganze Antwort; sie gilt (die Stücke waren nur die Vorschau). Leer mit Bildern
-     * („Zeig mir ein Bild von …“): nur die Bilder, kein „Erledigt.“.
+     * Der Pi schickt am Ende die ganze Antwort; sie gilt (die Stücke waren nur die Vorschau). Leer mit Bildern oder
+     * Videos („Zeig mir ein Bild von …“): nur die Bilder bzw. Videos, kein „Erledigt.“.
      */
     fun fertig(z: UnterhaltungZustand, antwort: String) =
         letzte(z) {
             val text = antwort.trim().ifEmpty { it.text.trim() }
-            it.copy(text = if (text.isEmpty() && it.bilder.isEmpty()) "Erledigt." else text, laeuft = false)
+            it.copy(text = if (text.isEmpty() && it.bilder.isEmpty() && it.videos.isEmpty()) "Erledigt." else text, laeuft = false)
         }
 
     fun fehler(z: UnterhaltungZustand, meldung: String) =
@@ -95,6 +101,13 @@ object UnterhaltungLogik {
             if (it.text.isBlank()) it.copy(text = grund, laeuft = false, fehler = true)
             else it.copy(text = it.text.trim() + " …", laeuft = false, abgebrochen = true)
         }
+
+    /**
+     * Über dem Sperrbildschirm nur zeigen, was seit dem Start als Assistent dazukam ([ab] = erste neue Nachricht) –
+     * der alte Verlauf bleibt ohne Entsperren verborgen. null: noch nichts.
+     */
+    fun beiGesperrt(z: UnterhaltungZustand, ab: Long?): List<Nachricht> =
+        if (ab == null) emptyList() else z.nachrichten.filter { it.id >= ab }
 
     /** So viele Nachrichten bleiben auf dem Handy gespeichert (50 Fragen mit Antworten). */
     const val MAX_GESPEICHERT = 100

@@ -11,6 +11,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -20,14 +22,44 @@ import java.util.concurrent.TimeUnit
 
 /** Fehler, die die Oberfläche unterscheiden muss. */
 sealed class ApiFehler(nachricht: String) : Exception(nachricht) {
-    /** Pi nicht erreichbar (kein Heimnetz, Tunnel aus, Pi aus). */
-    class NichtErreichbar(grund: String) : ApiFehler("Der Pi ist nicht erreichbar ($grund).")
+    /**
+     * Pi nicht erreichbar (kein Heimnetz, Tunnel aus, Pi aus). [gesendet] = false: Die Verbindung kam gar nicht
+     * zustande, der Pi hat die Anfrage also sicher nicht bekommen – dann darf man sie wiederholen.
+     */
+    class NichtErreichbar(val grund: String, val gesendet: Boolean = true) : ApiFehler("Der Pi ist nicht erreichbar ($grund).") {
+        /** Für Anfragen ohne Nebenwirkung: auch nach einem Abriss mittendrin wiederholen, nur nicht nach langem Warten. */
+        val kurzerAussetzer: Boolean get() = !gesendet || grund != "SocketTimeoutException"
+    }
 
     /** Zugangsschlüssel ungültig, z. B. im Webinterface entfernt. */
     class NichtGekoppelt : ApiFehler("Dieses Handy ist nicht (mehr) gekoppelt.")
 
     /** Antwort mit Fehlermeldung vom Pi, z. B. falscher Kopplungscode oder Assistent aus. */
     class Server(val status: Int, nachricht: String) : ApiFehler(nachricht)
+}
+
+/**
+ * [tun] ausführen; kam die Verbindung nicht zustande, [verbinden] abwarten und genau einmal wiederholen. Nach längerer
+ * Pause mit ausgeschaltetem Bildschirm brauchen WLAN bzw. VPN ein paar Sekunden. War die Anfrage schon unterwegs, wird
+ * nicht wiederholt – sonst liefe eine Frage („Licht umschalten“) womöglich doppelt; [darf] kann das lockern.
+ */
+suspend fun <T> mitWiederholung(
+    verbinden: suspend () -> Boolean, darf: (ApiFehler.NichtErreichbar) -> Boolean = { !it.gesendet }, tun: suspend () -> T,
+): T = try {
+    tun()
+} catch (e: ApiFehler.NichtErreichbar) {
+    if (!darf(e) || !verbinden()) throw e
+    tun()
+}
+
+/** Merkt sich, ob die Anfrage überhaupt auf die Leitung kam. */
+private class Sendewaechter : EventListener() {
+    @Volatile
+    var gesendet = false
+
+    override fun requestHeadersStart(call: Call) {
+        gesendet = true
+    }
 }
 
 @Serializable
@@ -100,6 +132,38 @@ data class Bild(
     val quelle: String = "",
 ) {
     val klein: String get() = vorschau.ifBlank { bild }
+}
+
+/**
+ * Ein Video unter der Antwort (Werkzeug video_zeigen oder eine gelesene Video-Seite, siehe assistent/videos.py).
+ * [einbetten]: Player-Adresse – YouTube (ohne Cookies), Vimeo, Dailymotion spielen in der App; sonst (Mediatheken)
+ * öffnet Antippen die Seite bzw. die Mediathek-App.
+ */
+@Serializable
+data class Video(
+    val url: String,
+    val titel: String = "",
+    val vorschau: String = "",
+    val quelle: String = "",
+    val art: String = "",
+    val einbetten: String = "",
+    /** Länge, z. B. „12:34“ – leer, wenn unbekannt. */
+    val dauer: String = "",
+) {
+    /** Nur Player der bekannten Anbieter, nur https – alles andere öffnet den Browser. */
+    val player: String?
+        get() {
+            val uri = try {
+                java.net.URI(einbetten)
+            } catch (e: Exception) {
+                return null
+            }
+            return einbetten.takeIf { uri.scheme == "https" && uri.host in PLAYER }
+        }
+
+    companion object {
+        val PLAYER = setOf("www.youtube-nocookie.com", "player.vimeo.com", "www.dailymotion.com")
+    }
 }
 
 @Serializable
@@ -216,7 +280,8 @@ class Api(
         anhaenge: List<AnhangDaten>? = null,
     ): Flow<FrageEreignis> = callbackFlow {
         val koerper = json.encodeToString(FrageAnfrage.serializer(), FrageAnfrage(text, laut, kachel, handyTimer, anhaenge?.takeIf { it.isNotEmpty() }))
-        val call = client.newBuilder().readTimeout(FRAGE_TIMEOUT_S, TimeUnit.SECONDS).writeTimeout(300, TimeUnit.SECONDS).build()   // Anhänge: bis 50 MB hochladen
+        val waechter = Sendewaechter()
+        val call = client.newBuilder().eventListener(waechter).readTimeout(FRAGE_TIMEOUT_S, TimeUnit.SECONDS).writeTimeout(300, TimeUnit.SECONDS).build()   // Anhänge: bis 50 MB hochladen
             .newCall(anfrage("/api/app/fragen").post(koerper.toRequestBody(JSON_TYP)).build())
         launch(Dispatchers.IO) {
             try {
@@ -235,7 +300,7 @@ class Api(
             } catch (e: ApiFehler) {
                 close(e)
             } catch (e: IOException) {
-                close(if (call.isCanceled()) null else ApiFehler.NichtErreichbar(e.javaClass.simpleName))
+                close(if (call.isCanceled()) null else ApiFehler.NichtErreichbar(e.javaClass.simpleName, waechter.gesendet))
             }
         }
         awaitClose { call.cancel() }
@@ -275,14 +340,19 @@ class Api(
     suspend fun sprechen(text: String): ByteArray = withContext(Dispatchers.IO) {
         val anfrage = anfrage("/api/app/sprechen")
             .post(json.encodeToString(SprechAnfrage.serializer(), SprechAnfrage(text)).toRequestBody(JSON_TYP)).build()
+        val waechter = Sendewaechter()
         val antwort = try {
-            client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build().newCall(anfrage).execute()
+            client.newBuilder().eventListener(waechter).readTimeout(60, TimeUnit.SECONDS).build().newCall(anfrage).execute()
         } catch (e: IOException) {
-            throw ApiFehler.NichtErreichbar(e.javaClass.simpleName)
+            throw ApiFehler.NichtErreichbar(e.javaClass.simpleName, waechter.gesendet)
         }
         antwort.use {
             if (!it.isSuccessful) throw fehler(it.code, it.body?.string().orEmpty(), "/api/app/sprechen")
-            it.body?.bytes() ?: ByteArray(0)
+            try {
+                it.body?.bytes() ?: ByteArray(0)
+            } catch (e: IOException) {      // mitten im WAV abgerissen, z. B. beim Wechsel von Mobilfunk auf WLAN
+                throw ApiFehler.NichtErreichbar(e.javaClass.simpleName)
+            }
         }
     }
 
@@ -340,10 +410,11 @@ class Api(
     }
 
     private suspend fun ausfuehren(anfrage: Request): String = withContext(Dispatchers.IO) {
+        val waechter = Sendewaechter()
         val antwort = try {
-            client.newCall(anfrage).execute()
+            client.newBuilder().eventListener(waechter).build().newCall(anfrage).execute()
         } catch (e: IOException) {
-            throw ApiFehler.NichtErreichbar(e.javaClass.simpleName)
+            throw ApiFehler.NichtErreichbar(e.javaClass.simpleName, waechter.gesendet)
         }
         antwort.use {
             val text = try {

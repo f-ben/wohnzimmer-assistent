@@ -23,7 +23,7 @@ object KachelAusfuehrung {
                 is FrageEreignis.Stueck -> text += e.text
                 is FrageEreignis.Fertig -> text = e.antwort.ifBlank { text }
                 is FrageEreignis.Fehler -> { text = e.meldung; fehler = true }
-                is FrageEreignis.Bilder -> Unit
+                is FrageEreignis.Bilder, is FrageEreignis.Videos -> Unit
                 is FrageEreignis.Timer -> timer(e)
             }
         }
