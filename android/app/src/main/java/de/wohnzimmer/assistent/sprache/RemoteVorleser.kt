@@ -1,40 +1,48 @@
 package de.wohnzimmer.assistent.sprache
 
-import android.content.Context
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import java.io.File
-import kotlin.coroutines.resume
+import kotlinx.coroutines.withContext
 
 /**
  * Sprachausgabe „Remote“: Der Pi spricht mit seiner Stimme (Piper, Phonon … wie im Wohnzimmer), das Handy spielt ab.
- * Satz für Satz, der nächste wird schon geholt, während der aktuelle läuft – so beginnt die Ausgabe früh.
+ * Der Ton kommt in Stücken und läuft sofort los, nicht erst, wenn der ganze Satz da ist (bei langen Sätzen gut 3 s).
+ * Satz für Satz, der nächste wird schon geholt, während der aktuelle läuft.
  * Sätze lassen sich nachreichen ([anhaengen]), während die Antwort noch entsteht; [ende] sagt, dass nichts mehr kommt.
  */
-class RemoteVorleser(private val context: Context) {
+class RemoteVorleser(
+    private val warnen: (String, Throwable) -> Unit = { text, e -> Log.w("RemoteVorleser", text, e) },
+    private val neueAusgabe: () -> TonAusgabe = { HandyLautsprecher() },
+) {
     private var job: Job? = null
-    private var spieler: MediaPlayer? = null
+    private var ausgabe: TonAusgabe? = null
     private var saetze: Channel<String>? = null
 
     /** Vorlesen läuft (oder wartet auf den nächsten Satz) – so lange bleibt der Bildschirm an. */
     private val _spricht = MutableStateFlow(false)
     val spricht: StateFlow<Boolean> = _spricht.asStateFlow()
 
-    /** [holen] liefert das WAV zu einem Satz; [beiFehler] bekommt jeden Satz ab dem ersten, der nicht ging. */
-    fun beginnen(scope: CoroutineScope, holen: suspend (String) -> ByteArray, beiFehler: (String) -> Unit) {
+    /**
+     * [holen] liefert den Ton zu einem Satz in Stücken; [nochmal] entscheidet nach einem Fehler, ob der Satz ein zweites
+     * Mal geholt wird (schon Gespieltes wird übersprungen). [beiFehler] bekommt jeden Satz ab dem ersten, der nicht ging.
+     */
+    fun beginnen(
+        scope: CoroutineScope, holen: (String) -> Flow<TonStueck>, nochmal: suspend (Exception) -> Boolean = { false },
+        beiFehler: (String) -> Unit,
+    ) {
         stopp()
         val eingang = Channel<String>(Channel.UNLIMITED).also { saetze = it }
-        val toene = Channel<ByteArray>(1)   // höchstens ein Satz im Voraus geholt
+        val lautsprecher = neueAusgabe().also { ausgabe = it }
+        val toene = Channel<Channel<TonStueck>>(1)   // höchstens ein Satz im Voraus geholt
         _spricht.value = true
         val neu = scope.launch {
             var fehlerAb: String? = null
@@ -43,20 +51,35 @@ class RemoteVorleser(private val context: Context) {
                 try {
                     for (satz in eingang) {
                         aktuell = satz
-                        toene.send(holen(satz))
+                        val stuecke = Channel<TonStueck>(Channel.UNLIMITED)
+                        try {
+                            toene.send(stuecke)     // vor dem Holen: das erste Stück soll sofort spielen
+                            satzHolen(satz, stuecke, holen, nochmal)
+                        } finally {
+                            stuecke.close()
+                        }
                         aktuell = null
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w("RemoteVorleser", "Pi-Stimme nicht verfügbar – Rest mit der Handy-Stimme", e)
+                    warnen("Pi-Stimme nicht verfügbar – Rest mit der Handy-Stimme", e)
                     fehlerAb = aktuell
                 } finally {
                     toene.close()
                 }
             }
-            var nr = 0
-            for (wav in toene) abspielen(wav, nr++)
+            try {
+                withContext(Dispatchers.Default) {      // nicht im Oberflächen-Thread, sonst stockt der Ton beim Zeichnen
+                    for (stuecke in toene) {
+                        for (ton in stuecke) lautsprecher.schreiben(ton)
+                        lautsprecher.satzEnde()
+                    }
+                    lautsprecher.ausklingen()
+                }
+            } finally {
+                lautsprecher.freigeben()
+            }
             holer.join()
             fehlerAb?.let { erster ->
                 beiFehler(erster)
@@ -67,52 +90,61 @@ class RemoteVorleser(private val context: Context) {
         neu.invokeOnCompletion { if (job === neu) _spricht.value = false }   // nicht, wenn schon die nächste läuft
     }
 
+    private suspend fun satzHolen(
+        satz: String, ziel: Channel<TonStueck>, holen: (String) -> Flow<TonStueck>, nochmal: suspend (Exception) -> Boolean,
+    ) {
+        var da = 0          // Bytes, die schon beim Lautsprecher sind
+        suspend fun versuch() {
+            var weg = da
+            holen(satz).collect { ton ->
+                val ab = minOf(weg, ton.pcm.size)
+                weg -= ab
+                if (ab < ton.pcm.size) {
+                    ziel.send(if (ab == 0) ton else TonStueck(ton.rate, ton.pcm.copyOfRange(ab, ton.pcm.size)))
+                    da += ton.pcm.size - ab
+                }
+            }
+        }
+        try {
+            versuch()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!nochmal(e)) throw e
+            versuch()
+        }
+    }
+
     fun anhaengen(satz: String) {
-        if (satz.isNotBlank()) saetze?.trySend(satz)
+        val sauber = Saetze.ohneEmojis(satz)
+        if (sauber.isNotEmpty()) saetze?.trySend(sauber)
     }
 
     fun ende() {
         saetze?.close()
     }
 
-    /** Ganze Antwort auf einmal (wenn nicht schon beim Entstehen vorgelesen wird). */
-    fun sprechen(scope: CoroutineScope, text: String, holen: suspend (String) -> ByteArray, beiFehler: (String) -> Unit) {
-        val teile = Saetze.teilen(text)
-        if (teile.isEmpty()) return
-        beginnen(scope, holen, beiFehler)
-        teile.forEach(::anhaengen)
-        ende()
-    }
-
-    private suspend fun abspielen(wav: ByteArray, nr: Int) {
-        val datei = File(context.cacheDir, "vorlesen_${nr % 2}.wav").apply { writeBytes(wav) }
-        suspendCancellableCoroutine { weiter ->
-            val p = MediaPlayer()
-            spieler = p
-            p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            p.setDataSource(datei.absolutePath)
-            p.setOnCompletionListener { it.release(); if (spieler === it) spieler = null; if (weiter.isActive) weiter.resume(Unit) }
-            p.setOnErrorListener { mp, _, _ -> mp.release(); if (weiter.isActive) weiter.resume(Unit); true }
-            weiter.invokeOnCancellation { runCatching { p.stop(); p.release() } }
-            p.prepare()
-            p.start()
-        }
-    }
-
     fun stopp() {
         saetze?.close()
         saetze = null
+        ausgabe?.stumm()
+        ausgabe = null
         job?.cancel()
         job = null
         _spricht.value = false
-        spieler?.let { runCatching { it.stop(); it.release() } }
-        spieler = null
     }
 }
 
 /** Text in Sätze teilen, kurze Stücke zusammenlegen – damit der Pi früh anfangen kann und nicht stockt. */
 object Saetze {
+    // Wie EMOJIS in assistent/sprechen.py: Bildzeichen samt Leerzeichen davor, Hautton-, Verbinde- und Tastenzeichen
+    private val EMOJIS = Regex("\\s*[\\x{1F000}-\\x{1FAFF}\\x{2300}-\\x{23FF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}" +
+        "\\x{200D}\\x{20E3}\\x{FE0E}\\x{FE0F}\\x{E0020}-\\x{E007F}]+")
+
+    /** Emojis weglassen, sie werden sonst mit Namen vorgelesen. Leer, wenn danach nichts zu sprechen bleibt. */
+    fun ohneEmojis(text: String): String =
+        text.replace(EMOJIS, "").trim().takeIf { t -> t.any { it.isLetterOrDigit() } } ?: ""
+
     fun teilen(text: String, min: Int = 25, max: Int = 300): List<String> {
         val roh = text.replace(Regex("[*_#`]"), "").replace(Regex("\\s+"), " ").trim()
         if (roh.isEmpty()) return emptyList()

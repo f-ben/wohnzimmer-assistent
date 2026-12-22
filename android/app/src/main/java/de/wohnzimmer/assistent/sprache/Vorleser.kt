@@ -25,7 +25,7 @@ class Vorleser(context: Context) {
 
     /** Hinten anstellen – für Sätze, die nachkommen, während die Antwort noch entsteht. */
     fun anhaengen(text: String) {
-        val sauber = text.replace(Regex("[*_#`]"), "").trim()   // Markdown-Zeichen nicht vorlesen
+        val sauber = Saetze.ohneEmojis(text.replace(Regex("[*_#`]"), ""))   // Markdown und Emojis nicht vorlesen
         if (sauber.isEmpty()) return
         if (!bereit) {
             wartend += sauber

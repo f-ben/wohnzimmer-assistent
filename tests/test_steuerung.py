@@ -582,6 +582,11 @@ def test_sprechen_liefert_wav_der_eingestellten_stimme(tmp_path, server):
         assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (22050, 1, 2205)
     assert "14:30" not in a.tts.gesagt[0]        # wie im Wohnzimmer: fuer_sprache macht Wörter aus Uhrzeiten
     assert _post(server(a) + "/sprechen", {"text": " "})[0] == 400
+    # Nur ein Emoji (Log 22.12.2026, 1:59): kurze Stille statt Fehler, die Stimme wird gar nicht gefragt
+    a.tts.synthetisieren = lambda text: pytest.fail(f"nichts zu sprechen, kam aber an: {text!r}")
+    req = urllib.request.Request(server(a) + "/sprechen", data=json.dumps({"text": "😅"}).encode())
+    with urllib.request.urlopen(req) as r, wave.open(io.BytesIO(r.read())) as w:
+        assert r.status == 200 and 0 < w.getnframes() < 22050 // 10
 
 
 def test_einkauf_aenderung_steht_im_log(tmp_path, server, caplog):

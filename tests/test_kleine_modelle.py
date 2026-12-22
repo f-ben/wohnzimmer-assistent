@@ -582,6 +582,7 @@ def test_platzhalter_im_ganzen_ablauf(cfg, monkeypatch):
     w = Werkzeuge(cfg, ansage=lambda t: None)
     monkeypatch.setattr(w, "_w_websuche", lambda **_: {"treffer": [
         {"titel": "Erdbeerboden", "url": "https://www.chefkoch.de/erdbeerboden", "auszug": "Boden"}]})
+    w.rezept_beilegen = lambda d: d                        # keine echten Seiten laden
     g = GehirnLokal(cfg, w)
     antwort = g.fragen("Such mir ein Rezept für Erdbeerboden raus", lambda t: None)
     assert antwort == "Ein Rezept für Erdbeerboden findest du hier: https://www.chefkoch.de/erdbeerboden."

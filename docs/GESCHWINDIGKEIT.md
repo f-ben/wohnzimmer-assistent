@@ -23,6 +23,7 @@ Die Aufschlüsselung steht bei jeder Frage im Log: `Zeiten: erster Ton …` (sie
 | | Fehler des KI-Servers im Datenstrom erkennen (z. B. „RAM low“) | keine stille Hängepartie mehr |
 | | KI beim Start aufwärmen (Systemprompt + Werkzeuge vorab) | erste Frage nach Neustart ≈ 3 s schneller |
 | A | Stimme vom Server als Strom (`tts.server_strom`) | erster Ton nach 0,1 s statt 0,8–1,1 s |
+| | App: Pi-Stimme als Strom bis aufs Handy (22.12.2026), erster Teilsatz endet am Komma | erster Ton nach 0,13 s statt 3,4 s (Satz mit 163 Zeichen) |
 | B | Spracherkennung schon in der Sprechpause (`aufnahme.vorab_erkennung_ms`) | Erkennung 0,2–0,3 s statt 0,7–1,1 s |
 | D | Standard für `stille_ende_ms` auf 600 ms (Ben bleibt bewusst bei 800) | 0,2 s, wenn gewollt |
 | F | „Verstanden“-Ton am Ende der Aufnahme (`aufnahme.verstanden_ton`) | gefühlt: sofortige Rückmeldung |

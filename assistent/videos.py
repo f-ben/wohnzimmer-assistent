@@ -12,6 +12,7 @@ Eine Karte ist ein dict {url, titel, vorschau, quelle, art, einbetten, dauer}:
 from __future__ import annotations
 
 import re
+import unicodedata
 from urllib.parse import parse_qs, urlparse
 
 # Nur diese Player dürfen in den Chat (CSP des Webinterfaces, Prüfung in der App)
@@ -122,6 +123,68 @@ def _sicher(wert) -> str:
         return ""
     teile = urlparse(u)
     return u if teile.scheme in ("http", "https") and teile.hostname else ""
+
+
+# ---------------------------------------------------------------- Suche: Adresse einer Suchseite, passende Treffer
+
+def suche_aus_adresse(url: str) -> str:
+    """Suchbegriff aus der Adresse einer Suchseite, sonst "". Qwen3.5-2B schickt statt eines Suchbegriffs
+    „https://www.youtube.com/results?search_query=The+Offspring+…“ (Log 22.12.2026, 1:59)."""
+    teile = urlparse(str(url or "").strip())
+    if teile.scheme not in ("http", "https"):
+        return ""
+    host, q = _host(teile), parse_qs(teile.query)
+    if host in _YT_HOSTS and teile.path.rstrip("/") in ("/results", "/search"):
+        return (q.get("search_query") or q.get("q") or [""])[0].strip()
+    if re.fullmatch(r"(google\.[a-z.]{2,6}|bing\.com|duckduckgo\.com|vimeo\.com|dailymotion\.com)", host):
+        return (q.get("q") or [""])[0].strip()
+    return ""
+
+
+# Sagt nichts über den Inhalt: Füllwörter und alles rund ums Wort „Video“
+_FUELLWOERTER = set("""der die das den dem des ein eine einen einem einer und oder von vom über zu zum zur mit für aus auf
+    im in ist wie was man mir mal bitte noch doch davon dazu raus such suche suchst zeig zeige the and of for with from
+    to video videos clip clips musikvideo musikvideos official offizielles offiziell music youtube film filme doku dokus
+    dokumentation dokumentationen tutorial anleitung deutsch german hd""".split())
+# Diese Suchdienste liefern über SearXNG auch dann etwas, wenn nichts passt
+_UNZUVERLAESSIG = {"bing videos", "dailymotion", "sepiasearch", "wikicommons.videos"}
+
+
+def _woerter(text: str) -> list[str]:
+    text = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    text = re.sub(r"['’‘`´]", "", text)
+    return [w for w in re.findall(r"\w+", text) if (len(w) > 2 or w.isdigit()) and w not in _FUELLWOERTER]
+
+
+def deckung(anfrage: str, titel: str) -> float:
+    """Anteil der Suchwörter, die im Titel vorkommen (0 bis 1). „Hunde“ passt zu „Hund“ und zu „Hundewelpen“."""
+    gesucht, da = _woerter(anfrage), _woerter(titel)
+    if not gesucht:
+        return 0.0
+    stamm = lambda w: w if len(w) < 5 else w[:max(4, len(w) - 2)]   # noqa: E731
+    return sum(any(stamm(g) in w for w in da) for g in gesucht) / len(gesucht)
+
+
+def passende(anfrage: str, treffer: list[dict]) -> list[dict]:
+    """Treffer der Videosuche nach Deckung mit der Frage, Unpassendes fällt weg.
+
+    SearXNG mischt den ersten Treffer jedes Dienstes nach vorn: Bei „offspring the kids aren't alright“ standen auf
+    Platz 2 und 3 ein Trickfilm und „THE REPORT Film“ (22.12.2026). Lieber ein richtiges Video als drei mit zwei falschen."""
+    bewertet = [(deckung(anfrage, t.get("titel", "")), str(t.get("dienst") or "") in _UNZUVERLAESSIG, t) for t in treffer]
+    beste = max((d for d, _, _ in bewertet), default=0.0)
+    if beste == 0:      # kein Titel passt wörtlich (andere Sprache, Umschreibung): den guten Suchdiensten glauben
+        return [t for _, schlecht, t in bewertet if not schlecht]
+    gut = [b for b in bewertet if b[0] > beste / 2]
+    return [t for _, _, t in sorted(gut, key=lambda b: (-b[0], b[1]))]     # sonst bleibt die Reihenfolge der Suche
+
+
+def gehoert_zum_anderen_wunsch(frage: str, wunsch_ende: int, titel: str) -> bool:
+    """„Such ein Rezept für Apfelkuchen … und danach ein Video von The Offspring“: Das Apfelkuchen-Video aus der
+    Rezeptsuche ist nicht das gewünschte. wunsch_ende: Stelle hinter dem Wort „Video“ in der Frage."""
+    danach = frage[wunsch_ende:]
+    if not re.search(r"\b(und|danach|dann|außerdem|anschließend)\b", frage[:wunsch_ende], re.IGNORECASE):
+        return False        # nur ein Wunsch: „such mir zu Flugzeugbau ein Video, das alles erklärt“
+    return bool(_woerter(danach)) and deckung(danach, titel) == 0 and deckung(frage[:wunsch_ende], titel) > 0
 
 
 # ---------------------------------------------------------------- Vorschau aus der Seite (og:title, og:image)

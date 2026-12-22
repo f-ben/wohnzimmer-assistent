@@ -1,6 +1,8 @@
 package de.wohnzimmer.assistent.daten
 
 import com.sun.net.httpserver.HttpServer
+import de.wohnzimmer.assistent.sprache.NachbauAusgabe
+import de.wohnzimmer.assistent.sprache.RemoteVorleser
 import de.wohnzimmer.assistent.sprache.Wav
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -285,8 +287,11 @@ class ApiTest {
         assertEquals("""{"entity":"light.wohnzimmer"}""", anfragen.last().third)
         antworten["/api/app/geraete"] = 200 to """{"geraete": [{"entity": "light.flur", "name": "Flur", "bereich": "Diele"}]}"""
         assertEquals(listOf(HaGeraet("light.flur", "Flur", "Diele")), Api(adresse, "k").geraete())
-        antworten["/api/app/sprechen"] = 200 to "RIFF-ersatz"
-        assertEquals("RIFF-ersatz", Api(adresse, "k").sprechen("Hallo").decodeToString())
+        // Pi mit älterem Paket: kennt „strom“ nicht und schickt den ganzen Satz als WAV
+        antworten["/api/app/sprechen"] = 200 to Wav.bauen(shortArrayOf(1, 2, 3), 8_224).decodeToString()   // Rate ohne Bytes über 127
+        val ton = Api(adresse, "k").sprechen("Hallo").toList().single()
+        assertEquals(8_224 to 6, ton.rate to ton.pcm.size)
+        assertEquals("""{"text":"Hallo","strom":true}""", anfragen.last().third)
         antworten["/api/app/status"] = 200 to """{"name": "Alexa", "assistent": {"zustand": "bereit",
             "geraete": {"light.wohnzimmer": {"zustand": "on", "helligkeit": 60}}}}"""
         val st = Api(adresse, "k").status(listOf("light.wohnzimmer", "light.flur"))
@@ -337,26 +342,61 @@ class ApiTest {
         }
     }
 
-    @Test
-    fun abgerissenerSatzWirdNochEinmalGeholt() = runBlocking {
-        // Regression: Riss das WAV mittendrin ab (Mobilfunk → WLAN beim Aufwachen), sprach den Rest die Handy-Stimme
+    /** Antwortet wie der Pi mit Ton in Stücken; [tun] schreibt sie. */
+    private fun tonServer(anfragen: Int = 1, tun: (Int, java.io.OutputStream) -> Unit): Pair<Api, () -> Unit> {
         val s = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
-        var nr = 0
         val faden = kotlin.concurrent.thread {
-            repeat(2) {
+            repeat(anfragen) { nr ->
                 s.accept().use { c ->
                     c.getInputStream().read(ByteArray(4096))
-                    val koerper = if (nr++ == 0) "RI" else "RIFF"
-                    c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n$koerper".toByteArray())
+                    val aus = c.getOutputStream()
+                    aus.write("HTTP/1.1 200 OK\r\nX-Sample-Rate: 24000\r\nTransfer-Encoding: chunked\r\n\r\n".toByteArray())
+                    tun(nr, aus)
+                    aus.flush()
                 }
             }
         }
-        val api = Api("http://127.0.0.1:${s.localPort}", "k")
-        val wav = mitWiederholung({ true }, darf = { it.kurzerAussetzer }) { api.sprechen("Hallo") }
-        assertEquals("RIFF", wav.decodeToString())
-        faden.join(2_000)
-        s.close()
+        return Api("http://127.0.0.1:${s.localPort}", "k") to { faden.join(3_000); s.close() }
+    }
+
+    @Test
+    fun tonKommtAnBevorDerSatzFertigIst() = runBlocking {
+        // Regression 22.12.2026: Die App wartete auf das ganze WAV, bei langen Sätzen gut 3 s
+        val weiter = CountDownLatch(1)
+        val (api, ende) = tonServer { _, aus ->
+            aus.write("3\r\nabc\r\n".toByteArray()); aus.flush()
+            weiter.await(5, TimeUnit.SECONDS)
+            aus.write("3\r\ndef\r\n0\r\n\r\n".toByteArray())
+        }
+        val stuecke = mutableListOf<String>()
+        withTimeout(4_000) {
+            api.sprechen("Hallo").collect {
+                assertEquals(24_000, it.rate)
+                stuecke += it.pcm.decodeToString()
+                weiter.countDown()      // erst wenn der Anfang da ist, rechnet der „Pi“ weiter
+            }
+        }
+        assertEquals(listOf("ab", "cdef"), stuecke)       // halbe Abtastwerte warten auf das nächste Stück
+        ende()
+    }
+
+    @Test
+    fun abgerissenerSatzWirdNochEinmalGeholtOhneDoppelung() = runBlocking {
+        // Regression: Riss der Ton mittendrin ab (Mobilfunk → WLAN beim Aufwachen), sprach den Rest die Handy-Stimme
+        val (api, ende) = tonServer(2) { nr, aus ->
+            aus.write((if (nr == 0) "4\r\nabcd\r\n" else "8\r\nabcdefgh\r\n0\r\n\r\n").toByteArray())
+        }
+        val aus = NachbauAusgabe()
+        val mitHandyStimme = mutableListOf<String>()
+        val v = RemoteVorleser({ _, _ -> }) { aus }
+        v.beginnen(this, api::sprechen, { it is ApiFehler.NichtErreichbar && it.kurzerAussetzer }) { mitHandyStimme += it }
+        v.anhaengen("Hallo")
+        v.ende()
+        withTimeout(4_000) { v.spricht.first { !it } }
+        assertEquals("abcdefgh|", aus.gespielt)
+        assertEquals(emptyList<String>(), mitHandyStimme)
         assertEquals("nach langem Warten nicht noch einmal", false, ApiFehler.NichtErreichbar("SocketTimeoutException").kurzerAussetzer)
+        ende()
     }
 
     @Test
@@ -373,7 +413,7 @@ class ApiTest {
         } catch (e: ApiFehler.NichtErreichbar) {
             e.gesendet
         }
-        val arten = listOf<suspend (Api) -> Unit>({ it.fragen("Hallo", false).toList() }, { it.sprechen("Hallo") }, { it.hoeren(ByteArray(4)) })
+        val arten = listOf<suspend (Api) -> Unit>({ it.fragen("Hallo", false).toList() }, { it.sprechen("Hallo").toList() }, { it.hoeren(ByteArray(4)) })
         for (art in arten) assertTrue(gesendet(besetzt, art))
         auflegen.close()
         faden.join(2_000)

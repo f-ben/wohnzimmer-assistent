@@ -11,6 +11,7 @@
 | `assistent/gehirn.py` | `Gehirn` (Claude-SDK, Streaming, Anthropic-Websuche) und `GehirnLokal` (OpenAI-kompatibel, Streaming, Tool-Calls, `DenkFilter`), Systemprompt-Vorlage, `faktenfrage()`, Vorab-Suche |
 | `assistent/werkzeuge.py` | Alle Werkzeuge: `definitionen()` + je eine Methode `_w_<name>`; Timer/geplante Aktionen, Wetter, Notizen, HA, Websuche, Bluetooth, Ausgabe; `kontext()` |
 | `assistent/videos.py` | Video-Adressen erkennen (YouTube, Vimeo, Dailymotion, Mediatheken), Karte `{url, titel, vorschau, quelle, art, einbetten, dauer}`, `og:`-Angaben lesen – nur Standardbibliothek (auch fürs Webinterface) |
+| `assistent/rezept.py` | Rezeptseiten: Zutatenliste (schema.org) und Text ab „Zutaten“ – nur Standardbibliothek |
 | `assistent/sprechen.py` | `Piper` (TTS), `Stimme` (eigener Thread, Satz → Audio → Lautsprecher, Zeitmessung), `SatzSplitter`, `fuer_sprache()` (Einheiten, Jahreszahlen, Uhrzeiten, Daten, Wörterbuch) |
 | `assistent/einkauf.py` | Einkaufsliste: `HaListe` (todo-Dienste) / `LokaleListe` (JSON), unscharfe Suche |
 | `assistent/strom.py` | Stromüberschuss: `schwellen_check` (Alexa-Port) und Prognose mit Open-Meteo |

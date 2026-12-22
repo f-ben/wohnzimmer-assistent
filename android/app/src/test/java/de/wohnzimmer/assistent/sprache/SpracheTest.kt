@@ -106,4 +106,13 @@ class SpracheTest {
         assertEquals(emptyList<String>(), Saetze.teilen("  "))
         assertTrue(Saetze.teilen("a".repeat(500)).all { it.length <= 300 })
     }
+
+    @Test
+    fun emojisWerdenNichtVorgelesen() {
+        assertEquals("Morgen wird es klar. Viel Spaß!", Saetze.ohneEmojis("Morgen wird es klar ☀️. Viel Spaß! 🍎👨‍🍳"))
+        assertEquals("Die 1 aus Köln", Saetze.ohneEmojis("❤️ 👍🏽 Die 1️⃣ aus Köln 🇩🇪"))
+        assertEquals("", Saetze.ohneEmojis("😅"))
+        assertEquals("", Saetze.ohneEmojis(" 😅 !"))
+        assertEquals("4 bis 9 Grad – „Schirm“ mit, 15 %.", Saetze.ohneEmojis("4 bis 9 Grad – „Schirm“ mit, 15 %."))
+    }
 }

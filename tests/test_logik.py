@@ -564,3 +564,14 @@ def test_splitter_teilt_lange_saetze_spaeter_am_komma():
     teile = saetze([lang])
     assert len(teile) == 3 and all(len(t) < 130 for t in teile)
     assert teile[2].startswith("während Skeptiker")
+
+
+@pytest.mark.parametrize("text, gesprochen", [
+    ("Morgen wird es klar ☀️. Viel Spaß! 🍎👨‍🍳", "Morgen wird es klar. Viel Spaß!"),
+    ("❤️ 👍🏽 Hallo 🇩🇪 Ben", "Hallo Ben"), ("Nummer 1️⃣ gewinnt ✅", "Nummer 1 gewinnt"),
+    ("😅", ""), (" 😅 !", ""), ("Äpfel – „Boskop“, Käse & Öl", "Äpfel – „Boskop“, Käse und Öl")])
+def test_emojis_werden_nicht_vorgelesen(text, gesprochen):
+    """Ben, 22.12.2026: Emojis dürfen nicht vorgelesen werden."""
+    from assistent.sprechen import fuer_sprache
+
+    assert fuer_sprache(text) == gesprochen

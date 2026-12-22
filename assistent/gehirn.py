@@ -251,6 +251,11 @@ class GehirnBasis:
         """Vor jedem Werkzeugaufruf, für alle Modelle. Rückgabe: (Argumente, Fehler fürs Modell statt Ausführung)."""
         definition = next((d for d in self._definitionen() if d["name"] == name), None)
         kopie = _abgeschrieben(definition, argumente, text) if definition else None
+        if kopie and name in ("video_zeigen", "bild_suchen", "websuche"):
+            from .videos import deckung
+
+            if deckung(kopie, text) > 0:   # „Zeig mir ein Video, wie man Brot backt“ → „Brot backen Anleitung“ ist richtig
+                kopie = None
         if kopie:
             # SmolLM3 schickte bei „Licht im Büro auf 50 %“ das Beispiel „Dimme das Licht in der Küche auf 30 Prozent“
             log.warning("%s nicht ausgeführt: %r ist ein Beispiel aus der Beschreibung, gesagt war %r", name, kopie, text)
@@ -263,6 +268,8 @@ class GehirnBasis:
             return timer_zeit_pruefen(argumente, text), None
         if name == "wetter":
             return wetter_ort_pruefen(argumente, text, verlauf), None
+        if name == "video_zeigen" and getattr(self.werkzeuge, "bilder_aktiv", False):
+            return video_adresse_pruefen(argumente, text, verlauf), None
         return argumente, None
 
     def _ausfuehren(self, name: str, eingabe: dict) -> str:
@@ -272,12 +279,37 @@ class GehirnBasis:
             return self._videos_zeigen(eingabe or {})
         if self._handy_timer is not None and name in ("timer_stellen", "timer_auflisten", "timer_loeschen"):
             return self._handy_timer.ausfuehren(name, eingabe or {})
+        if name == "webseite_lesen" and self.app and VIDEO_WUNSCH.search(self._frage_jetzt or "") \
+                and getattr(self.werkzeuge, "bilder_aktiv", False):
+            from .videos import suche_aus_adresse
+
+            adresse = str((eingabe or {}).get("url") or "")
+            if "youtube" in adresse and suche_aus_adresse(adresse):   # auf der Suchseite selbst steht nichts Lesbares
+                ausgabe = self._videos_zeigen({"url": adresse})
+                self._videos_aus_suche = self._videos_aus_suche or '"gezeigt"' in ausgabe
+                return ausgabe
         ausgabe = self.werkzeuge.ausfuehren(name, eingabe)
         if name == "webseite_lesen" and self.app:
             ausgabe = self._video_zur_seite(eingabe or {}, ausgabe)
-        if name == "websuche" and self.app:
-            ausgabe = self._videos_aus_websuche(ausgabe)
+        if name == "websuche":
+            ausgabe = self._rezept_beilegen(eingabe or {}, ausgabe)
+            if self.app:
+                ausgabe = self._videos_aus_websuche(ausgabe)
         return ausgabe
+
+    def _rezept_beilegen(self, eingabe: dict, ausgabe: str) -> str:
+        """Rezept gesucht: Das erste lesbare kommt mit den Treffern, siehe Werkzeuge.rezept_beilegen."""
+        from .rezept import rezept_gesucht
+
+        if not rezept_gesucht(self._frage_jetzt or "", str(eingabe.get("anfrage") or "")):
+            return ausgabe
+        try:
+            d = json.loads(ausgabe)
+        except ValueError:
+            return ausgabe
+        if not isinstance(d, dict) or not d.get("treffer"):
+            return ausgabe
+        return json.dumps(self.werkzeuge.rezept_beilegen(d), ensure_ascii=False)
 
     def _videos_aus_websuche(self, ausgabe: str, hoechstens: int = 3) -> str:
         """Wollte jemand ein Video oder eine Doku und liefert die Websuche Video-Adressen, kommen die ersten als Karten
@@ -292,7 +324,12 @@ class GehirnBasis:
         if not isinstance(d, dict):
             return ausgabe
         karten = []
+        from .videos import gehoert_zum_anderen_wunsch
+
+        ende = VIDEO_WUNSCH.search(self._frage_jetzt).end()
         for url, titel in videos_im_verlauf([{"role": "tool", "content": ausgabe}]):   # Trefferreihenfolge
+            if gehoert_zum_anderen_wunsch(self._frage_jetzt, ende, titel):
+                continue
             try:
                 karte = self.werkzeuge.video_karte(url, titel.removesuffix(" - YouTube").strip())
             except Exception as e:  # noqa: BLE001
@@ -323,6 +360,12 @@ class GehirnBasis:
         if not url and not anfrage:
             return json.dumps({"fehler": "Gib die Adresse des Videos (url) oder einen Suchbegriff (anfrage) an."},
                               ensure_ascii=False)
+        from .videos import suche_aus_adresse
+
+        if url and (begriff := suche_aus_adresse(url) or ("" if url.startswith("http") else url)):
+            # Qwen3.5-2B: Adresse einer YouTube-Suche oder der Suchbegriff selbst im Feld url
+            log.info("Video: %r ist keine Video-Adresse – suche nach %r", url, anfrage or begriff)
+            url, anfrage = "", anfrage or begriff
         try:
             anzahl = int(eingabe.get("anzahl") or 3)
         except (TypeError, ValueError):
@@ -364,9 +407,11 @@ class GehirnBasis:
             d = json.loads(ausgabe)
         except ValueError:
             d = None
-        titel = d.get("titel", "") if isinstance(d, dict) else ""
+        titel = str(d.get("titel") or "") if isinstance(d, dict) else ""
+        # YouTube-Titel nur ohne Anhängsel („- YouTube“ allein: das Video gibt es nicht, video_karte prüft das dann)
+        titel = re.sub(r"\s*-\s*YouTube\s*$", "", titel) if "YouTube" in titel else titel.split(" - ")[0]
         try:
-            karte = self.werkzeuge.video_karte(url, str(titel or "").split(" - ")[0].strip())
+            karte = self.werkzeuge.video_karte(url, titel.strip())
         except Exception as e:  # noqa: BLE001
             log.warning("Video-Karte für %s fehlgeschlagen: %s", url, e)
             karte = None
@@ -1122,6 +1167,36 @@ def video_aus_verlauf(frage: str, nachrichten: list[dict]) -> str:
     if punkte[beste] > 0:
         return videos[beste][0]
     return videos[0][0] if _RUECKBEZUG.search(frage) else ""
+
+
+def video_adresse_pruefen(argumente: dict, text: str, verlauf: list[dict]) -> dict:
+    """Video-Adressen vom Modell gelten nur, wenn sie aus der Unterhaltung stammen (Suchtreffer, gelesene Seite, vom
+    Nutzer) und zum Wunsch passen – sonst wird gesucht. Qwen3.5-4B erfand zu „wie man Brot backt“ eine Adresse, unter
+    der „lofi hip hop radio“ läuft, und nahm für The Offspring das Apfelkuchen-Video der Rezeptsuche (22.12.2026)."""
+    from .videos import deckung, gehoert_zum_anderen_wunsch, suche_aus_adresse, video_aus_adresse
+
+    url, anfrage = str(argumente.get("url") or "").strip(), str(argumente.get("anfrage") or "").strip()
+    wunsch = VIDEO_WUNSCH.search(text)
+    if wunsch and gehoert_zum_anderen_wunsch(text, wunsch.end(), anfrage or suche_aus_adresse(url)) \
+            and (begriff := video_suchbegriff(text[wunsch.end():])):
+        # Qwen3.5-2B: „Rezept für Apfelkuchen … und danach ein Video von The Offspring“ → suchte Apfelkuchen-Videos
+        log.info("Video: %r gehört zum anderen Teil der Frage – suche nach %r", anfrage or url, begriff)
+        return dict({k: v for k, v in argumente.items() if k not in ("url", "titel")}, anfrage=begriff)
+    if not url.startswith("http") or suche_aus_adresse(url) or url in text:
+        return argumente
+    karte = video_aus_adresse(url)
+    gleich = lambda u: u == url or (karte and (video_aus_adresse(u) or {}).get("url") == karte["url"])   # noqa: E731
+    titel = next((t for u, t in videos_im_verlauf(verlauf) if gleich(u)), None)
+    bekannt = titel is not None or any(m.get("role") in ("tool", "user") and url in str(m.get("content")) for m in verlauf)
+    fremd = bool(wunsch and titel and gehoert_zum_anderen_wunsch(text, wunsch.end(), titel))
+    if bekannt and not fremd and not (anfrage and titel and deckung(anfrage, titel) == 0):
+        return argumente
+    begriff = anfrage or video_suchbegriff(text[wunsch.end():] if fremd else text)
+    if not begriff:                 # „Zeig mir das Video“: gemeint ist eins aus der Unterhaltung
+        aus_verlauf = video_aus_verlauf(text, verlauf)
+        return dict(argumente, url=aus_verlauf) if aus_verlauf else argumente
+    log.info("Video: Adresse %s %s – suche nach %r", url, "passt nicht zum Wunsch" if bekannt else "ist erfunden", begriff)
+    return dict({k: v for k, v in argumente.items() if k not in ("url", "titel")}, anfrage=begriff)
 
 
 def bild_suchbegriff(frage: str) -> str:

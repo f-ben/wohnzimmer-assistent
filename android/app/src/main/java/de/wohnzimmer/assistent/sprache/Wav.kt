@@ -17,4 +17,24 @@ object Wav {
         pcm.forEach { b.putShort(it) }
         return b.array()
     }
+
+    /** Ton aus einer WAV-Datei (16 bit, mono) des Pi; null, wenn es keine ist. */
+    fun lesen(wav: ByteArray): TonStueck? {
+        if (wav.size < 12 || String(wav, 0, 4, Charsets.ISO_8859_1) != "RIFF") return null
+        val b = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+        var rate = 0
+        var ab = 12
+        while (ab + 8 <= wav.size) {
+            val art = String(wav, ab, 4, Charsets.ISO_8859_1)
+            val laenge = b.getInt(ab + 4)
+            if (laenge < 0) return null
+            if (art == "fmt " && ab + 16 <= wav.size) rate = b.getInt(ab + 12)
+            if (art == "data") {
+                val bis = minOf(wav.size.toLong(), ab + 8L + laenge).toInt()
+                return if (rate > 0) TonStueck(rate, wav.copyOfRange(ab + 8, ab + 8 + (bis - ab - 8) / 2 * 2)) else null
+            }
+            ab += 8 + laenge + laenge % 2
+        }
+        return null
+    }
 }

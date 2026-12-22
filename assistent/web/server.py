@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -760,7 +761,9 @@ def handler_fuer(app: App):
                                         d.get("anhaenge") if isinstance(d.get("anhaenge"), list) else None)
             if p == "/api/app/schalten":
                 return self._json(*app.steuerung_anfrage("/schalten", {"entity": str(d.get("entity", ""))[:120]}, timeout=15))
-            if p == "/api/app/sprechen":
+            if p == "/api/app/sprechen" and d.get("strom"):
+                return self._app_sprechen_strom(str(d.get("text", ""))[:600])
+            if p == "/api/app/sprechen":         # App bis 0.3: ganzer Satz als WAV
                 code, art, roh = app.steuerung_roh("/sprechen", {"text": str(d.get("text", ""))[:600]})
                 return self._senden(code, roh, art)
             if p == "/api/app/vergessen":
@@ -813,6 +816,34 @@ def handler_fuer(app: App):
                 except TimeoutError:
                     log.warning("Assistent hat %d s lang nichts geschickt – Antwort an die App abgebrochen",
                                 FRAGE_TIMEOUT_S)
+
+        def _app_sprechen_strom(self, text: str):
+            """Ton des Assistenten sofort Stück für Stück durchreichen (PCM, „chunked“)."""
+            port = int(app.cfg.get("steuerung", {}).get("port", 8766))
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/sprechen",
+                                         data=json.dumps({"text": text, "strom": True}).encode(),
+                                         headers={"Content-Type": "application/json"})
+            try:
+                antwort = urllib.request.urlopen(req, timeout=60)
+            except HTTPError as e:
+                return self._senden(e.code, e.read(), "application/json; charset=utf-8")
+            except Exception as e:  # noqa: BLE001
+                return self._json(503, {"fehler": f"Assistent nicht erreichbar ({e.__class__.__name__})"})
+            self.send_response(200)
+            self.send_header("Content-Type", antwort.headers.get("Content-Type", "audio/pcm"))
+            self.send_header("X-Sample-Rate", antwort.headers.get("X-Sample-Rate", ""))
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with antwort:   # Schließen trennt auch zum Assistenten – der hört dann auf zu rechnen
+                try:
+                    while stueck := antwort.read1(65536):      # read() würde auf volle 64 KB warten
+                        self.wfile.write(b"%x\r\n%s\r\n" % (len(stueck), stueck))
+                        self.wfile.flush()
+                    self.wfile.write(b"0\r\n\r\n")
+                except (HTTPException, OSError) as e:          # Ende fehlt: Verbindung zu, die App holt den Satz neu
+                    self.close_connection = True
+                    log.debug("Vorlesen für die App abgebrochen: %r", e)
 
         def _logs_live(self, suche: str = ""):
             proc = app.system.logs_folgen()

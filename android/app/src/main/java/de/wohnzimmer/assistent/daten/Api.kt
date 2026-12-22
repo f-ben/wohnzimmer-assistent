@@ -1,5 +1,8 @@
 package de.wohnzimmer.assistent.daten
 
+import de.wohnzimmer.assistent.sprache.PcmLeser
+import de.wohnzimmer.assistent.sprache.TonStueck
+import de.wohnzimmer.assistent.sprache.Wav
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -112,7 +115,7 @@ private data class GeraeteListe(val geraete: List<HaGeraet> = emptyList())
 private data class SchaltAnfrage(val entity: String)
 
 @Serializable
-private data class SprechAnfrage(val text: String)
+private data class SprechAnfrage(val text: String, val strom: Boolean)
 
 @Serializable
 data class BefehlListe(val befehle: List<Befehl> = emptyList())
@@ -336,24 +339,42 @@ class Api(
     /** Lichter und Schalter aus Home Assistant – für die Auswahl beim Anlegen einer Kachel. */
     suspend fun geraete(): List<HaGeraet> = json.decodeFromString(GeraeteListe.serializer(), get("/api/app/geraete")).geraete
 
-    /** Sprachausgabe „Remote“: der Pi spricht [text] mit seiner Stimme und schickt das WAV. */
-    suspend fun sprechen(text: String): ByteArray = withContext(Dispatchers.IO) {
+    /**
+     * Sprachausgabe „Remote“: der Pi spricht [text] mit seiner Stimme und schickt den Ton in Stücken, sobald sie da sind.
+     * Ein Pi mit älterem Paket schickt den ganzen Satz als WAV – dann kommt er hier in einem Stück an.
+     */
+    fun sprechen(text: String): Flow<TonStueck> = callbackFlow {
         val anfrage = anfrage("/api/app/sprechen")
-            .post(json.encodeToString(SprechAnfrage.serializer(), SprechAnfrage(text)).toRequestBody(JSON_TYP)).build()
+            .post(json.encodeToString(SprechAnfrage.serializer(), SprechAnfrage(text, strom = true)).toRequestBody(JSON_TYP)).build()
         val waechter = Sendewaechter()
-        val antwort = try {
-            client.newBuilder().eventListener(waechter).readTimeout(60, TimeUnit.SECONDS).build().newCall(anfrage).execute()
-        } catch (e: IOException) {
-            throw ApiFehler.NichtErreichbar(e.javaClass.simpleName, waechter.gesendet)
-        }
-        antwort.use {
-            if (!it.isSuccessful) throw fehler(it.code, it.body?.string().orEmpty(), "/api/app/sprechen")
+        val call = client.newBuilder().eventListener(waechter).readTimeout(60, TimeUnit.SECONDS).build().newCall(anfrage)
+        launch(Dispatchers.IO) {
             try {
-                it.body?.bytes() ?: ByteArray(0)
-            } catch (e: IOException) {      // mitten im WAV abgerissen, z. B. beim Wechsel von Mobilfunk auf WLAN
-                throw ApiFehler.NichtErreichbar(e.javaClass.simpleName)
+                call.execute().use { antwort ->
+                    if (!antwort.isSuccessful) throw fehler(antwort.code, antwort.body?.string().orEmpty(), "/api/app/sprechen")
+                    val koerper = antwort.body!!
+                    val rate = antwort.header("X-Sample-Rate")?.toIntOrNull()
+                    if (rate == null) {
+                        Wav.lesen(koerper.bytes())?.let { send(it) }
+                    } else {
+                        val leser = PcmLeser(rate)
+                        val puffer = ByteArray(16_384)
+                        val quelle = koerper.byteStream()
+                        while (true) {
+                            val n = quelle.read(puffer)     // liefert, was da ist, wartet nicht auf volle 16 KB
+                            if (n < 0) break
+                            leser.stueck(puffer, n)?.let { send(it) }
+                        }
+                    }
+                }
+                close()
+            } catch (e: ApiFehler) {
+                close(e)
+            } catch (e: IOException) {      // auch mitten im Satz, z. B. beim Wechsel von Mobilfunk auf WLAN
+                close(if (call.isCanceled()) null else ApiFehler.NichtErreichbar(e.javaClass.simpleName, waechter.gesendet))
             }
         }
+        awaitClose { call.cancel() }        // „Stopp“: der Pi hört auf zu rechnen
     }
 
     /**

@@ -21,9 +21,27 @@ class SatzStromTest {
 
     @Test
     fun keineGrenzeBeiDatumZahlUndAbkuerzung() {
-        val s = SatzStrom()
+        val s = SatzStrom(teilsatzMin = 1000)
         assertEquals(emptyList<String>(), s.feed("Er wurde am 15. September gewählt, z. B. mit ca. "))
         assertEquals(listOf("Er wurde am 15. September gewählt, z. B. mit ca. 60 Prozent."), s.feed("60 Prozent. "))
+    }
+
+    @Test
+    fun langerErsterSatzBeginntSchonAmKomma() {
+        // Regression 22.12.2026: Bei einem langen ersten Satz stand der ganze Text da, bevor das Vorlesen begann
+        val s = SatzStrom()
+        assertEquals(emptyList<String>(), s.feed("Um 18:25 Uhr, bei 1,5 Grad"))     // zu kurz bzw. Uhrzeit und Kommazahl
+        assertEquals(listOf("Um 18:25 Uhr, bei 1,5 Grad und Wind,"), s.feed(" und Wind, wird es "))
+        // danach nur noch ganze Sätze
+        assertEquals(emptyList<String>(), s.feed("in Köln ziemlich ungemütlich und nass, sagt "))
+        assertEquals(listOf("wird es in Köln ziemlich ungemütlich und nass, sagt der Wetterdienst."), s.feed("der Wetterdienst. "))
+    }
+
+    @Test
+    fun kommaImZweitenSatzTrenntNicht() {
+        val s = SatzStrom()
+        assertEquals(listOf("Es ist halb elf.", "Morgen ist der erste Feiertag, da ist zu."),
+            s.feed("Es ist halb elf. Morgen ist der erste Feiertag, da ist zu. "))
     }
 
     @Test

@@ -172,7 +172,7 @@ Adresse und Code eintippen.
 
 **Bauen und installieren:** `android/` in Android Studio öffnen, Handy per USB (Entwickleroptionen → USB-Debugging)
 anschließen, ▶ drücken. Ohne Android Studio: `./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`.
-Tests: `./gradlew testDebugUnitTest` (113 Tests, auch Offline-Logik und Verbindungswächter: API samt Streaming gegen einen nachgebauten Server, Kopplungslink, Listen- und Unterhaltungslogik, WAV, Sprachende, Vorlesen).
+Tests: `./gradlew testDebugUnitTest` (121 Tests, auch Offline-Logik und Verbindungswächter: API samt Streaming gegen einen nachgebauten Server, Kopplungslink, Listen- und Unterhaltungslogik, WAV, Sprachende, Vorlesen).
 
 Im Emulator geprüft (Android 17, gegen das echte Webinterface mit nachgebautem Assistenten auf dem PC, Adresse
 `http://10.0.2.2:…`): Erlaubnis-Abfrage, Koppeln per Link, Liste laden, schnelles Abhaken, Hinzufügen mit Komma,
@@ -283,6 +283,12 @@ zeigt die Einkaufsliste mit den neuen Einträgen. Offline landen sie in der Wart
 **Sprachausgabe lokal oder Remote** (Einstellungen → „Sprachausgabe“): *Lokal* = Sprachausgabe des Handys (sofort,
 auch offline). *Remote* = der Pi erzeugt die Antwort mit seiner eingestellten Stimme (`/api/app/sprechen`), das
 Handy spielt sie ab – Satz für Satz, damit es früh losgeht. Ist der Pi nicht erreichbar, liest das Handy selbst vor.
+Der Ton läuft als Strom vom Sprachserver über den Pi zum Handy (`Api.sprechen`, `sprache/HandyLautsprecher.kt`): Der
+Anfang spielt, während der Rest des Satzes noch gerechnet wird. Bis 22.12.2026 wartete die App auf das fertige WAV; bei
+einem langen ersten Satz (163 Zeichen) waren das 3,4 s statt jetzt 0,13 s, der ganze Text stand dann längst da. Der
+erste Satz darf außerdem schon an einem Komma enden (ab 25 Zeichen, `SatzStrom.teilsatzMin`). Der Strom braucht App
+**und** Pi in der neuen Fassung; mit einem älteren Pi kommt weiter der ganze Satz auf einmal. Stimmen ohne Strom (Piper,
+Phonon auf dem Pi, Cloud) rechnen jeden Satz weiterhin zuerst fertig.
 Die Spracheingabe heißt entsprechend „Lokal“ (Android-Erkennung) oder „Remote“.
 
 **Einkaufsliste – erledigt statt gelöscht:** Jeder Eintrag ist eine Zeile; lange Texte lassen sich mit dem Finger

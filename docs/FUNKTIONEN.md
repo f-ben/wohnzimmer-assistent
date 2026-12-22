@@ -32,7 +32,7 @@ Die vollständige Liste mit Beschreibungen und Parametern zeigt das Webinterface
 | `strom_ueberschuss_pruefen` | „Kann ich jetzt Wäsche waschen?“, „Lohnt sich die Spülmaschine?“, „Wie viel Strom verbrauchen wir gerade?“ | braucht Home Assistant; ohne Gerät nur Bezug/Einspeisung am Netzzähler |
 | `smarthome_befehl` | „Mach das Licht im Wohnzimmer aus“ | geht an HA Assist (Räume, Aliase) |
 | `smarthome_geraete`, `smarthome_steuern` | „Stell das Licht auf 30 % orange“ | direkt, nur erlaubte Domains |
-| `websuche`, `webseite_lesen` | „Wer hat gestern gewonnen?“ | nur lokales Gehirn; Claude sucht selbst |
+| `websuche`, `webseite_lesen` | „Wer hat gestern gewonnen?“ | nur lokales Gehirn; Claude sucht selbst. Bei Rezepten kommt das erste lesbare gleich mit, damit die Zutaten stimmen |
 | `bild_suchen` | „Zeig mir ein Bild von einem Hund“ | **nur Handy-App** (der Lautsprecher hat keinen Bildschirm): Bilder erscheinen im Chat |
 | `video_zeigen` | „Zeig mir ein Video, wie man Brot backt“, „Öffne das Video“ | **nur Handy-App und Web-Chat**: Video als Karte, YouTube/Vimeo/Dailymotion direkt abspielbar, Mediatheken öffnen die Seite. Liest der Agent eine Video-Seite, kommt die Karte von selbst |
 | `bluetooth_koppeln`, `bluetooth_geraete`, `bluetooth_trennen` | „Bluetooth koppeln“ | macht das Gerät fürs **Handy** sichtbar (Musik zuspielen) |
@@ -53,7 +53,7 @@ Wissen und sagt dazu, dass es nicht live nachschauen konnte.
 
 ## Was der Pi selbst am Text ändert
 
-Bevor vorgelesen wird (`sprechen.fuer_sprache`): Markdown, Links und Fußnoten raus, Einheiten
+Bevor vorgelesen wird (`sprechen.fuer_sprache`): Emojis, Markdown, Links und Fußnoten raus, Einheiten
 ausschreiben (°C, %, €, km/h), Abkürzungen (z. B., bzw., ca.), Jahreszahlen 1100–1999 („neunzehnhundert…“),
 Uhrzeiten („18:25 Uhr“ → „achtzehn Uhr fünfundzwanzig“, Spielstände wie 2:1 bleiben), Daten als Ordnungszahl
 („am 3. Januar“ → „am dritten Januar“) und das eigene Aussprache-Wörterbuch (`tts.aussprache`).

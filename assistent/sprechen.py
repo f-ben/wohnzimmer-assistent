@@ -17,7 +17,13 @@ log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------- Text aufbereiten
 
+# Emojis und Bildzeichen samt Leerzeichen davor („klar ☀️.“ → „klar.“); dazu Hautton-, Verbinde- und Tastenzeichen
+EMOJIS = re.compile("\\s*(?:[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\u200D\u20E3\uFE0E\uFE0F"
+                    "\U000E0020-\U000E007F]\\s*)*[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\u200D\u20E3"
+                    "\uFE0E\uFE0F\U000E0020-\U000E007F]")
+
 _ERSETZUNGEN = [
+    (EMOJIS, ""),
     (re.compile(r"https?://\S+"), ""),
     (re.compile(r"\[(\d+|[a-z])\]"), ""),            # Fußnoten wie [1]
     (re.compile(r"\*\*|__|`|#+ ?|^\s*[-*•]\s+", re.MULTILINE), ""),
@@ -151,7 +157,9 @@ def fuer_sprache(text: str) -> str:
     text = _JAHR.sub(lambda m: jahreszahl(int(m.group(1))), text)
     for muster, ersatz in _WOERTERBUCH:
         text = muster.sub(lambda m, e=ersatz: e, text)
-    return text.strip()
+    # Nur noch Satzzeichen übrig („😅“, „…!“): nichts zu sprechen. Bens Sprachserver meldete dafür „the text is empty“,
+    # und der Assistent wechselte deshalb für eine Minute auf die Ersatzstimme (Log 22.12.2026, 1:59).
+    return text.strip() if re.search(r"\w", text) else ""
 
 
 # ---------------------------------------------------------------- Satz-Splitter

@@ -228,7 +228,7 @@ class AppModell(app: Application) : AndroidViewModel(app) {
     private val erkennung = AndroidErkennung(app)
     private val aufnahme = Aufnahme()
     private val vorleser by lazy { Vorleser(app) }
-    private val fernVorleser = RemoteVorleser(app)
+    private val fernVorleser = RemoteVorleser()
 
     /**
      * Hört zu, antwortet oder spricht: Bildschirm anlassen. Geht er aus, zählt die App als Hintergrund-App – Android
@@ -665,9 +665,9 @@ class AppModell(app: Application) : AndroidViewModel(app) {
         val api = api()
         fernAktiv = vorlieben.value.sprachausgabe == Sprachausgabe.REMOTE && api != null && !_netz.value.offline
         if (fernAktiv && api != null) {
-            fernVorleser.beginnen(viewModelScope, holen = { satz ->
+            fernVorleser.beginnen(viewModelScope, holen = { api.sprechen(it) }, nochmal = { e ->
                 // Kurzer Aussetzer: noch einmal, bevor die Handy-Stimme übernimmt
-                mitWiederholung({ delay(SPRECHEN_NEU_MS); true }, darf = { it.kurzerAussetzer }) { api.sprechen(satz) }
+                (e is ApiFehler.NichtErreichbar && e.kurzerAussetzer).also { if (it) delay(SPRECHEN_NEU_MS) }
             }, beiFehler = { vorleser.anhaengen(it) })
         }
     }

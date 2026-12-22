@@ -18,7 +18,8 @@ POST /vergessen Verlauf der App-Unterhaltung löschen („Neue Unterhaltung“),
 POST /schalten  {"entity": "light.…"} – Licht/Schalter umschalten: an → aus, aus → an (ohne Helligkeit, also die
                 letzte) → {"entity", "zustand", "helligkeit"}
 GET  /geraete   Lichter und Schalter aus Home Assistant (für die Auswahl in der App)
-POST /sprechen  {"text": "..."} – Sprachausgabe „Remote“ der App: WAV mit der hier eingestellten Stimme
+POST /sprechen  {"text": "...", "strom": true} – Sprachausgabe „Remote“ der App: Ton mit der hier eingestellten Stimme
+                in Stücken (PCM, 16 bit, mono, Rate im Kopf X-Sample-Rate); ohne "strom" als ganzes WAV
 GET  /musik     Musik vom NAS: Zustand, laufender Titel, Lautstärke, Sammlung ({"eingerichtet": false} ohne Musik)
 GET  /musik/suche?q=…  passende Künstler, Alben, Titel und Listen (Reiter „Musik“ der App)
 POST /musik     {"aktion": "naechstes", "wert": …} · {"suche": "Queen", "art": "auto"} · {"album", "kuenstler"} ·
@@ -27,13 +28,15 @@ POST /musik     {"aktion": "naechstes", "wert": …} · {"suche": "Queen", "art"
 from __future__ import annotations
 
 import io
+import itertools
 import json
 import logging
 import re
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable
+from typing import Callable, Iterator
 
 log = logging.getLogger(__name__)
 
@@ -189,7 +192,9 @@ def sprechen_wav(a, text: str) -> bytes:
 
     from .sprechen import fuer_sprache
 
-    ton = np.asarray(a.tts.synthetisieren(fuer_sprache(text)), dtype=np.float32)
+    text = fuer_sprache(text)
+    # Nur Emojis: ein Hauch Stille statt eines Fehlers – sonst liest die App den Rest mit der Handy-Stimme vor
+    ton = np.asarray(a.tts.synthetisieren(text), dtype=np.float32) if text else np.zeros(int(a.tts.rate) // 20, np.float32)
     puffer = io.BytesIO()
     with wave.open(puffer, "wb") as w:
         w.setnchannels(1)
@@ -197,6 +202,29 @@ def sprechen_wav(a, text: str) -> bytes:
         w.setframerate(int(a.tts.rate))
         w.writeframes((np.clip(ton, -1, 1) * 32767).astype("<i2").tobytes())
     return puffer.getvalue()
+
+
+def sprechen_strom(a, text: str) -> Iterator[bytes]:
+    """Wie sprechen_wav, aber in Stücken (PCM, 16 bit, mono), sobald die Stimme sie liefert: Die App spielt den Anfang,
+    während der Rest noch entsteht. Gemessen am 22.12.2026 mit Bens Sprachserver, Satz mit 163 Zeichen: erster Ton nach
+    0,1 s, ganzes WAV erst nach 3,3 s – so lange stand der Text schon da, bevor die App zu sprechen begann."""
+    import numpy as np
+
+    from .sprechen import fuer_sprache
+
+    text = fuer_sprache(text)
+    if not text:        # nur Emojis: ein Hauch Stille, siehe sprechen_wav
+        yield bytes(int(a.tts.rate) // 20 * 2)
+        return
+    strom = getattr(a.tts, "synthetisieren_strom", None)
+    quelle = strom(text) if strom is not None else iter([a.tts.synthetisieren(text)])
+    try:
+        for ton in quelle:
+            if len(ton):
+                yield (np.clip(np.asarray(ton, dtype=np.float32), -1, 1) * 32767).astype("<i2").tobytes()
+    finally:
+        if hasattr(quelle, "close"):
+            quelle.close()      # App hat aufgelegt: auch den Sprachserver nicht weiterrechnen lassen
 
 
 def app_status(a, geraete: list[str] | None = None) -> dict:
@@ -543,6 +571,37 @@ def steuerung_starten(assistent, port: int) -> RuhigerServer:
                 return self._antwort(502, {"fehler": "Spracherkennung nicht erreichbar"})
             return self._antwort(200, {"text": text})
 
+        def _sprechen_strom(self, text: str):
+            """Ton in Stücken („chunked“). Bricht er mittendrin ab, fehlt das Endstück – so merkt es die App."""
+            start, proben = time.monotonic(), 0
+            quelle = sprechen_strom(assistent, text)
+            try:
+                try:
+                    anfang = next(quelle, b"")      # Fehler vor dem ersten Ton → saubere Fehlermeldung
+                except Exception:  # noqa: BLE001
+                    log.exception("Sprachausgabe (App) fehlgeschlagen")
+                    return self._antwort(502, {"fehler": "Sprachausgabe auf dem Pi fehlgeschlagen"})
+                erstes = time.monotonic() - start
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/pcm")
+                self.send_header("X-Sample-Rate", str(int(assistent.tts.rate)))
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                for stueck in itertools.chain([anfang], quelle):
+                    if stueck:
+                        self.wfile.write(b"%x\r\n%s\r\n" % (len(stueck), stueck))
+                        self.wfile.flush()
+                        proben += len(stueck) // 2
+                self.wfile.write(b"0\r\n\r\n")
+                log.info("Sprachausgabe (App): erster Ton nach %.1fs, fertig nach %.1fs für %.1fs Ton (%d Zeichen)",
+                         erstes, time.monotonic() - start, proben / int(assistent.tts.rate), len(text))
+            except VERBINDUNG_WEG:
+                log.debug("App hat beim Vorlesen aufgelegt")
+            except Exception:  # noqa: BLE001
+                log.exception("Sprachausgabe (App) mitten im Satz fehlgeschlagen")
+            finally:
+                quelle.close()
+
         def do_POST(self):
             if self.path == "/hoeren":
                 return self._hoeren()
@@ -589,6 +648,8 @@ def steuerung_starten(assistent, port: int) -> RuhigerServer:
                 text = str(daten.get("text", "")).strip()[:MAX_SPRECHEN_ZEICHEN]
                 if not text:
                     return self._antwort(400, {"fehler": "text fehlt"})
+                if daten.get("strom"):
+                    return self._sprechen_strom(text)
                 try:
                     roh = sprechen_wav(assistent, text)
                 except Exception:  # noqa: BLE001

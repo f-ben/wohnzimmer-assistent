@@ -679,6 +679,7 @@ def test_moment_satz_kommt_vor_der_suche(cfg, text_zuerst):
     ablauf = []
     w = Werkzeuge(cfg, ansage=lambda t: None, fuellen=lambda: ablauf.append("suche"))
     w.web_aktiv = True
+    w.rezept_beilegen = lambda d: d                                     # keine echten Rezeptseiten laden
     g = GehirnLokal(cfg, w)
     s = SatzSplitter(lambda satz: ablauf.append(satz))
     antwort = g.fragen("Such mir ein Rezept für Suaasat raus", s.feed)

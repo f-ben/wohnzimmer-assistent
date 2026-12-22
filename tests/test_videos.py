@@ -108,13 +108,13 @@ def test_videosuche_ueber_searxng(cfg):
     w = _werkzeuge(cfg, {"http://searx.test/search": httpx.Response(200, json={"results": [
         {"url": f"https://www.youtube.com/watch?v={YT}", "title": "Flugzeug bauen", "thumbnail": "", "length": "8:05"},
         {"url": f"https://youtu.be/{YT}", "title": "doppelt"},
-        {"url": "https://video.test/clip", "title": "Anderes Portal", "thumbnail": "/bild.jpg"},
+        {"url": "https://video.test/clip", "title": "Flugzeug bauen, anderes Portal", "thumbnail": "/bild.jpg"},
         {"url": "javascript:alert(1)", "title": "böse"},
     ]})}, aufrufe)
     karten = w.videos_suchen("Flugzeug bauen", 3)
-    assert [k["titel"] for k in karten] == ["Flugzeug bauen", "Anderes Portal"]
+    assert [k["titel"] for k in karten] == ["Flugzeug bauen", "Flugzeug bauen, anderes Portal"]
     assert karten[0]["dauer"] == "8:05" and karten[0]["einbetten"].startswith("https://www.youtube-nocookie.com/")
-    assert karten[1] == {"url": "https://video.test/clip", "titel": "Anderes Portal", "vorschau": "http://searx.test/bild.jpg",
+    assert karten[1] == {"url": "https://video.test/clip", "titel": "Flugzeug bauen, anderes Portal", "vorschau": "http://searx.test/bild.jpg",
                          "quelle": "video.test", "art": "video", "einbetten": "", "dauer": ""}
     q = dict(aufrufe[0].url.params)
     assert q["categories"] == "videos" and q["safesearch"] == "1"
@@ -636,3 +636,143 @@ def test_klammern_im_normalen_satz_bleiben(satz):
 
     f = AufrufFilter()
     assert f.feed(satz) + f.flush() == satz and f.roh_text == ""
+
+
+# ---------------------------------------------------------------- Falsche und fehlende Videos (Log 22.12.2026, 1:58–2:03)
+
+# So kam es von SearXNG zu „offspring the kids aren't alright“ (gekürzt)
+OFFSPRING = [("youtube", "The Offspring - The Kids Aren't Alright (Official Music Video) - YouTube"),
+             ("sepiasearch", "Jeff Gives Birth to Sigma (Sigma Origin Story)"),
+             ("bing videos", "Schachendspiele: 2 Türme bis Springer Läufer erklärt"), ("dailymotion", "THE REPORT Film"),
+             ("brave.videos", "The Offspring - The Kids Aren’t Alright | Live at When We Were Young Festival"),
+             ("youtube", "@offspring shocked EVERYONE before their concert"),
+             ("youtube", "The Offspring - The Kids Aren't Alright (Lyrics)")]
+
+
+def _roh(liste):
+    return [{"titel": t, "dienst": d} for d, t in liste]
+
+
+def test_unpassende_videos_fallen_weg():
+    from assistent.videos import passende
+
+    for anfrage in ("offspring the kids aren't alright", "Offspring Kids Aren't Alright Musikvideo"):
+        titel = [t["titel"] for t in passende(anfrage, _roh(OFFSPRING))]
+        assert len(titel) == 3 and all("Kids" in t for t in titel) and "Official" in titel[0]
+    # „Doku“ allein ist keine Übereinstimmung; Wortstämme zählen
+    doku = _roh([("dailymotion", "Navy Seals Doku Teil 1"), ("youtube", "Flugzeugbau bei AIRBUS Hamburg"),
+                 ("bing videos", "Normale Herztöne S1 und S2")])
+    assert [t["titel"] for t in passende("Flugzeugbau Doku", doku)] == ["Flugzeugbau bei AIRBUS Hamburg"]
+    assert len(passende("Hunde", _roh([("youtube", "Süße Hundewelpen"), ("youtube", "Mein Hund Bello")]))) == 2
+    # Bei Gleichstand die besseren Suchdienste zuerst; passt kein Titel wörtlich, fällt nur der Beifang weg
+    gleich = _roh([("dailymotion", "Offspring"), ("brave.videos", "The Offspring - Pretty Fly")])
+    assert passende("offspring", gleich)[0]["dienst"] == "brave.videos"
+    fremd = _roh([("bing videos", "Quatsch"), ("youtube", "KÖNIGE DER LÜFTE")])
+    assert [t["titel"] for t in passende("Jumbojet Bau", fremd)] == ["KÖNIGE DER LÜFTE"]
+    assert passende("egal", []) == []
+
+
+def test_videosuche_zeigt_nur_passende(cfg):
+    w = _werkzeuge(cfg, {"http://searx.test/search": httpx.Response(200, json={"results": [
+        {"url": f"https://video.test/{i}", "title": t, "engine": d} for i, (d, t) in enumerate(OFFSPRING)]})})
+    assert [k["url"][-1] for k in w.videos_suchen("offspring the kids aren't alright", 3)] == ["0", "4", "6"]
+
+
+@pytest.mark.parametrize("url, begriff", [
+    ("https://www.youtube.com/results?search_query=The+Offspring+the+kids+aren't+alright", "The Offspring the kids aren't alright"),
+    ("https://m.youtube.com/results?search_query=Brot%20backen&sp=x", "Brot backen"),
+    ("https://www.google.de/search?q=Okapi+Video", "Okapi Video"),
+    (f"https://www.youtube.com/watch?v={YT}", ""), ("https://blog.test/?q=x", ""), ("Brot backen", ""), ("", "")])
+def test_suchbegriff_aus_der_adresse(url, begriff):
+    from assistent.videos import suche_aus_adresse
+
+    assert suche_aus_adresse(url) == begriff
+
+
+@pytest.mark.parametrize("werkzeug, url", [
+    ("video_zeigen", "https://www.youtube.com/results?search_query=The+Offspring"), ("video_zeigen", "The Offspring"),
+    ("webseite_lesen", "https://www.youtube.com/results?search_query=The+Offspring")])
+def test_adresse_einer_youtube_suche_wird_zur_videosuche(cfg, werkzeug, url):
+    """Qwen3.5-2B fand als einziges Modell „keine Videos“: Es rief die Suchseite auf, statt einen Suchbegriff zu nennen."""
+    cfg["websuche"]["anbieter"] = "duckduckgo"
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    g = gehirn_erstellen(cfg, w)
+    g.app, g._frage_jetzt = True, "such mir doch ein Video the offspring"
+    gezeigt, gesucht = [], []
+    g._bei_videos = gezeigt.append
+    w.videos_suchen = lambda anfrage, anzahl: (gesucht.append(anfrage),
+                                               [video_aus_adresse(f"https://youtu.be/{YT}", anfrage)])[1]
+    assert json.loads(g._ausfuehren(werkzeug, {"url": url}))["gezeigt"] == 1
+    assert gesucht == ["The Offspring"] and len(gezeigt) == 1
+
+
+def test_video_aus_der_rezeptsuche_wird_nicht_gezeigt():
+    from assistent.gehirn import VIDEO_WUNSCH
+    from assistent.videos import gehoert_zum_anderen_wunsch
+
+    frage = ("suche ein Rezept raus für Apfelkuchen und setzt alle Zutaten auf die Einkaufsliste und danach suchst du "
+             "mir noch ein Video raus die offspring the kids aren't alright")
+    ende = VIDEO_WUNSCH.search(frage).end()
+    assert gehoert_zum_anderen_wunsch(frage, ende, "Saftiger Apfelkuchen vom Blech")
+    assert not gehoert_zum_anderen_wunsch(frage, ende, "The Offspring - The Kids Aren't Alright")
+    for frage, titel in (("Kannst du mir eine Doku über Flugzeugbau raussuchen", "Flugzeugbau bei AIRBUS"),
+                         ("such mir zu Flugzeugbau bitte ein Video raus", "Flugzeugbau bei AIRBUS")):
+        assert not gehoert_zum_anderen_wunsch(frage, VIDEO_WUNSCH.search(frage).end(), titel)
+
+
+def _suche(*treffer):
+    return [{"role": "tool", "content": json.dumps({"treffer": [{"url": u, "titel": t} for u, t in treffer]})}]
+
+
+def test_erfundene_video_adresse_wird_zur_suche():
+    from assistent.gehirn import video_adresse_pruefen as pruefen
+
+    echt, brot = f"https://www.youtube.com/watch?v={YT}", "Zeig mir ein Video, wie man Brot backt"
+    # nirgends vorgekommen → suchen, mit dem Suchbegriff des Modells oder dem aus der Frage
+    assert pruefen({"url": echt, "anfrage": "Brot backen", "anzahl": 3}, brot, []) == {"anfrage": "Brot backen", "anzahl": 3}
+    assert pruefen({"url": echt}, brot, []) == {"anfrage": "wie man Brot backt"}
+    # aus den Suchtreffern (auch in anderer Schreibweise), vom Nutzer genannt → bleibt
+    kurz = {"url": f"https://youtu.be/{YT}"}
+    assert pruefen(kurz, brot, _suche((echt, "Brot backen für Anfänger"))) == kurz
+    assert pruefen({"url": echt}, f"Zeig mir das Video {echt}", []) == {"url": echt}
+    assert pruefen({"url": echt}, "zeig es", [{"role": "user", "content": f"Schau mal: {echt}"}]) == {"url": echt}
+    # „das Video“: eins aus der Unterhaltung, sonst unverändert (video_karte prüft, ob es das gibt)
+    falsch = {"url": "https://www.youtube.com/watch?v=aaaaaaaaaaa"}
+    assert pruefen(falsch, "Zeig mir das Video", _suche((echt, "Brot"))) == {"url": echt}
+    assert pruefen(falsch, "Zeig mir das Video", []) == falsch
+
+
+def test_video_aus_dem_falschen_teil_der_frage():
+    from assistent.gehirn import video_adresse_pruefen as pruefen
+
+    url = f"https://www.youtube.com/watch?v={YT}"
+    frage = "such ein Rezept für Apfelkuchen und danach ein Video von the offspring"
+    verlauf = _suche((url, "Apfelkuchen Rezept: schnell, saftig"))
+    assert pruefen({"url": url}, frage, verlauf) == {"anfrage": "the offspring"}
+    assert pruefen({"url": url, "anfrage": "The Offspring"}, frage, verlauf) == {"anfrage": "The Offspring"}
+    assert pruefen({"anfrage": "Apfelkuchen", "anzahl": 3}, frage, verlauf) == {"anfrage": "the offspring", "anzahl": 3}
+    einer = {"anfrage": "Flugzeugbau"}      # nur ein Wunsch: nichts umdeuten
+    assert pruefen(einer, "such mir zu Flugzeugbau ein Video, das alles erklärt", []) == einer
+
+
+def test_suchbegriff_wie_im_beispiel_ist_nicht_abgeschrieben(cfg):
+    """Nemotron suchte „Brot backen Anleitung“ (steht als Beispiel in der Beschreibung) – gefragt war genau das."""
+    g = gehirn_erstellen(cfg, Werkzeuge(cfg, ansage=lambda t: None))
+    g.app = True
+    a = {"anfrage": "Brot backen Anleitung"}
+    assert g._aufruf_pruefen("video_zeigen", a, "Zeig mir ein Video, wie man Brot backt", [])[1] is None
+    assert "Beispiel" in g._aufruf_pruefen("video_zeigen", a, "Zeig mir ein Video über Okapis", [])[1]
+
+
+def test_nicht_vorhandenes_youtube_video_ergibt_keine_karte(cfg):
+    """webseite_lesen auf einer erfundenen Adresse liefert den Titel „- YouTube“ – das war eine Karte ohne Video."""
+    cfg["websuche"]["anbieter"] = "duckduckgo"
+    w = _werkzeuge(cfg, {"https://www.youtube.com/oembed": httpx.Response(404)})
+    g = gehirn_erstellen(cfg, w)
+    g.app, gezeigt = True, []
+    g._bei_videos = gezeigt.append
+    url = f"https://www.youtube.com/watch?v={YT}"
+    g._video_zur_seite({"url": url}, json.dumps({"url": url, "titel": "- YouTube", "text": ""}))
+    assert gezeigt == []
+    g._video_zur_seite({"url": url}, json.dumps({"url": url, "titel": "The Offspring - Gone Away - YouTube"}))
+    assert gezeigt[0][0]["titel"] == "The Offspring - Gone Away"

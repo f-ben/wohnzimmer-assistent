@@ -26,6 +26,7 @@ ersetzen alle Audiogeräte. `--text` funktioniert auch am PC (Gehirn + Werkzeuge
 | `test_einkauf.py` | Einkaufsliste HA/lokal |
 | `test_systemprompt.py` | Vorlage, Platzhalter, eigene Datei |
 | `test_videos.py` | Video-Adressen erkennen, Videosuche, `video_zeigen`, Karte beim Lesen einer Video-Seite, Ereignis `videos`, CSP und Player im Web-Chat; Systemprompt im Webinterface bearbeiten |
+| `test_rezept.py` | Zutaten auf Rezeptseiten finden, Rezept liegt den Suchtreffern bei |
 | `test_werkzeug_uebersicht.py` | Reiter „Werkzeuge“: aktive/abgeschaltete Werkzeuge, Bereiche, Parameter |
 | `test_bt.py` | Handy-Kopplung mit nachgebautem bluetoothctl |
 | `test_audioweg.py` | PipeWire-Ausgaben, Box koppeln/wählen, Wachhund, Box per Sprache |

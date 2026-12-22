@@ -232,6 +232,22 @@ Am besten läuft sie über **SearXNG im Heimnetz**: keine Cloud, keine Drosselun
   `Websuche: 5 Treffer von searxng (duckduckgo; google cse)` oder
   `Websuche: 5 Treffer von duckduckgo (ddgs-Backend auto)`.
 - `webseite_lesen` holt eine Seite als Text (max. `seite_max_zeichen`), **blockiert LAN-Adressen**.
+  Rezeptseiten beginnen bei den Zutaten: zuerst die Liste, die viele Seiten für Suchmaschinen mitliefern
+  (schema.org `recipeIngredient`), dann der sichtbare Text ab „Zutaten“ (`assistent/rezept.py`).
+- **Rezept gesucht** („Rezept“ oder „Zutaten“ in Frage oder Suchbegriff, nicht „ein paar Rezepte“): `websuche` öffnet
+  gleich die ersten Treffer (höchstens 3, keine Videos) und gibt das erste lesbare Rezept im Feld `rezept` mit. Die
+  Zutaten wählt und trägt weiter das Modell ein. Log: `Rezept gleich mitgegeben: …`. Messung am 22.12.2026 mit 16
+  gespeicherten Rezeptseiten (8 mit, 8 ohne mitgelieferte Liste), je zweimal „Rezept für … suchen und alle Zutaten auf
+  die Einkaufsliste“; richtig = mindestens 85 % der Zutaten, nichts erfunden, keine falsche Menge:
+
+  | Modell | vorher | Sperre „öffne zuerst das Rezept“ | Rezept gleich mitgeben |
+  |---|---|---|---|
+  | Qwen3.5-2B | 3/32 | 12/32 | 24/32 |
+  | Qwen3.5-4B | 22/32 | 29/32 | 31/32 |
+  | Nemotron E4B | 17/32 | 18/32 | 31/32 |
+
+  Die Sperre ist deshalb nicht eingebaut: Nemotron und das 2B gaben danach auf und behaupteten oft trotzdem, alles
+  stehe auf der Liste.
 - **Bilder (nur Handy-App):** Das Gehirn der App bekommt zusätzlich `bild_suchen` – auch mit Claude, solange
   `websuche.anbieter` nicht `aus` ist. Gesucht wird mit denselben Anbietern (SearXNG `categories=images`,
   `safesearch=1`, sonst `ddgs` Bildsuche, `safesearch=moderate`), Bild-Proxy-Adressen von SearXNG werden absolut.
@@ -247,6 +263,15 @@ Am besten läuft sie über **SearXNG im Heimnetz**: keine Cloud, keine Drosselun
   Mediatheken (ARD, ZDF, arte, 3sat, BR, WDR, NDR, tagesschau, KiKA, TED). Titel und Vorschaubild kommen bei Bedarf
   aus der Seite (`og:title`/`og:image`, YouTube über oEmbed). Eine YouTube-Kennung, die YouTube nicht kennt (kleine
   Modelle erfinden gern welche), ergibt keine Karte; ist Einbetten gesperrt, öffnet die Karte YouTube.
+  **Nur passende Treffer:** SearXNG mischt den ersten Treffer jedes Suchdienstes nach vorn, auch wenn er nichts mit der
+  Frage zu tun hat. `videos.passende` vergleicht deshalb die Titel mit den Suchwörtern und zeigt lieber weniger Videos
+  als falsche (Log: `Videosuche: 41 von 60 Treffern passen nicht zu …`). Passt kein Titel wörtlich, bleiben die Treffer
+  der besseren Suchdienste (ohne Bing, Dailymotion, SepiaSearch, Wikimedia Commons).
+  **Erfundene Adressen:** Eine `url` gilt nur, wenn sie in der Unterhaltung vorkam (Suchtreffer, gelesene Seite, vom
+  Nutzer) und zum Wunsch passt; sonst wird mit `anfrage` bzw. dem Thema der Frage gesucht (`video_adresse_pruefen`).
+  Qwen3.5-4B erfand zu „wie man Brot backt“ eine Adresse, unter der „lofi hip hop radio“ läuft.
+  **Adresse einer Suchseite statt Suchbegriff** (`youtube.com/results?search_query=…`, macht Qwen3.5-2B): wird zur
+  Videosuche nach diesem Begriff, bei Video-Wünschen auch, wenn das Modell sie mit `webseite_lesen` öffnen will.
   **Liest das Modell eine Video-Seite mit `webseite_lesen`** („öffne doch mal so einen Link“), kommt das Video von
   selbst als Karte dazu, und das Werkzeug-Ergebnis sagt dem Modell, dass es zu sehen ist (Log vom 21.12.2026: vorher
   fasste es nur den Text der ARD-Mediathek-Seite zusammen). Log: `Video-Seite gelesen: Karte gezeigt (ARD Mediathek)`.
@@ -254,7 +279,8 @@ Am besten läuft sie über **SearXNG im Heimnetz**: keine Cloud, keine Drosselun
   **Video-Wunsch + Websuche:** Klingt die Frage nach Video („Video“, „Doku“, „Dokumentation“, „Reportage“,
   „Tutorial“, „YouTube“, „Mediathek“ …) und liefert `websuche` Video-Adressen, kommen die ersten 3 von selbst als
   Karten dazu; das Ergebnis sagt dem Modell, dass sie zu sehen sind (Log: `Websuche: 2 Videos gezeigt`). Ein Video-Auftrag
-  gilt damit als erledigt.
+  gilt damit als erledigt. Ausgelassen werden Videos, die zum Teil vor dem Video-Wunsch gehören („Rezept für
+  Apfelkuchen … und danach ein Video von The Offspring“: kein Apfelkuchen-Video).
   **Kleine Modelle (Kompaktmodus):** „Such mir eine Doku …“, „poste das Video hier rein / in den Chat“ sind Aufträge
   für `video_zeigen`. Ruft das Modell nichts auf, nimmt der Notweg zuerst ein Video aus dem Verlauf (Suchtreffer und
   gelesene Seiten): das mit den meisten gemeinsamen Wörtern im Titel („von dem Airbus A350“), bei Rückbezug („das
