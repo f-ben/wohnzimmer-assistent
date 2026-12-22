@@ -180,7 +180,7 @@ def test_wetter_mit_attrappe(cfg):
     w.http = httpx.Client(transport=httpx.MockTransport(antwort))
     d = json.loads(w.ausfuehren("wetter", {"tage": 1}))
     assert d["jetzt"]["wetter"] == "leichter Regen"
-    assert d["vorhersage"][0]["tag"] == "Samstag 5.12."
+    assert d["vorhersage"][0]["tag"] == "heute, Samstag 5.12."
 
 
 def _ha_attrappe(cfg, template_ok=True):

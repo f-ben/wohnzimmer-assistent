@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from ..config import BASIS, yaml_laden
 from ..protokoll import unterschiede
+from ..videos import EINBETT_HOSTS
 from . import aktualisieren, qr, schnellzugriff
 from .geraete import Geraete
 from .modelle import Modelle, yaml_wert_setzen
@@ -45,6 +46,9 @@ def aktion_beschreiben(pfad: str, d: dict) -> str:
     g = lambda k: str(d.get(k, "") or "")   # noqa: E731
     texte = {
         "/api/config": "config.yaml speichern",
+        "/api/systemprompt": ("Kleiner Prompt" if d.get("klein") else "Systemprompt") + (
+                              ": eingebaute Vorlage" if d.get("standard") else
+                              f" speichern ({len(g('text'))} Zeichen)"),
         "/api/env": f"Schlüssel {g('name')} " + ("setzen" if d.get("wert") else "entfernen"),
         "/api/fragen": f"Unterhaltung: {g('text')[:80]!r}" + (f" (+{len(d['anhaenge'])} Anhänge)"
                                                        if isinstance(d.get("anhaenge"), list) and d["anhaenge"] else ""),
@@ -81,10 +85,17 @@ def aktion_beschreiben(pfad: str, d: dict) -> str:
         return texte[pfad]
     felder = ", ".join(f"{k}={str(v)[:60]}" for k, v in sorted(d.items()) if k not in GEHEIM)
     return f"{pfad} {felder}".strip()
+MAX_SYSTEMPROMPT = 50_000
+MAX_KLEINER_PROMPT = 4_000      # kleine Modelle treffen mit langen Prompts die Werkzeuge schlechter
+SYSTEMPROMPT_KOPF = ("# Eigene Vorlage für den Systemprompt (im Webinterface unter System bearbeitet). Wird bei jeder "
+                     "Frage neu gelesen – kein Neustart nötig.\n"
+                     "# Zurück zur eingebauten Vorlage: im Webinterface „Eingebaute Vorlage“ wählen oder diese Datei "
+                     "löschen.\n\n")
 FRAGE_TIMEOUT_S = 300          # so lange darf zwischen zwei Antwortstücken Ruhe sein (Werkzeuge, Websuche)
-# Bilder der Bildersuche im Chat kommen von fremden Seiten (wie in der App) – nur Bilder, kein Skript, kein Abruf
+# Bilder der Bildersuche im Chat kommen von fremden Seiten (wie in der App) – nur Bilder, kein Skript, kein Abruf.
+# Videos: nur die Player von YouTube (ohne Cookies), Vimeo und Dailymotion dürfen als Rahmen in den Chat.
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
-       "img-src 'self' data: blob: https: http:")
+       "img-src 'self' data: blob: https: http:; frame-src " + " ".join(f"https://{h}" for h in EINBETT_HOSTS))
 
 
 # ---------------------------------------------------------------- Passwort
@@ -411,6 +422,60 @@ class App:
         rc, aus = self.run([sys.executable, "-m", "assistent", "--systemprompt"], 60)
         return {"text": aus, "ok": rc == 0}
 
+    def _systemprompt_pfad(self, klein: bool = False) -> Path | None:
+        """klein: der kurze Prompt für kleine Modelle (eigene Datei)."""
+        schluessel, standard = (("systemprompt_klein_datei", "systemprompt_klein.txt") if klein else
+                                ("systemprompt_datei", "systemprompt.txt"))
+        datei = str((self.cfg.get("assistent") or {}).get(schluessel, standard) or "")
+        if not datei:
+            return None
+        pfad = Path(datei)
+        return pfad if pfad.is_absolute() else self.basis / pfad
+
+    def systemprompt_vorlage(self) -> dict:
+        """Eingebaute und eigene Vorlage (eigener Prozess: das Gehirn lädt anthropic und httpx)."""
+        rc, aus = self.run([sys.executable, "-m", "assistent", "--systemprompt-vorlage"], 60)
+        for zeile in reversed(aus.splitlines()):
+            if zeile.startswith("{"):
+                try:
+                    d = json.loads(zeile)
+                except ValueError:
+                    break
+                d["bearbeitbar"] = self._systemprompt_pfad() is not None
+                if isinstance(d.get("klein"), dict):
+                    d["klein"]["bearbeitbar"] = self._systemprompt_pfad(klein=True) is not None
+                return d
+        return {"fehler": "Vorlage nicht lesbar: " + aus.strip()[-300:]}
+
+    def systemprompt_speichern(self, text: str, standard: bool = False, klein: bool = False) -> dict:
+        """Eigene Vorlage nach systemprompt.txt (vorige Fassung → .vorher); standard: zurück zur eingebauten.
+        Das Gehirn liest die Datei bei jeder Frage neu – kein Neustart nötig."""
+        pfad = self._systemprompt_pfad(klein)
+        if pfad is None:
+            return {"fehler": f"In config.yaml ist assistent.systemprompt_{'klein_' if klein else ''}datei leer – eine eigene Vorlage ist aus."}
+        sicherung = pfad.with_name(pfad.name + ".vorher")
+        if standard:
+            if pfad.exists():
+                pfad.replace(sicherung)
+                log.info("Systemprompt: zurück zur eingebauten Vorlage (vorige Fassung in %s)", sicherung.name)
+            return {"ok": True, "hinweis": "Eingebaute Vorlage – gilt ab der nächsten Frage."}
+        text = text.replace("\r\n", "\n").strip()
+        if not text:
+            return {"fehler": "Der Systemprompt ist leer. Für die eingebaute Fassung „Eingebaute Vorlage“ wählen."}
+        grenze = MAX_KLEINER_PROMPT if klein else MAX_SYSTEMPROMPT
+        if len(text) > grenze:
+            return {"fehler": f"Zu lang ({len(text)} Zeichen, höchstens {grenze})."}
+        if text.startswith("#"):
+            return {"fehler": "Die erste Zeile darf nicht mit # beginnen: Solche Zeilen am Anfang gelten als "
+                              "Erklärung und gehen nicht an die KI."}
+        if pfad.exists():
+            sicherung.write_bytes(pfad.read_bytes())
+        neu = pfad.with_name(pfad.name + ".neu")
+        neu.write_text(SYSTEMPROMPT_KOPF + text + "\n", encoding="utf-8")
+        neu.replace(pfad)
+        log.info("Systemprompt gespeichert (%d Zeichen) in %s", len(text), pfad.name)
+        return {"ok": True, "hinweis": "Gespeichert – gilt ab der nächsten Frage, ohne Neustart."}
+
     # ------------------------------------------------------------ Werkzeuge der KI
 
     def werkzeuge(self) -> dict:
@@ -588,6 +653,8 @@ def handler_fuer(app: App):
                 return self._json(200, dict(app.audioweg.uebersicht(), pipewire=True))
             if p == "/api/systemprompt":
                 return self._json(200, app.systemprompt())
+            if p == "/api/systemprompt/vorlage":
+                return self._json(200, app.systemprompt_vorlage())
             if p == "/api/werkzeuge":
                 return self._json(200, app.werkzeuge())
             if p == "/api/modelle":
@@ -816,6 +883,10 @@ def handler_fuer(app: App):
             self._aktion(aktion_beschreiben(p, d))
             if p == "/api/config":
                 return self._json(200, app.config_speichern(str(d.get("text", ""))))
+            if p == "/api/systemprompt":
+                e = app.systemprompt_speichern(str(d.get("text", "")), bool(d.get("standard")),
+                                               klein=bool(d.get("klein")))
+                return self._json(400 if "fehler" in e else 200, e)
             if p == "/api/env":
                 name, wert = str(d.get("name", "")), str(d.get("wert", ""))
                 if not ENV_NAME.match(name) or "\n" in wert or "\r" in wert or len(wert) > 500:

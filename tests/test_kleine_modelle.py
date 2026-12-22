@@ -443,13 +443,18 @@ def test_modellgroesse_aus_dem_namen():
     assert modell_groesse("gpt-4.1-mini") is None
 
 
-def test_kompakt_fuer_kleine_modelle_kurz_und_passende_werkzeuge(cfg):
+@pytest.mark.parametrize("filter_an", [False, True])
+def test_kompakt_fuer_kleine_modelle_kurz_und_werkzeuge(cfg, filter_an):
+    """Kurzer Prompt, aber alle Werkzeuge; nur mit lokal.werkzeug_filter die, deren Schlagwort passt."""
+    assert cfg["lokal"]["werkzeug_filter"] is False      # Standard
+    cfg["lokal"]["werkzeug_filter"] = filter_an
     g, api, _, _ = _gehirn(cfg, [_aufrufe(("smarthome_befehl", {"befehl": "Licht im Büro an"}))], modell="unsloth/SmolLM3-3B-128K-GGUF", ha=True)
     assert g.kompakt()
     g.fragen("Licht im Büro an", lambda t: None)
     a = api.anfragen[0]
     namen = {t["function"]["name"] for t in a["tools"]}
-    assert "smarthome_befehl" in namen and "timer_stellen" not in namen and "bluetooth_koppeln" not in namen
+    assert "smarthome_befehl" in namen
+    assert ("timer_stellen" in namen) is (not filter_an) and "bluetooth_koppeln" not in namen   # kein Bluetooth hier
     # Auftrag: nur der Minimalprompt, ohne „[Stand jetzt …]“ (SmolLM3: 12 von 12 statt 2 von 12, 19.12.2026)
     assert a["messages"][0]["content"].startswith("Du bist ein Sprachassistent im Wohnzimmer. Antworte kurz auf Deutsch.")
     assert a["messages"][-1]["content"] == "Licht im Büro an"
@@ -581,3 +586,38 @@ def test_platzhalter_im_ganzen_ablauf(cfg, monkeypatch):
     antwort = g.fragen("Such mir ein Rezept für Erdbeerboden raus", lambda t: None)
     assert antwort == "Ein Rezept für Erdbeerboden findest du hier: https://www.chefkoch.de/erdbeerboden."
     assert g.runden[-1][-1]["content"] == antwort          # auch im Verlauf
+
+
+@pytest.mark.parametrize("eingabe, gesagt", [
+    ({"name": "Tee", "sekunden": 600}, "Timer 'Tee' gestellt: 10 Minuten"),
+    ({"name": "Tee", "uhrzeit": "bald"}, "Das mit dem Timer hat leider nicht geklappt.")])
+def test_schweigen_nach_dem_timer_wird_bestaetigt(cfg, eingabe, gesagt):
+    """Nemotron E4B stellte den Timer und sagte danach nichts, auch beim zweiten Versuch nicht (22.12.2026)."""
+    aufruf = _sse([{"choices": [{"index": 0, "finish_reason": "tool_calls", "delta": {"tool_calls": [
+        {"index": 0, "id": "t1", "type": "function",
+         "function": {"name": "timer_stellen", "arguments": json.dumps(eingabe)}}]}}]}])
+    stumm = _sse([{"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}])
+    g, api, w, _ = _gehirn(cfg, [aufruf, stumm, stumm])
+    stuecke = []
+    antwort = g.fragen("Stell einen Timer für den Tee", stuecke.append)
+    assert antwort.startswith(gesagt) and "".join(stuecke).strip() == antwort
+    assert len(api.anfragen) == 2                        # kein zweiter, wieder leerer Versuch
+    assert g.runden[-1][-1] == {"role": "assistant", "content": antwort}
+    w.ausfuehren("timer_loeschen", {"name": "alle"})
+
+
+def test_eigener_kleiner_prompt_geht_ans_modell(cfg, tmp_path):
+    """Webinterface → System → Kleiner Prompt: gilt bei Aufträgen ab der nächsten Frage, ohne Neustart."""
+    cfg["basis_ordner"] = tmp_path
+    g, api, w, _ = _gehirn(cfg, [_text("Hallo?"), _text("Hallo?")], modell="Nemotron-3.5-Bolt-E4B", werkzeuge="nativ")
+    (tmp_path / "systemprompt_klein.txt").write_text("# Kopf\n\nDu bist {name}. Sprich wie ein Pirat.\n", encoding="utf-8")
+    g.fragen("stell einen Timer auf 3 Minuten", lambda t: None)
+    assert api.anfragen[0]["messages"][0]["content"].startswith("Du bist Jarvis. Sprich wie ein Pirat.")
+
+
+def test_grosses_modell_ignoriert_den_kleinen_prompt(cfg, tmp_path):
+    cfg["basis_ordner"] = tmp_path
+    (tmp_path / "systemprompt_klein.txt").write_text("Sprich wie ein Pirat.", encoding="utf-8")
+    g, api, w, _ = _gehirn(cfg, [_text("Ja.")], werkzeuge="nativ")
+    g.fragen("stell einen Timer auf 3 Minuten", lambda t: None)
+    assert "Pirat" not in api.anfragen[0]["messages"][0]["content"]

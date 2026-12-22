@@ -61,6 +61,10 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   Rezept suchte es nie, die Liste füllte es mit Erfundenem. Mehrstufige Aufgaben bleiben für so kleine Modelle schwer;
   so bekommen sie wenigstens nach jedem Schritt das Ergebnis zu sehen. Große Modelle rufen weiter mehrere Werkzeuge in
   einer Runde auf.
+- **Uhrzeiten rechnet das Programm** (`timer_zeit_pruefen`, `timerliste.sekunden_bis`): „Wecker auf 7 Uhr“ geht als
+  `uhrzeit` ans Werkzeug. Nemotron E4B rechnete die Sekunden selbst aus und traf 7 Uhr in 12 Versuchen nie; auch
+  „Viertelstunde“ (15 statt 900 Sekunden) kommt jetzt aus dem Satz. Sagt das Modell nach dem Timer nichts, wird das
+  Ergebnis des Werkzeugs vorgelesen (22.12.2026).
 - **Denkphase** (`denken: auto`): Bei kleinen Modellen (Kompaktmodus) aus – `enable_thinking: false` und `/no_think`.
 - **Denken nur bei Websuche** (`denken: websuche`): sonst aus, aber an bei Fragen nach Aktuellem („Neues“,
   „Nachrichten“, „Rezept“, „Preis“ …), Suchaufträgen („such mir …“, „im Internet“) und Faktenfragen – und in jedem
@@ -74,15 +78,34 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   der Assistent je nach `denken` selbst, einstellen muss man nur `denken`.
   Für einen Sprachassistenten kostet das Denken vor allem Zeit.
 - **Kompaktmodus** (`kompakt: auto`): Modelle bis 8 Mrd. Parameter (laut Modellname: `Qwen3.5-2B`, `…-E4B`,
-  `Qwen2.5-1.5B`) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen. Mit dem vollen
+  `Qwen2.5-1.5B`) bekommen einen kurzen Systemprompt, aber alle Werkzeuge. Mit dem vollen
   Prompt übernahm ein 3B-Modell Beispielsätze und rief bei „Licht im Büro aus“ 24-mal „Heizung im Flur auf 18 Grad“ auf.
-  Eine eigene `systemprompt.txt` gilt im Kompaktmodus nicht, `zusatz_regeln` schon.
+  Eine eigene `systemprompt.txt` gilt im Kompaktmodus nicht, `zusatz_regeln` schon. Die Systemprompt-Karte im
+  Webinterface warnt deshalb, wenn das eingestellte Modell im Kompaktmodus läuft.
+  Den Minimalprompt für Aufträge (nächster Absatz) ersetzt `systemprompt_klein.txt`, zu bearbeiten unter
+  System → Kleiner Prompt (Platzhalter `{name}`, `{ort_text}`, `{persoenlichkeit}`, höchstens 4000 Zeichen).
   **Bei Aufträgen** (zur Frage passen Werkzeuge außer der Websuche, oder ein Pflicht-Auftrag wie „Such im Internet“)
   bekommt das Modell nur einen Minimalprompt – „Du bist ein Sprachassistent im Wohnzimmer. Antworte kurz auf
   Deutsch.“ – und die Frage ohne „[Stand jetzt …]“ (dann gelten auch `zusatz_regeln` nicht). Gemessen mit einem 3B-Modell
   am 19.12.2026, je 3 Versuche mit Licht an/aus, Licht 50 %, Musik und Nachrichtensuche: mit dem Kompakt-Prompt
   2 von 12 sofortigen Werkzeugaufrufen, ohne den Zusatz 7, mit dem Minimalprompt 12 von 12 – und dabei Befehle, die
   Home Assistant versteht („Dimme das Licht im Büro auf 50 Prozent“ statt „Licht im Büro 50%“).
+- **Alle Werkzeuge statt Schlagwortfilter** (`werkzeug_filter: false`): Bis zum 21.12.2026 bekamen kleine Modelle nur
+  Werkzeuge, deren Schlagwort in der Frage stand. „Wird es heute regnen“ passte nicht, das Modell konnte nur im Netz
+  suchen. Messung am 21.12.2026 mit 50 Fragen und Werkzeug-Attrappen, Anteil mit richtigem ersten Werkzeug:
+
+  | | Nemotron E4B | Qwen3.5-2B | Qwen4-35B |
+  |---|---|---|---|
+  | Schlagwortfilter, kurzer Prompt | 78 % | 74 % | 72 % |
+  | Filter, ohne Treffer alle Werkzeuge | 87 % | 77 % | 90 % |
+  | **alle Werkzeuge, kurzer Prompt** | **91 %** | **78 %** | **94 %** |
+  | alle Werkzeuge, voller Prompt | 72 % (32 Fragen) | 52 % (32 Fragen) | 94 % |
+
+  Eine gleichbleibende Werkzeugliste kann der Server außerdem zwischenspeichern: Basalt liest sie in 34 s einmal ein,
+  danach dauert eine Frage rund 1 s. Die Schlagwörter (`WERKZEUG_GRUPPEN`) dienen nur noch der Absicherung, wenn das
+  Modell kein Werkzeug aufruft. Den Filter braucht höchstens ein sehr schwaches Modell wie SmolLM3.
+- **Kurze Probeanfragen** beim Start (Werkzeugprüfung, Aufwärmen; 1 Token Antwort) schalten die Denkphase immer ab,
+  sonst meldet Basalt „max tokens reached while thinking, no answer“.
 - **Denkmodelle**: Kommt eine leere Antwort (alle Tokens fürs Denken verbraucht), fragt es einmal ohne Denkphase
   nach (`chat_template_kwargs: {enable_thinking: false}`, `/no_think`, vierfaches Token-Budget). Hilft das, bleibt
   es für dieses Modell dabei.
@@ -218,6 +241,30 @@ Am besten läuft sie über **SearXNG im Heimnetz**: keine Cloud, keine Drosselun
   kein Text** (das Modell wird nicht noch einmal gefragt; Log `Bilder gezeigt: Antwort ohne Text`). Im Verlauf steht
   dafür „Hier sind Bilder von …“, damit Rückfragen wissen, was zu sehen war. Findet die Suche nichts, antwortet das
   Modell wie gewohnt.
+- **Videos (Handy-App und Web-Chat):** Werkzeug `video_zeigen` mit `url` (eine Video-Adresse aus den Suchtreffern –
+  geht auch ohne eigene Suchanbieter) oder `anfrage` (Videosuche: SearXNG `categories=videos`, sonst `ddgs` Videos).
+  `assistent/videos.py` erkennt YouTube (alle Formen, abgespielt über `youtube-nocookie.com`), Vimeo, Dailymotion und
+  Mediatheken (ARD, ZDF, arte, 3sat, BR, WDR, NDR, tagesschau, KiKA, TED). Titel und Vorschaubild kommen bei Bedarf
+  aus der Seite (`og:title`/`og:image`, YouTube über oEmbed). Eine YouTube-Kennung, die YouTube nicht kennt (kleine
+  Modelle erfinden gern welche), ergibt keine Karte; ist Einbetten gesperrt, öffnet die Karte YouTube.
+  **Liest das Modell eine Video-Seite mit `webseite_lesen`** („öffne doch mal so einen Link“), kommt das Video von
+  selbst als Karte dazu, und das Werkzeug-Ergebnis sagt dem Modell, dass es zu sehen ist (Log vom 21.12.2026: vorher
+  fasste es nur den Text der ARD-Mediathek-Seite zusammen). Log: `Video-Seite gelesen: Karte gezeigt (ARD Mediathek)`.
+  Wie bei Bildern: Nur `video_zeigen` aufgerufen → nur die Karten, kein Text, im Verlauf „Hier ist das Video „…“.“
+  **Video-Wunsch + Websuche:** Klingt die Frage nach Video („Video“, „Doku“, „Dokumentation“, „Reportage“,
+  „Tutorial“, „YouTube“, „Mediathek“ …) und liefert `websuche` Video-Adressen, kommen die ersten 3 von selbst als
+  Karten dazu; das Ergebnis sagt dem Modell, dass sie zu sehen sind (Log: `Websuche: 2 Videos gezeigt`). Ein Video-Auftrag
+  gilt damit als erledigt.
+  **Kleine Modelle (Kompaktmodus):** „Such mir eine Doku …“, „poste das Video hier rein / in den Chat“ sind Aufträge
+  für `video_zeigen`. Ruft das Modell nichts auf, nimmt der Notweg zuerst ein Video aus dem Verlauf (Suchtreffer und
+  gelesene Seiten): das mit den meisten gemeinsamen Wörtern im Titel („von dem Airbus A350“), bei Rückbezug („das
+  Video“, „hier rein“, „vorhin“) sonst das neueste; erst ohne Treffer im Verlauf wird gesucht. In der App sagen
+  Minimal- und Kompakt-Prompt, dass Bilder und Videos gezeigt werden können („Sag nie, dass das nicht geht“) – nur,
+  wenn das Werkzeug in dieser Runde angeboten wird, und ohne Werkzeugnamen (mit „Bilder (bild_suchen)“ schrieb das
+  Modell `<bild_suchen>Flugzeugbau</bild_suchen>` bzw. `bild_suchen(query="heutiges wetter")` in den Text). Solche Zeilen führt das Gehirn
+  aus, wenn das Werkzeug angeboten ist, sonst verwirft es sie (Log `Unbekannter Aufruf im Text verworfen`). Sonst
+  antwortete Nemotron E4B „Ich kann Videos nicht einbetten, da ich ein Textassistent bin“ (21.12.2026). Der Lautsprecher
+  bekommt diesen Satz und das Werkzeug nie: Er hat keinen Bildschirm.
 
 ### SearXNG einrichten (Docker auf dem Server)
 
@@ -257,7 +304,8 @@ Die Zentralbank veröffentlicht an Werktagen gegen 16 Uhr neue Kurse, am Wochene
 Der fertige Prompt besteht aus einer Vorlage (`SYSTEM_VORLAGE` in `gehirn.py`) mit Platzhaltern
 `{name} {ort_text} {persoenlichkeit} {websuche} {smarthome} {notizen}`, den Notizen und `zusatz_regeln`.
 **Je Weg verschieden:** Für die Handy-App fällt die Zeile „Du hast keinen Bildschirm …“ (`OHNE_BILDSCHIRM`) weg,
-dafür kommen `APP_HINWEIS` (gelesen statt gehört) und `APP_BILDER_HINWEIS` (Bilder mit `bild_suchen` zeigen) dazu.
+dafür kommen `APP_HINWEIS` (gelesen statt gehört), `APP_BILDER_HINWEIS` (Bilder mit `bild_suchen` zeigen) und
+`APP_VIDEO_HINWEIS` (Videos mit `video_zeigen`, keine Links „öffnen“ anbieten) dazu.
 Eine eigene `systemprompt.txt` behält diese Zeile am besten wörtlich, dann wird sie in der App ebenso entfernt.
 Dazu kommt pro Anfrage ein Kontext (Datum/Uhrzeit, Lautstärke, laufende Timer). Das lokale Gehirn hängt ihn an
 die Frage, nicht an die Systemnachricht: Die bleibt so von Frage zu Frage gleich, und der Server kann sie aus dem
@@ -273,8 +321,9 @@ das Modell „Bitte beachte, dass die Uhrzeit und die Lautstärke keinen Einflus
 | Ziel | Weg |
 |---|---|
 | Ein paar eigene Regeln | `assistent.zusatz_regeln` in `config.yaml` (mit `|` für mehrere Zeilen) |
-| Ganzen Text selbst schreiben | `.venv/bin/python -m assistent --systemprompt-anlegen` → `systemprompt.txt` bearbeiten |
-| Ansehen, was ankommt | `… --systemprompt` oder Webinterface → Einstellungen → Systemprompt |
+| Ganzen Text selbst schreiben | Webinterface → System → Systemprompt: Vorlage bearbeiten, unten „Speichern“ (gilt ab der nächsten Frage, ohne Neustart; vorige Fassung als `systemprompt.txt.vorher`). „Eingebaute Vorlage“ + Speichern stellt zurück. Oder per Hand: `.venv/bin/python -m assistent --systemprompt-anlegen` → `systemprompt.txt` bearbeiten |
+| Kurzen Prompt kleiner Modelle ändern | Webinterface → System → Kleiner Prompt, unten „Speichern“ (`systemprompt_klein.txt`, gilt ab der nächsten Frage). Kurz halten und danach Licht, Timer und Wetter ausprobieren |
+| Ansehen, was ankommt | `… --systemprompt` oder Webinterface → System → Systemprompt → „Fertigen Systemprompt anzeigen“ |
 
 Achtung: Eine eigene `systemprompt.txt` bekommt Verbesserungen an der eingebauten Vorlage **nicht** mit
 (z. B. „Zahlen als Ziffern schreiben“). Nach Updates vergleichen oder Datei löschen und neu anlegen.

@@ -249,7 +249,7 @@ def test_fragen_stuecke_kommen_sofort(pi):
     weiter = threading.Event()
 
     class Zoegerer(FakeGehirn):
-        def fragen(self, text, bei_text, abbruch=None, bei_bildern=None):
+        def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, bei_videos=None):
             bei_text("Moment, ")
             weiter.wait(5)
             bei_text("ich schau nach.")

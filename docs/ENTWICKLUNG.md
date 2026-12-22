@@ -25,6 +25,7 @@ ersetzen alle Audiogeräte. `--text` funktioniert auch am PC (Gehirn + Werkzeuge
 | `test_strom.py` | Schwellen-Check (Alexa-Port) und Prognose |
 | `test_einkauf.py` | Einkaufsliste HA/lokal |
 | `test_systemprompt.py` | Vorlage, Platzhalter, eigene Datei |
+| `test_videos.py` | Video-Adressen erkennen, Videosuche, `video_zeigen`, Karte beim Lesen einer Video-Seite, Ereignis `videos`, CSP und Player im Web-Chat; Systemprompt im Webinterface bearbeiten |
 | `test_werkzeug_uebersicht.py` | Reiter „Werkzeuge“: aktive/abgeschaltete Werkzeuge, Bereiche, Parameter |
 | `test_bt.py` | Handy-Kopplung mit nachgebautem bluetoothctl |
 | `test_audioweg.py` | PipeWire-Ausgaben, Box koppeln/wählen, Wachhund, Box per Sprache |
@@ -66,7 +67,7 @@ cd ..   # Ordner über wohnzimmer-assistent/
 zip -qr wohnzimmer-assistent.zip wohnzimmer-assistent \
   -x '*/__pycache__/*' '*/.pytest_cache/*' '*/.venv/*' '*/.git/*' \
      'wohnzimmer-assistent/daten/*' 'wohnzimmer-assistent/stimmen/*' 'wohnzimmer-assistent/modelle/*' \
-     'wohnzimmer-assistent/systemprompt.txt' 'wohnzimmer-assistent/config.yaml' 'wohnzimmer-assistent/.env' \
+     'wohnzimmer-assistent/systemprompt*.txt' 'wohnzimmer-assistent/config.yaml' 'wohnzimmer-assistent/.env' \
      'wohnzimmer-assistent/android/*'
 ```
 

@@ -15,6 +15,7 @@ assistent:
   zusatz_regeln: |
     Antworte immer besonders kurz und komm schnell auf den Punkt.
     Sprich ausschließlich Deutsch, auch keine englischen Wörter (Schlüssel statt Key, erweitert statt advanced).
+  # systemprompt_klein_datei: systemprompt_klein.txt   # eigener kurzer Prompt für kleine Modelle (Webinterface → System)
 
 audio:
   system: pipewire
@@ -70,7 +71,9 @@ lokal:                         # nur für gehirn: lokal
   # werkzeuge: auto            # auto | nativ | vorlage | text – auto prüft beim Start: "tools", sonst ein Feld der
   # vorlage_felder: [xml_tools] #   Modellvorlage (vorlage_felder, z. B. xml_tools), sonst Text im Systemprompt
   # kompakt: auto              # auto | true | false – kleine Modelle (bis kompakt_bis_b Mrd. Parameter laut
-  # kompakt_bis_b: 8           #   Modellname, z. B. Qwen3.5-2B) bekommen einen kurzen Prompt und weniger Werkzeuge
+  # kompakt_bis_b: 8           #   Modellname, z. B. Qwen3.5-2B) bekommen einen kurzen Prompt
+  # werkzeug_filter: false     # true = kleinen Modellen nur Werkzeuge anbieten, deren Schlagwort in der Frage steht
+  #                            #   (nur für sehr schwache Modelle wie SmolLM3; sonst fehlt oft das richtige)
   # denken: auto               # Denkphase – die einzige Einstellung dafür (die Felder für den Server schickt der
   #                            #   Assistent selbst): aus = schnell; an = immer nachdenken (langsamer); auto = aus bei
   #                            #   kleinen Modellen, sonst wie der Server will; websuche = sonst aus, aber bei

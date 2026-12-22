@@ -1,7 +1,7 @@
 """Update über das Webinterface: die ZIP von Claude hochladen statt scp + unzip.
 
 Wie unzip -o, aber eigene Dateien bleiben garantiert unangetastet (config.yaml, .env, systemprompt.txt,
-daten/, stimmen/, modelle/, .venv/) und nichts kann außerhalb des Projektordners landen."""
+systemprompt_klein.txt, daten/, stimmen/, modelle/, .venv/) und nichts kann außerhalb des Projektordners landen."""
 from __future__ import annotations
 
 import io
@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Callable
 
 PREFIX = "wohnzimmer-assistent/"
-GESCHUETZT = {"config.yaml", ".env", "systemprompt.txt"}
+GESCHUETZT = {"config.yaml", ".env", "systemprompt.txt", "systemprompt_klein.txt"}
 GESCHUETZTE_ORDNER = {"daten", "stimmen", "modelle", ".venv", ".git"}
 MAX_GROESSE = 50 * 1024 * 1024
 

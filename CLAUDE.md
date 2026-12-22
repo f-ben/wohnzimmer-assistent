@@ -20,7 +20,7 @@ Paket für den Pi bauen (aus dem Ordner darüber; Ordner `wohnzimmer-assistent/`
 ```bash
 zip -qr wohnzimmer-assistent.zip wohnzimmer-assistent -x '*/__pycache__/*' '*/.pytest_cache/*' '*/.venv/*' \
   '*/.git/*' 'wohnzimmer-assistent/daten/*' 'wohnzimmer-assistent/stimmen/*' 'wohnzimmer-assistent/modelle/*' \
-  'wohnzimmer-assistent/systemprompt.txt' 'wohnzimmer-assistent/config.yaml' 'wohnzimmer-assistent/.env' \
+  'wohnzimmer-assistent/systemprompt*.txt' 'wohnzimmer-assistent/config.yaml' 'wohnzimmer-assistent/.env' \
   'wohnzimmer-assistent/android/*'
 ```
 
@@ -28,7 +28,7 @@ Unter Windows (PowerShell, im selben Ordner darüber; `tar.exe` ist in Windows e
 Endung `.zip` ein ZIP mit `/`-Pfaden):
 
 ```powershell
-tar.exe -a -cf wohnzimmer-assistent.zip --exclude=__pycache__ --exclude=.pytest_cache --exclude=.venv --exclude=.git --exclude=*.bak --exclude=wohnzimmer-assistent/daten --exclude=wohnzimmer-assistent/stimmen --exclude=wohnzimmer-assistent/modelle --exclude=wohnzimmer-assistent/android --exclude=wohnzimmer-assistent/systemprompt.txt --exclude=wohnzimmer-assistent/config.yaml --exclude=wohnzimmer-assistent/.env wohnzimmer-assistent
+tar.exe -a -cf wohnzimmer-assistent.zip --exclude=__pycache__ --exclude=.pytest_cache --exclude=.venv --exclude=.git --exclude=*.bak --exclude=wohnzimmer-assistent/daten --exclude=wohnzimmer-assistent/stimmen --exclude=wohnzimmer-assistent/modelle --exclude=wohnzimmer-assistent/android --exclude=wohnzimmer-assistent/systemprompt.txt --exclude=wohnzimmer-assistent/systemprompt_klein.txt --exclude=wohnzimmer-assistent/config.yaml --exclude=wohnzimmer-assistent/.env wohnzimmer-assistent
 ```
 
 Ben spielt es über das Webinterface ein (System → Update) oder per `scp` + `unzip -o`.

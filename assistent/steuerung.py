@@ -297,6 +297,13 @@ def fragen(a, text: str, laut: bool, senden: Callable[[str, dict], None], kachel
         gezeigt.extend(bilder)
         schicken("bilder", {"bilder": bilder})
 
+    videos = []
+
+    def bei_videos(karten: list[dict]):
+        # Video-Karten (videos.py): App und Web-Chat zeigen sie unter der Antwort, YouTube & Co. direkt abspielbar
+        videos.extend(karten)
+        schicken("videos", {"videos": karten})
+
     zusatz = {}
     if handy_timer is not None:
         from .timerliste import HandyTimer
@@ -315,19 +322,22 @@ def fragen(a, text: str, laut: bool, senden: Callable[[str, dict], None], kachel
         log.info("App: %s", text)
     try:
         antwort = app_gehirn(a).fragen(text + (KACHEL_HINWEIS if kachel else ""), bei_text, abbruch,
-                                       bei_bildern=bei_bildern, **zusatz).strip()
+                                       bei_bildern=bei_bildern, bei_videos=bei_videos, **zusatz).strip()
     except Exception as e:  # noqa: BLE001
         log.exception("App-Frage fehlgeschlagen")
         schicken("fehler", {"fehler": _fehlertext(a, e)})
         return
     if abbruch.is_set():
         return
-    if not antwort and not gezeigt:   # nur Werkzeuge, kein Text: trotzdem etwas anzeigen (Bilder reichen allein)
+    if not antwort and not gezeigt and not videos:   # nur Werkzeuge, kein Text: trotzdem etwas anzeigen (Bilder
+        # oder Videos reichen allein)
         antwort = "Erledigt."
         bei_text(antwort)
     if splitter is not None:
         splitter.flush()
-    log.info("%s (App): %s", a.cfg["assistent"]["name"], antwort or f"({len(gezeigt)} Bilder, ohne Text)")
+    log.info("%s (App): %s", a.cfg["assistent"]["name"],
+             antwort or "(" + ", ".join(t for t in (f"{len(gezeigt)} Bilder" if gezeigt else "",
+                                                     f"{len(videos)} Videos" if videos else "") if t) + ", ohne Text)")
     daten = {"antwort": antwort}
     try:
         daten["gedaechtnis"] = app_gehirn(a).gedaechtnis()   # die App zeigt damit den Balken „das weiß der Assistent noch“

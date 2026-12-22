@@ -43,7 +43,7 @@ class FakeGehirn:
     def gedaechtnis(self):
         return {"runden": len(self.fragen_gestellt), "rest_s": 300}
 
-    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, anhang=None):
+    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, anhang=None, bei_videos=None):
         self.fragen_gestellt.append(text)
         if anhang is not None:
             self.anhaenge.append(anhang)
@@ -338,7 +338,7 @@ def test_einkauf_und_fragen_parallel(tmp_path, server):
     halt = threading.Event()
 
     class LangsamesGehirn(FakeGehirn):
-        def fragen(self, text, bei_text, abbruch=None, bei_bildern=None):
+        def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, bei_videos=None):
             halt.wait(5)
             return super().fragen(text, bei_text, abbruch)
 

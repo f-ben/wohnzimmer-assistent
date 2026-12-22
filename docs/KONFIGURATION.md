@@ -24,6 +24,7 @@ Zeilenumbrüche (für Regel-Listen in `zusatz_regeln` besser).
 | `persoenlichkeit` | freundlich, locker | landet im Systemprompt |
 | `zusatz_regeln` | leer | eigene Regeln, werden an den Systemprompt angehängt |
 | `systemprompt_datei` | systemprompt.txt | gibt es die Datei, ersetzt sie die eingebaute Vorlage |
+| `systemprompt_klein_datei` | systemprompt_klein.txt | dasselbe für den kurzen Prompt kleiner Modelle (Webinterface → System → Kleiner Prompt); leer = immer der eingebaute |
 
 ## audio
 
@@ -88,8 +89,9 @@ Umstellen geht bequem im Webinterface (lädt fehlende Modelle mit Fortschrittsba
 | `werkzeuge` | auto | `auto`: beim ersten Mal prüfen, ob der Server die Werkzeugliste als `tools` nutzt, sonst über ein Feld der Modellvorlage (`vorlage_felder`), sonst als Text; `nativ`: immer als `tools`; `vorlage`: über `chat_template_kwargs.<vorlage_felder[0]>`, Aufrufe kommen als Text; `text`: Werkzeuge im Systemprompt, Aufrufe als `<tool_call>` im Text |
 | `vorlage_felder` | [xml_tools] | Felder der Modellvorlage, über die Werkzeuge gehen können (z. B. `xml_tools`); nur für `werkzeuge: auto`/`vorlage` |
 | `denken` | auto | **Die einzige Einstellung für die Denkphase.** `aus`: schnell, ohne Nachdenken; `an`: immer mit Denkphase (langsamer, gründlicher); `auto`: aus bei kleinen Modellen (Kompaktmodus), sonst wie der Server es vorgibt; `websuche`: sonst aus, aber an bei Fragen nach Aktuellem, Suchaufträgen und Faktenfragen sowie nach jeder Suche (Treffer lesen und zusammenfassen). Der Assistent schickt dafür selbst die passenden Felder: aus = `reasoning_effort: none`, `enable_thinking: false` und `/no_think`; an = `enable_thinking: true` und `/think` (jedes Modell hört auf ein anderes). Ein altes `reasoning_effort` in `extra` wird beim Laden übernommen (`none` → `aus`, sonst `an`, nur wenn `denken` nicht eingetragen ist) und kann aus der `config.yaml` raus |
-| `kompakt` | auto | `auto`: kleine Modelle (bis `kompakt_bis_b` Mrd. Parameter laut Modellname) bekommen einen kurzen Systemprompt und nur die Werkzeuge, die zur Frage passen; `true`/`false` erzwingt es |
+| `kompakt` | auto | `auto`: kleine Modelle (bis `kompakt_bis_b` Mrd. Parameter laut Modellname) bekommen einen kurzen Systemprompt; `true`/`false` erzwingt es |
 | `kompakt_bis_b` | 8 | Grenze für `kompakt: auto` |
+| `werkzeug_filter` | false | `true`: im Kompaktmodus nur Werkzeuge anbieten, deren Schlagwort in der Frage steht. Nur für sehr schwache Modelle (SmolLM3) gedacht – fehlt ein Schlagwort, kann das Modell das richtige Werkzeug nicht wählen |
 
 | claude (Cloud-Alternative) | Standard | |
 |---|---|---|

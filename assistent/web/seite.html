@@ -70,6 +70,7 @@
   input[type=text], input[type=password], textarea, select {
     width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--linie); border-radius: 10px; padding: 9px 11px; font: inherit; }
   textarea { font: 13px/1.5 var(--mono); min-height: 55vh; resize: vertical; tab-size: 2; white-space: pre; overflow-x: auto; }
+  textarea.prompt { min-height: 45vh; margin-top: 10px; white-space: pre-wrap; overflow-x: hidden; }
   pre.log { font: 12px/1.5 var(--mono); background: var(--karte); border: 1px solid var(--linie); border-radius: var(--radius);
             padding: 12px; height: 65vh; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
   .log .w { color: var(--gelb); } .log .e { color: var(--warn); } .log .du { color: var(--akzent); font-weight: 600; }
@@ -155,6 +156,24 @@
   .blase .text:empty ~ .chatbilder { margin-top: 0; }
   .chatbilder { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; margin-top: 8px; }
   .chatbilder img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+  /* Videos: Vorschaubild mit Abspiel-Knopf; YouTube, Vimeo und Dailymotion laufen nach dem Klick direkt im Chat,
+     Mediatheken öffnen in einem neuen Tab. Der Player lädt erst beim Klick (vorher geht nichts an YouTube). */
+  .blase .text:empty ~ .chatvideos { margin-top: 0; }
+  .chatvideos { display: grid; gap: 8px; margin-top: 8px; width: min(440px, 70vw); }
+  .chatvideo { border: 1px solid var(--linie); border-radius: 10px; overflow: hidden; background: var(--bg); }
+  .chatvideo .vbild { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; cursor: pointer;
+                      background: #101614; color: #fff; }
+  .chatvideo .vbild img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .chatvideo .vbild .spielen { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 54px; height: 54px;
+                               border-radius: 50%; background: rgba(0, 0, 0, .62); display: grid; place-items: center; }
+  .chatvideo .vbild:hover .spielen, .chatvideo .vbild:focus-visible .spielen { background: var(--akzent); }
+  .chatvideo .vbild .dauer { position: absolute; right: 6px; bottom: 6px; background: rgba(0, 0, 0, .72); border-radius: 4px;
+                             padding: 1px 5px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .chatvideo iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; }
+  .chatvideo .vinfo { padding: 7px 10px 8px; display: grid; gap: 2px; }
+  .chatvideo .vinfo a { font-weight: 600; color: inherit; text-decoration: none; }
+  .chatvideo .vinfo a:hover { text-decoration: underline; }
+  .chatvideo .vinfo span { font-size: 12px; color: var(--leise); }
   #chatleer { margin: auto; text-align: center; max-width: 420px; }
   #chatform { margin-top: 10px; }
   #chatform .chatfeld { position: relative; flex: 1 1 240px; min-width: 0; }
@@ -433,16 +452,6 @@
 
     <div id="reglerkarten"></div>
 
-    <div class="karte">
-
-      <h2>Systemprompt</h2>
-
-      <button class="knopf zweit" id="promptzeigen">Fertigen Systemprompt anzeigen</button>
-
-      <pre class="log" id="prompttext" style="height:auto;max-height:60vh;margin-top:10px" hidden></pre>
-
-    </div>
-
     <div class="meldung" id="reglermeldung"></div>
   </section>
 
@@ -562,6 +571,36 @@
       <h2 style="margin-top:18px">Gekoppelte Handys</h2>
       <ul class="liste" id="appliste"><li class="klein">Lade …</li></ul>
     </div>
+    <div class="karte" id="karte-prompt">
+      <h2>Systemprompt</h2>
+      <div class="klein">Die Grundanweisung an die KI. Platzhalter füllt das Programm bei jeder Frage: <span id="promptplatzhalter"></span>.
+        Hinweise für App und Musik und die zusätzlichen Regeln (<code>assistent.zusatz_regeln</code> in config.yaml) kommen von selbst dazu.
+        Gespeichert wird mit „Speichern“ unten und gilt ab der nächsten Frage, ohne Neustart.</div>
+      <div class="klein" id="promptquelle" style="margin-top:6px"></div>
+      <div class="meldung" id="promptkompakt"></div>
+      <textarea id="promptvorlage" class="prompt" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Vorlage des Systemprompts"></textarea>
+      <div class="reihe" style="margin-top:10px">
+        <button class="knopf zweit" id="prompteingebaut" type="button">Eingebaute Vorlage</button>
+        <button class="knopf zweit" id="promptneu" type="button">Änderungen verwerfen</button>
+        <button class="knopf zweit" id="promptzeigen" type="button">Fertigen Systemprompt anzeigen</button>
+      </div>
+      <div class="meldung" id="promptmeldung"></div>
+      <pre class="log" id="prompttext" style="height:auto;max-height:60vh;margin-top:10px" hidden></pre>
+    </div>
+    <div class="karte" id="karte-promptklein">
+      <h2>Kleiner Prompt</h2>
+      <div class="klein">Für kleine Modelle (bis 8 Milliarden Parameter, zum Beispiel Nemotron E4B) statt des langen Systemprompts – bei allem,
+        wofür es ein Werkzeug gibt: Licht, Musik, Timer, Wetter, Einkaufsliste. Beim Plaudern gilt eine eigene Kurzfassung mit der Persönlichkeit
+        und den zusätzlichen Regeln aus config.yaml. Der Hinweis auf Bilder und Videos in der App kommt von selbst dazu.
+        Platzhalter: <span id="kleinplatzhalter"></span>. <b>Kurz halten:</b> Mit längeren Anweisungen rufen kleine Modelle die Werkzeuge seltener auf.</div>
+      <div class="klein" id="kleinquelle" style="margin-top:6px"></div>
+      <textarea id="kleinvorlage" class="prompt" style="min-height:110px;height:130px" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Kleiner Prompt"></textarea>
+      <div class="reihe" style="margin-top:10px">
+        <button class="knopf zweit" id="kleineingebaut" type="button">Eingebaute Vorlage</button>
+        <button class="knopf zweit" id="kleinneu" type="button">Änderungen verwerfen</button>
+      </div>
+      <div class="meldung" id="kleinmeldung"></div>
+    </div>
     <div class="karte">
       <h2>config.yaml</h2>
       <textarea id="configtext" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off"></textarea>
@@ -657,7 +696,7 @@ document.querySelectorAll("#reiter button").forEach((b) => b.onclick = () => {
   if (reiter === "wlan") ladeWlan();
   if (reiter === "werkzeuge") ladeWerkzeuge();
   if (reiter === "bluetooth") { ladeAusgabe(); ladeBt(); }
-  if (reiter === "system") { ladeGeraete(); if (!configGeaendert()) ladeConfig(); if (!Object.keys(env.neu).length) ladeEnv(); }
+  if (reiter === "system") { ladeGeraete(); if (!configGeaendert()) ladeConfig(); if (!promptGeaendert()) ladePrompt(); if (!kleinGeaendert()) ladeKlein(); if (!Object.keys(env.neu).length) ladeEnv(); }
 });
 
 /* ---------- Werkzeuge ---------- */
@@ -804,6 +843,16 @@ function chatAnhaengePruefen(vorhanden, neue) {
   }
   return { ok, abgelehnt };
 }
+/** Player-Adresse einer Video-Karte – nur von YouTube (ohne Cookies), Vimeo und Dailymotion, sonst "" (dann
+    öffnet das Video in einem neuen Tab). Mit Autoplay, weil erst der Klick den Player lädt. */
+const CHAT_PLAYER = ["www.youtube-nocookie.com", "player.vimeo.com", "www.dailymotion.com"];
+function chatVideoPlayer(v) {
+  let u;
+  try { u = new URL((v && v.einbetten) || ""); } catch (_) { return ""; }
+  if (u.protocol !== "https:" || !CHAT_PLAYER.includes(u.hostname)) return "";
+  u.searchParams.set("autoplay", "1");
+  return u.href;
+}
 // CHAT-LOGIK-ENDE
 const chat = { runden: [], gedRunden: 0, gedBis: 0, uhr: null };
 function chatText(span, text) {
@@ -847,6 +896,33 @@ function chatBilder(blase, bilder) {
     box.append(link);
   });
   if (box.childElementCount) blase.append(box);
+}
+function chatVideos(blase, videos) {
+  const box = blase.querySelector(".chatvideos") || el("div", { className: "chatvideos" });
+  (videos || []).forEach((v) => {
+    if (!/^https?:\/\//.test(v.url || "")) return;
+    const player = chatVideoPlayer(v);
+    const titel = v.titel || "Video";
+    const bild = el("button", { type: "button", className: "vbild", title: player ? "Abspielen: " + titel : "Öffnen: " + titel });
+    bild.ariaLabel = bild.title;
+    if (/^https?:\/\//.test(v.vorschau || "")) {
+      const img = el("img", { src: v.vorschau, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
+      img.onload = chatBalken; img.onerror = () => img.remove();
+      bild.append(img);
+    }
+    bild.append(el("span", { className: "spielen", innerHTML: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' }));
+    if (v.dauer) bild.append(el("span", { className: "dauer", textContent: v.dauer }));
+    const karte = el("div", { className: "chatvideo" }, bild, el("div", { className: "vinfo" },
+      el("a", { href: v.url, target: "_blank", rel: "noopener noreferrer", textContent: titel }),
+      el("span", { textContent: [v.quelle, player ? "im Chat abspielen" : "öffnet in neuem Tab"].filter(Boolean).join(" · ") })));
+    bild.onclick = () => {
+      if (!player) return window.open(v.url, "_blank", "noopener,noreferrer");
+      bild.replaceWith(el("iframe", { src: player, title: titel, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
+                                      allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin" }));
+    };
+    box.append(karte);
+  });
+  if (box.childElementCount && !box.parentNode) blase.append(box);
 }
 /* ---------- Anhänge ---------- */
 const chatAnhang = [];   // wartende Dateien: { datei, url (nur Bilder) }
@@ -944,6 +1020,7 @@ $("chatform").onsubmit = async (e) => {
           if (d.gedaechtnis) chatGedaechtnis(d.gedaechtnis);
         }
         else if (ereignis === "bilder") chatBilder(blase, d.bilder);
+        else if (ereignis === "videos") chatVideos(blase, d.videos);
         else if (ereignis === "fehler") throw new Error(d.fehler || "Fehler");
         chatUnten();
       }
@@ -954,7 +1031,7 @@ $("chatform").onsubmit = async (e) => {
     else { blase.classList.add("fehler"); text.textContent = err.message; }
   } finally {
     blase.classList.remove("tippt"); blase.querySelector(".punkte")?.remove();
-    if (!text.textContent && !blase.querySelector(".chatbilder")) text.textContent = "(keine Antwort)";   // nur Bilder: ohne Text
+    if (!text.textContent && !blase.querySelector(".chatbilder, .chatvideos")) text.textContent = "(keine Antwort)";   // nur Bilder/Videos: ohne Text
     chatLauf = null; chatKnopf(); chatUnten(); $("chattext").focus();
   }
 };
@@ -1038,7 +1115,54 @@ async function ladeEnv() {
   }));
   zeigeStand();
 }
+/* ---------- Systemprompt (System) ---------- */
+const sp = { geladen: null, eingebaut: "" };   // geladen: was in der Datei steht (bzw. die eingebaute Vorlage)
+let promptAbruf = null;   // beide Karten brauchen dieselbe Antwort – nur einmal holen (auf dem Pi ein eigener Prozess)
+const holePrompt = () => promptAbruf || (promptAbruf = api("/api/systemprompt/vorlage").finally(() => { promptAbruf = null; }));
+const platzhalterListe = (namen) => (namen || []).flatMap((n, i) => [i ? ", " : "", el("code", { textContent: "{" + n + "}" })]);
+async function ladePrompt() {
+  const j = await holePrompt();
+  if (j.fehler) return meldung("promptmeldung", j);
+  sp.eingebaut = j.eingebaut || "";
+  $("promptvorlage").value = sp.geladen = typeof j.eigen === "string" ? j.eigen : sp.eingebaut;
+  $("promptvorlage").disabled = j.bearbeitbar === false;
+  $("promptquelle").textContent = j.bearbeitbar === false ? "Eigene Vorlagen sind aus (assistent.systemprompt_datei ist leer)."
+    : typeof j.eigen === "string" ? "Eigene Fassung (" + j.datei + ")." : "Eingebaute Vorlage, noch nicht verändert.";
+  const kompakt = $("promptkompakt");
+  kompakt.className = j.kompakt ? "meldung fehler" : "meldung";
+  kompakt.textContent = j.kompakt ? "Achtung: Das eingestellte Modell" + (j.modell ? " (" + j.modell + ")" : "")
+    + " ist klein und läuft im Kompaktmodus mit einer eigenen, kurzen Vorlage – dieser Text gilt dafür nicht."
+    + " Dafür gibt es darunter den kleinen Prompt." : "";
+  $("promptplatzhalter").replaceChildren(...platzhalterListe(j.platzhalter));
+  zeigeStand();
+}
+const promptGeaendert = () => sp.geladen !== null && $("promptvorlage").value !== sp.geladen;
+const promptStandard = () => $("promptvorlage").value.trim() === sp.eingebaut.trim();
+$("promptvorlage").addEventListener("input", () => zeigeStand());
+$("prompteingebaut").onclick = () => { $("promptvorlage").value = sp.eingebaut; zeigeStand(); };
+$("promptneu").onclick = () => { $("promptmeldung").className = "meldung"; ladePrompt(); };
 $("promptzeigen").onclick = async () => { $("prompttext").hidden = false; $("prompttext").textContent = "Lade …"; const j = await api("/api/systemprompt"); $("prompttext").textContent = j.text || j.fehler; };
+
+/* Kleiner Prompt: eigener Stand, damit Speichern oder Verwerfen der einen Karte die andere nicht überschreibt */
+const kp = { geladen: null, eingebaut: "" };
+async function ladeKlein() {
+  const j = await holePrompt();
+  if (j.fehler || !j.klein) return meldung("kleinmeldung", { fehler: j.fehler || "Kleiner Prompt nicht lesbar." });
+  const k = j.klein;
+  kp.eingebaut = k.eingebaut || "";
+  $("kleinvorlage").value = kp.geladen = typeof k.eigen === "string" ? k.eigen : kp.eingebaut;
+  $("kleinvorlage").disabled = k.bearbeitbar === false;
+  $("kleinquelle").textContent = (k.bearbeitbar === false ? "Eigene Fassungen sind aus (assistent.systemprompt_klein_datei ist leer)."
+    : typeof k.eigen === "string" ? "Eigene Fassung (" + k.datei + ")." : "Eingebaute Vorlage, noch nicht verändert.")
+    + (j.kompakt ? " Gilt für das eingestellte Modell" + (j.modell ? " (" + j.modell + ")." : ".")
+      : " Das eingestellte Modell benutzt den langen Systemprompt oben, dieser Text gilt gerade nicht.");
+  $("kleinplatzhalter").replaceChildren(...platzhalterListe(k.platzhalter));
+  zeigeStand();
+}
+const kleinGeaendert = () => kp.geladen !== null && $("kleinvorlage").value !== kp.geladen;
+$("kleinvorlage").addEventListener("input", () => zeigeStand());
+$("kleineingebaut").onclick = () => { $("kleinvorlage").value = kp.eingebaut; zeigeStand(); };
+$("kleinneu").onclick = () => { $("kleinmeldung").className = "meldung"; ladeKlein(); };
 
 /* ---------- Musik vom NAS ---------- */
 let musikGeladen = {}, musikUhr = null;
@@ -1365,6 +1489,11 @@ function offen() {
     if ($("enginewahl").value === "server") daten.url = $("stimmeurl").value.trim();
     dazu("Stimme", true, ladeModelle, () => schrittAusfuehren("stimmemeldung", () => api("/api/modelle", daten)));
   }
+  if (promptGeaendert()) dazu("Systemprompt", false, ladePrompt, () => schrittAusfuehren("promptmeldung",
+    () => api("/api/systemprompt", promptStandard() ? { standard: true } : { text: $("promptvorlage").value })), "systemprompt");
+  if (kleinGeaendert()) dazu("Kleiner Prompt", false, ladeKlein, () => schrittAusfuehren("kleinmeldung",
+    () => api("/api/systemprompt", $("kleinvorlage").value.trim() === kp.eingebaut.trim() ? { klein: true, standard: true }
+      : { klein: true, text: $("kleinvorlage").value })), "promptklein");
   if (szGeaendertSeitLaden()) dazu("Schnellzugriff", false, ladeSchnellzugriff, () => schrittAusfuehren("szmeldung",
     () => api("/api/schnellzugriff", szZumStandard() ? { standard: true } : { befehle: szAusgabe() })));
   const namen = Object.keys(env.neu);
@@ -1378,6 +1507,8 @@ function offen() {
 }
 function zeigeStand() {
   const liste = offen();
+  $("karte-prompt").classList.toggle("geaendert", promptGeaendert());
+  $("karte-promptklein").classList.toggle("geaendert", kleinGeaendert());
   $("stand").textContent = speichertGerade ? "Speichere …"
     : liste.length ? "Ungespeichert: " + liste.map((x) => x.name).join(", ") + "." : "Keine Änderungen.";
   $("speichern").disabled = !liste.length || speichertGerade;

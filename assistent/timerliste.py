@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable
 
 from .werkzeuge import _dauer_text
@@ -44,6 +45,59 @@ def dauer_aus_text(text: str) -> float | None:
         gesamt += float(zahl.replace(",", ".")) * faktor
         gefunden = True
     return gesamt if gefunden and gesamt > 0 else None
+
+
+_UHRZEIT = re.compile(r"\s*(?:um\s+)?(\d{1,2})(?:\s*[:.]\s*(\d{2}))?(?::\d{2})?\s*(?:uhr)?(?:\s*(\d{2}))?\s*", re.IGNORECASE)
+_TAGE = {"heute": 0, "morgen": 1, "übermorgen": 2}
+NACHT_BIS = 4   # vor 4 Uhr früh meint „morgen um 7“ den kommenden Morgen, nicht den übernächsten
+
+
+def sekunden_bis(uhrzeit: str, jetzt: datetime, tag: str = "") -> int | None:
+    """Sekunden bis zu einer Uhrzeit („7:00“, „18 Uhr“, „7 Uhr 30“). Ohne tag das nächste Mal, sonst heute, morgen oder
+    übermorgen. None = nicht verstanden oder heute schon vorbei. Kleine Modelle rechnen das falsch: Nemotron E4B
+    traf „stell den Wecker auf 7 Uhr“ in 12 Versuchen nie, sondern z. B. 3:04 oder 10:35 (22.12.2026)."""
+    m = _UHRZEIT.fullmatch(str(uhrzeit or ""))
+    if not m:
+        return None
+    stunde, minute = int(m[1]), int(m[2] or m[3] or 0)
+    tag = str(tag or "").strip().lower()
+    if stunde == 24 and minute == 0:
+        stunde = 0
+    if stunde > 23 or minute > 59 or (tag and tag not in _TAGE):
+        return None
+    ziel = jetzt.replace(hour=stunde, minute=minute, second=0, microsecond=0)
+    if tag:
+        tage = _TAGE[tag]
+        if tage and jetzt.hour < NACHT_BIS <= stunde:
+            tage -= 1
+        ziel += timedelta(days=tage)
+    elif ziel <= jetzt:
+        ziel += timedelta(days=1)
+    # über die Unix-Zeit, sonst fehlt bei der Zeitumstellung eine Stunde; aufgerundet, sonst heißt es „um 17:59 Uhr“
+    dauer = math.ceil(ziel.timestamp() - jetzt.timestamp())
+    return dauer if dauer > 0 else None
+
+
+def timer_dauer(sekunden, uhrzeit, tag, zone) -> int | None:
+    """Dauer aus timer_stellen: die Uhrzeit rechnet das Programm um, sonst gelten die Sekunden. None = ungültig."""
+    if uhrzeit:
+        dauer = sekunden_bis(uhrzeit, datetime.now(zone) if zone else datetime.now().astimezone(), tag)
+    else:
+        try:
+            dauer = int(sekunden)
+        except (TypeError, ValueError):
+            return None
+    return dauer if dauer is not None and 0 < dauer <= MAX_TIMER_S else None
+
+
+def ablauf_text(ende: float, zone) -> str:
+    """„um 18:00 Uhr“, an anderen Tagen „morgen um 07:00 Uhr“ bzw. „am 25.12. um 07:00 Uhr“."""
+    e, heute = datetime.fromtimestamp(ende, zone), datetime.now(zone).date()
+    tage = (e.date() - heute).days
+    return {0: "", 1: "morgen ", 2: "übermorgen "}.get(tage, f"am {e.day}.{e.month}. ") + f"um {e:%H:%M} Uhr"
+
+
+UNGUELTIG = "Ungültige Zeit. Gib 'sekunden' (bis 7 Tage) oder 'uhrzeit' als HH:MM an."
 
 
 def gleiche_dauer(a: float, b: float) -> bool:
@@ -144,8 +198,9 @@ class HandyTimer:
         eingabe = eingabe if isinstance(eingabe, dict) else {}
         try:
             if name == "timer_stellen":
-                return self._stellen(eingabe.get("sekunden"), str(eingabe.get("name") or ""),
-                                     str(eingabe.get("nachricht") or ""))
+                return self._stellen(timer_dauer(eingabe.get("sekunden"), eingabe.get("uhrzeit"), eingabe.get("tag"),
+                                                 self.zone),
+                                     str(eingabe.get("name") or ""), str(eingabe.get("nachricht") or ""))
             if name == "timer_loeschen":
                 return self._loeschen(str(eingabe.get("name") or ""), eingabe.get("dauer_sekunden"))
             return auflisten(self.timer)
@@ -153,13 +208,9 @@ class HandyTimer:
             log.exception("Handy-Timer: %s fehlgeschlagen", name)
             return f"Fehler: {e}"
 
-    def _stellen(self, sekunden, name: str, nachricht: str) -> str:
-        try:
-            sekunden = int(sekunden)
-        except (TypeError, ValueError):
-            return "Ungültige Dauer."
-        if not 0 < sekunden <= MAX_TIMER_S:
-            return "Ungültige Dauer."
+    def _stellen(self, sekunden: int | None, name: str, nachricht: str) -> str:
+        if sekunden is None:
+            return UNGUELTIG
         if len(self.timer) >= MAX_HANDY_TIMER:
             return "Auf dem Handy laufen schon zu viele Timer."
         name = eindeutiger_name(name, sekunden, [t["name"] for t in self.timer])
@@ -168,8 +219,8 @@ class HandyTimer:
         self.melden({"stellen": {"id": t["id"], "name": name, "dauer_s": sekunden, "nachricht": nachricht[:200],
                                  "klingeln_s": self.klingeln_s}})
         log.info("Handy-Timer gestellt: %s (%s)", name, _dauer_text(sekunden))
-        ende = datetime.fromtimestamp(t["ende"], self.zone)
-        return f"Timer '{name}' auf dem Handy gestellt: {_dauer_text(sekunden)}, läuft ab um {ende:%H:%M} Uhr."
+        return (f"Timer '{name}' auf dem Handy gestellt: {_dauer_text(sekunden)}, "
+                f"läuft ab {ablauf_text(t['ende'], self.zone)}.")
 
     def _loeschen(self, name: str, dauer_s) -> str:
         weg, fehler = auswaehlen(self.timer, name, dauer_s)

@@ -22,7 +22,7 @@ unzip -o wohnzimmer-assistent.zip && cd ~/wohnzimmer-assistent
 ```
 
 `unzip -o` über einen bestehenden Ordner ist ungefährlich: Das Paket enthält **keine** `config.yaml`, `.env`,
-`systemprompt.txt`, `daten/`, `stimmen/` oder `modelle/` – deine Einstellungen bleiben. Später geht ein Update
+`systemprompt.txt`, `systemprompt_klein.txt`, `daten/`, `stimmen/` oder `modelle/` – deine Einstellungen bleiben. Später geht ein Update
 bequemer über das Webinterface (System → Update einspielen).
 
 ## 3. install.sh
@@ -142,7 +142,7 @@ Einstellungen → Musik vom NAS die Freigabe eintragen. Details: [MUSIK.md](MUSI
 ## 10. Updates
 
 - **Webinterface → System → Update einspielen**: die neue `wohnzimmer-assistent.zip` hochladen. Geschützt bleiben
-  `config.yaml`, `.env`, `systemprompt.txt`, `daten/`, `stimmen/`, `modelle/`, `.venv/`, `.git/`. Ändert sich
+  `config.yaml`, `.env`, `systemprompt.txt`, `systemprompt_klein.txt`, `daten/`, `stimmen/`, `modelle/`, `.venv/`, `.git/`. Ändert sich
   `requirements.txt`, wird `pip install` ausgeführt. Danach starten beide Dienste neu.
 - Oder per `scp` + `unzip -o` wie oben, dann `sudo systemctl restart assistent assistent-web`.
 

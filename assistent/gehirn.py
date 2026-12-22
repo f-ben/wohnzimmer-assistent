@@ -96,6 +96,28 @@ BILD_WERKZEUG = {
     }, "required": ["anfrage"]},
 }
 
+APP_VIDEO_HINWEIS = """Die App zeigt auch Videos. Will jemand ein Video sehen ("Zeig mir ein Video, wie …") oder einen Video-Treffer aus der Suche öffnen, nutze "video_zeigen" – mit "url" für eine Adresse aus den Suchtreffern{oder_suche}. Das Video erscheint von selbst unter deiner Antwort. Biete nicht an, Links zu „öffnen“: Webseiten kannst du nur lesen, Videos zeigst du mit "video_zeigen"."""
+
+
+def video_werkzeug(suche: bool = True) -> dict:
+    """Werkzeug „video_zeigen“ (nur App und Web-Chat). Ohne Suchanbieter nur mit Adresse, ohne eigene Suche."""
+    felder = {"url": {"type": "string", "description": "Adresse eines Videos aus den Suchtreffern "
+                                                       "(YouTube, ARD- oder ZDF-Mediathek, Vimeo …)"}}
+    if suche:
+        felder["anfrage"] = {"type": "string", "description": "Suchbegriff, wenn keine Video-Adresse da ist, "
+                                                              "z. B. \"Brot backen Anleitung\""}
+        felder["anzahl"] = {"type": "integer", "description": "Wie viele Videos (1–6), Standard 3"}
+    return {"name": "video_zeigen",
+            "description": "Zeigt Videos in der Handy-App und im Web-Chat unter deiner Antwort; sie lassen sich dort "
+                           "direkt ansehen ('Zeig mir ein Video, wie man Brot backt', 'Zeig mir das Video').",
+            "input_schema": {"type": "object", "properties": felder, "required": []}}
+
+
+VIDEO_WERKZEUG = video_werkzeug()
+
+# Werkzeuge, die nur etwas zeigen: Ist das alles, kommt kein Text unter die Bilder bzw. Videos (siehe _nur_bilder)
+ZEIGE_WERKZEUGE = ("bild_suchen", "video_zeigen")
+
 BESTAETIGUNG_SPRACHE = """- Bestätige erledigte Aktionen knapp ("Erledigt, Licht ist aus."), statt die Antwort von Home Assistant vorzulesen."""
 
 BESTAETIGUNG_TON = """- Zum Schalten rufst du das Werkzeug sofort auf, ohne vorher etwas zu sagen, und alle gewünschten Aktionen auf einmal. Klappt es, gibt das Gerät selbst einen Bestätigungston. Sprich nur, wenn etwas nicht geklappt hat oder noch etwas gefragt war."""
@@ -113,7 +135,8 @@ _FAKT_JA = re.compile(
     r"|welches jahr|wie viele|wie viel|wie hoch|wie groß|wie lang|wie weit|wie schwer|wie schnell|wie tief"
     r"|einwohner|ergebnis|gewonnen|kostet|preis)\b", re.IGNORECASE)
 _FAKT_NEIN = re.compile(
-    r"\b(wie viel uhr (ist es|haben wir)|wie spät (ist es|haben wir)|welche uhrzeit (ist es|haben wir)|timer|wecker|erinner\w*|einkaufsliste|liste|wetter|regen|regnet|schnee|grad|temperatur|warm|kalt"
+    r"\b(wie viel uhr (ist es|haben wir)|wie spät (ist es|haben wir)|welche uhrzeit (ist es|haben wir)|timer|wecker|erinner\w*|einkaufsliste|liste|wetter|regen|regn\w*|schnee\w*|(ge)?schnei(en|t|te)|grad|temperatur|warm|kalt"
+    r"|sonne|sonnig|gewitter\w*|niesel\w*|nebel\w*|frost\w*|glätte|glatt\w*|hagel\w*|heiß|kühl|stürm\w*|sturm\w*|bewölkt|wolke\w*|regenschirm|schirm|jacke"
     r"|licht|lampe|heizung|rollo\w*|strom|watt|überschuss|wäsche|waschen|lautstärke|leiser|lauter|notiz\w*"
     # Fragen ums eigene Haus („Wann wurde die Tür geöffnet?“) gehören zu Home Assistant, nicht ins Netz
     r"|\w*zimmer|büro|küche|bad|flur|keller|garage|garten|terrasse|\w*tür(en)?|\w*fenster|(garagen|hof|garten)?tor|steckdose\w*|schalter|\w*lampe\w*|(decken|steh|nacht)licht"
@@ -136,6 +159,7 @@ def faktenfrage(text: str) -> bool:
 
 
 PLATZHALTER = ("name", "ort_text", "persoenlichkeit", "websuche", "smarthome", "notizen")
+PLATZHALTER_KLEIN = ("name", "ort_text", "persoenlichkeit")
 
 
 def vorlage_fuellen(vorlage: str, werte: dict) -> str:
@@ -147,7 +171,28 @@ def vorlage_fuellen(vorlage: str, werte: dict) -> str:
 
 def vorlage_laden(cfg: dict) -> tuple[str, str | None]:
     """Eigene Vorlage aus systemprompt.txt (bei jeder Frage neu gelesen), sonst die eingebaute."""
-    datei = cfg["assistent"].get("systemprompt_datei") or ""
+    return _vorlage_lesen(cfg, "systemprompt_datei", SYSTEM_VORLAGE)
+
+
+def kleine_vorlage_laden(cfg: dict) -> tuple[str, str | None]:
+    """Minimalprompt kleiner Modelle bei Aufträgen: eigene Fassung aus systemprompt_klein.txt, sonst KOMPAKT_AUFTRAG."""
+    return _vorlage_lesen(cfg, "systemprompt_klein_datei", KOMPAKT_AUFTRAG)
+
+
+def _ort_text(a: dict) -> str:
+    return ", ".join(x for x in (a.get("ort"), a.get("region")) if x) or "Deutschland"
+
+
+def kleiner_prompt(cfg: dict) -> str:
+    a = cfg["assistent"]
+    text, _ = kleine_vorlage_laden(cfg)
+    for k, wert in zip(PLATZHALTER_KLEIN, (a["name"], _ort_text(a), str(a["persoenlichkeit"]).strip())):
+        text = text.replace("{" + k + "}", str(wert))
+    return text.strip()
+
+
+def _vorlage_lesen(cfg: dict, schluessel: str, eingebaut: str) -> tuple[str, str | None]:
+    datei = cfg["assistent"].get(schluessel) or ""
     if datei:
         from pathlib import Path
 
@@ -165,7 +210,7 @@ def vorlage_laden(cfg: dict) -> tuple[str, str | None]:
             pass
         except OSError as e:
             log.warning("Systemprompt %s nicht lesbar (%s) – nehme die eingebaute Vorlage", pfad, e)
-    return SYSTEM_VORLAGE, None
+    return eingebaut, None
 
 
 class GehirnBasis:
@@ -184,13 +229,21 @@ class GehirnBasis:
         self._bei_bildern: Callable[[list[dict]], None] | None = None   # App: gefundene Bilder an die App
         self._handy_timer = None   # App: Timer-Werkzeuge stellen Timer auf dem Handy (timerliste.HandyTimer)
         self._bilder_gezeigt = ""  # Suchbegriff, wenn in dieser Antwort Bilder gezeigt wurden (siehe _nur_bilder)
+        self._bei_videos: Callable[[list[dict]], None] | None = None   # App/Web-Chat: Video-Karten (videos.py)
+        self._videos_gezeigt = ""  # Satz für den Verlauf, wenn video_zeigen Videos gezeigt hat
+        self._video_adressen: set[str] = set()   # in dieser Antwort schon gezeigt – keine Karte doppelt
+        self._videos_aus_suche = False   # Videos aus der Websuche gezeigt (Video-Auftrag gilt dann als erledigt)
         self._frage_jetzt = ""     # die laufende Frage (Kontext je nach Frage, Werkzeugauswahl im Kompaktmodus)
 
     def _definitionen(self) -> list[dict]:
-        """Werkzeuge fürs Modell; die App bekommt zusätzlich die Bildersuche (der Lautsprecher hat keinen Bildschirm)."""
+        """Werkzeuge fürs Modell; die App bekommt zusätzlich Bilder- und Videosuche (der Lautsprecher hat keinen
+        Bildschirm). Videos mit Adresse gehen auch ohne eigene Suchanbieter (z. B. aus Claudes Websuche)."""
         d = list(self.werkzeuge.definitionen())
-        if self.app and getattr(self.werkzeuge, "bilder_aktiv", False):
-            d.append(BILD_WERKZEUG)
+        if self.app:
+            suche = bool(getattr(self.werkzeuge, "bilder_aktiv", False))
+            if suche:
+                d.append(BILD_WERKZEUG)
+            d.append(VIDEO_WERKZEUG if suche else video_werkzeug(suche=False))
         return d
 
     def _aufruf_pruefen(self, name: str, argumente: dict, text: str,
@@ -206,14 +259,124 @@ class GehirnBasis:
                                                     f"des Nutzers: „{text.strip()}“."}, ensure_ascii=False)
         if name == "einkaufsliste_hinzufuegen":
             return links_einsetzen(argumente, verlauf)
+        if name == "timer_stellen":
+            return timer_zeit_pruefen(argumente, text), None
+        if name == "wetter":
+            return wetter_ort_pruefen(argumente, text, verlauf), None
         return argumente, None
 
     def _ausfuehren(self, name: str, eingabe: dict) -> str:
         if name == "bild_suchen" and self.app:
             return self._bilder_zeigen(eingabe or {})
+        if name == "video_zeigen" and self.app:
+            return self._videos_zeigen(eingabe or {})
         if self._handy_timer is not None and name in ("timer_stellen", "timer_auflisten", "timer_loeschen"):
             return self._handy_timer.ausfuehren(name, eingabe or {})
-        return self.werkzeuge.ausfuehren(name, eingabe)
+        ausgabe = self.werkzeuge.ausfuehren(name, eingabe)
+        if name == "webseite_lesen" and self.app:
+            ausgabe = self._video_zur_seite(eingabe or {}, ausgabe)
+        if name == "websuche" and self.app:
+            ausgabe = self._videos_aus_websuche(ausgabe)
+        return ausgabe
+
+    def _videos_aus_websuche(self, ausgabe: str, hoechstens: int = 3) -> str:
+        """Wollte jemand ein Video oder eine Doku und liefert die Websuche Video-Adressen, kommen die ersten als Karten
+        unter die Antwort. Log 21.12.2026: „Kannst du mir eine Dokumentation raussuchen …“ → Websuche fand „DOKU /
+        Flugzeugbau bei AIRBUS – YouTube“, das Modell schrieb „Hier sind einige Dokumentationen“ – zu sehen war nichts."""
+        if self._bei_videos is None or not VIDEO_WUNSCH.search(self._frage_jetzt or ""):
+            return ausgabe
+        try:
+            d = json.loads(ausgabe)
+        except ValueError:
+            return ausgabe
+        if not isinstance(d, dict):
+            return ausgabe
+        karten = []
+        for url, titel in videos_im_verlauf([{"role": "tool", "content": ausgabe}]):   # Trefferreihenfolge
+            try:
+                karte = self.werkzeuge.video_karte(url, titel.removesuffix(" - YouTube").strip())
+            except Exception as e:  # noqa: BLE001
+                log.warning("Video-Karte für %s fehlgeschlagen: %s", url, e)
+                karte = None
+            if karte:
+                karten.append(karte)
+            if len(karten) >= hoechstens:
+                break
+        if not karten or not self._videos_senden(karten):
+            return ausgabe
+        self._videos_aus_suche = True
+        log.info("Websuche: %d Videos gezeigt", len(karten))
+        d["videos"] = (f"{len(karten)} der Videos ({', '.join(k['titel'] for k in karten if k['titel'])}) sind unter "
+                       "deiner Antwort zu sehen und lassen sich dort abspielen. Verweise darauf, statt Links aufzuzählen.")
+        return json.dumps(d, ensure_ascii=False)
+
+    def _videos_senden(self, karten: list[dict]) -> list[dict]:
+        neu = [k for k in karten if k["url"] not in self._video_adressen]
+        self._video_adressen.update(k["url"] for k in neu)
+        if neu and self._bei_videos is not None:
+            self._bei_videos(neu)
+        return neu
+
+    def _videos_zeigen(self, eingabe: dict) -> str:
+        """Video-Karten an App/Web-Chat; das Modell bekommt nur Anzahl und Titel, keine Adressen."""
+        url, anfrage = str(eingabe.get("url") or "").strip(), str(eingabe.get("anfrage") or "").strip()
+        if not url and not anfrage:
+            return json.dumps({"fehler": "Gib die Adresse des Videos (url) oder einen Suchbegriff (anfrage) an."},
+                              ensure_ascii=False)
+        try:
+            anzahl = int(eingabe.get("anzahl") or 3)
+        except (TypeError, ValueError):
+            anzahl = 3
+        karten = []
+        try:
+            if url:
+                karte = self.werkzeuge.video_karte(url, str(eingabe.get("titel") or ""))
+                karten = [karte] if karte else []
+            if not karten and anfrage and getattr(self.werkzeuge, "bilder_aktiv", False):
+                karten = self.werkzeuge.videos_suchen(anfrage, anzahl)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Videos zeigen fehlgeschlagen: %s", e)
+        if not karten:
+            if url and not anfrage:
+                return json.dumps({"fehler": "Unter dieser Adresse ist kein Video, das die App zeigen kann. Nimm eine "
+                                             "Video-Adresse aus den Suchtreffern."}, ensure_ascii=False)
+            return json.dumps({"fehler": "Kein Video gefunden."}, ensure_ascii=False)
+        self._videos_senden(karten)
+        if len(karten) == 1:
+            self._videos_gezeigt = f"Hier ist das Video „{karten[0]['titel']}“." if karten[0]["titel"] \
+                else "Hier ist das Video."
+        else:
+            self._videos_gezeigt = f"Hier sind Videos zu {anfrage}." if anfrage else "Hier sind die Videos."
+        ergebnis = {"gezeigt": len(karten), "titel": [k["titel"] for k in karten if k["titel"]]}
+        if getattr(self, "kompakt", lambda: False)():
+            ergebnis.pop("titel")
+        return json.dumps(ergebnis, ensure_ascii=False)
+
+    def _video_zur_seite(self, eingabe: dict, ausgabe: str) -> str:
+        """„Öffne doch mal so einen Link“: Liest das Modell eine Video-Seite (Mediathek, YouTube …), kommt das Video
+        als Karte unter die Antwort – vorher fasste es nur den Seitentext zusammen (Log vom 21.12.2026)."""
+        from .videos import ist_video
+
+        url = str(eingabe.get("url") or "")
+        if self._bei_videos is None or not ist_video(url):
+            return ausgabe
+        try:
+            d = json.loads(ausgabe)
+        except ValueError:
+            d = None
+        titel = d.get("titel", "") if isinstance(d, dict) else ""
+        try:
+            karte = self.werkzeuge.video_karte(url, str(titel or "").split(" - ")[0].strip())
+        except Exception as e:  # noqa: BLE001
+            log.warning("Video-Karte für %s fehlgeschlagen: %s", url, e)
+            karte = None
+        if not karte or not self._videos_senden([karte]):
+            return ausgabe
+        log.info("Video-Seite gelesen: Karte gezeigt (%s)", karte["quelle"])
+        if isinstance(d, dict):
+            d["video"] = "Das Video ist unter deiner Antwort zu sehen und lässt sich dort abspielen."
+            return json.dumps(d, ensure_ascii=False)
+        return ausgabe
 
     def _bilder_zeigen(self, eingabe: dict) -> str:
         """Bilder suchen und an die App schicken; das Modell bekommt nur, wie viele es sind – keine Adressen."""
@@ -243,19 +406,21 @@ class GehirnBasis:
         """„Zeig mir ein Bild von …“: Sind Bilder zu sehen und war die Bildersuche alles, ist die Antwort fertig – ohne
         Text darunter (Ben: „einfach das Bild und fertig“). Das Modell schrieb sonst Sätze wie „Die Bilder sind bereits
         in deiner App zu sehen. Keine Links wurden angegeben …“ oder ließ eine „**tool_call**“-Marke stehen (19.12.2026)."""
-        if not (self._bilder_gezeigt and aufrufe and all(name == "bild_suchen" for name, _ in aufrufe)):
+        gezeigt = self._bilder_gezeigt or self._videos_gezeigt
+        if not (gezeigt and aufrufe and all(name in ZEIGE_WERKZEUGE for name, _ in aufrufe)):
             return False
-        log.info("Bilder gezeigt: Antwort ohne Text")
+        log.info("Bilder/Videos gezeigt: Antwort ohne Text")
         return True
 
     def _nur_bild_aufrufe(self, namen: list) -> bool:
         """Nur Bildersuche in der App: dann gehört kein Text zur Antwort (siehe _nur_bilder)."""
-        return self.app and bool(namen) and all(n == "bild_suchen" for n in namen)
+        return self.app and bool(namen) and all(n in ZEIGE_WERKZEUGE for n in namen)
 
     def _bilder_satz(self) -> str:
         """Steht im Verlauf statt einer Antwort, damit das Modell bei der nächsten Frage weiß, was zu sehen war. Ein
         normaler Satz: Kleine Modelle ahmen Klammer-Vermerke sonst in ihren Antworten nach."""
-        return f"Hier sind Bilder von {self._bilder_gezeigt}."
+        teile = [f"Hier sind Bilder von {self._bilder_gezeigt}."] if self._bilder_gezeigt else []
+        return " ".join(teile + ([self._videos_gezeigt] if self._videos_gezeigt else []))
 
     def _eigene_websuche_hinweis(self) -> str:
         """Lautsprecher: Adressen nicht vorlesen. App/Web-Chat: auf Nachfrage die vollständige Adresse schreiben."""
@@ -271,6 +436,9 @@ class GehirnBasis:
     def _quittung_beginnen(self, text: str):
         self.quittung = False
         self._bilder_gezeigt = ""
+        self._videos_gezeigt = ""
+        self._video_adressen = set()
+        self._videos_aus_suche = False
         self._frage = text
         self._geschaltet = 0
         self._ton_moeglich = self._mit_ton() and not _AUSKUNFT.search(text)
@@ -291,7 +459,7 @@ class GehirnBasis:
 
     def _system_texte(self) -> tuple[str, str]:
         a = self.cfg["assistent"]
-        ort_text = ", ".join(x for x in (a.get("ort"), a.get("region")) if x) or "Deutschland"
+        ort_text = _ort_text(a)
         notizen = self.werkzeuge.notizen()
         notiz_text = ""
         if notizen:
@@ -313,8 +481,11 @@ class GehirnBasis:
         if self.app:
             fest = fest.replace(OHNE_BILDSCHIRM + "\n", "").replace(OHNE_BILDSCHIRM, "")
             fest += "\n\n" + APP_HINWEIS
-            if getattr(self.werkzeuge, "bilder_aktiv", False):
+            suche = bool(getattr(self.werkzeuge, "bilder_aktiv", False))
+            if suche:
                 fest += "\n" + APP_BILDER_HINWEIS
+            fest += "\n" + APP_VIDEO_HINWEIS.replace("{oder_suche}", ", sonst mit \"anfrage\" (Suchbegriff)"
+                                                      if suche else "")
         return fest, self._kontext()
 
     def _kontext(self) -> str:
@@ -394,7 +565,7 @@ class Gehirn(GehirnBasis):
 
     def fragen(self, text: str, bei_text: Callable[[str], None],
                abbruch: threading.Event | None = None, bei_bildern: Callable[[list[dict]], None] | None = None,
-               handy_timer=None, anhang=None) -> str:
+               handy_timer=None, anhang=None, bei_videos: Callable[[list[dict]], None] | None = None) -> str:
         """Schickt die Frage an Claude, streamt Text an bei_text, führt Werkzeuge aus.
 
         Gibt den gesamten gesprochenen Antworttext zurück.
@@ -402,6 +573,7 @@ class Gehirn(GehirnBasis):
         abbruch = abbruch or threading.Event()
         with self._lock:
             self._bei_bildern = bei_bildern
+            self._bei_videos = bei_videos
             self._handy_timer = handy_timer
             self._frage_jetzt = text
             self._verlauf_vorbereiten()
@@ -553,7 +725,21 @@ _ECHO_ZEILE_TEIL = re.compile(r"ergebnis(?:se)?[ \t:*_#\]]*")       # könnte no
 # Auch hinter einer fremden Marke: SmolLM3 schrieb „<tools> {…}“, „<timer_stellen> {…}“, „<audio> {…}“ (19.12.2026).
 # <tool_call>/<tool_response> behandelt der Filter selbst (nachgeahmte Ergebnisse dürfen nie vorgelesen werden).
 _FREMDE_MARKE = r"(<\s*(?!/?\s*tool_?(?:call|response)\b)[A-Za-z_]\w*\s*>\s*)?"
-_ROH_ANFANG = re.compile(r"\s*" + _FREMDE_MARKE + r"(\{|`|(call:)?[A-Za-z_]\w*\s*\{)")   # Zeile ist ein Aufruf
+_ROH_ANFANG = re.compile(r"\s*" + _FREMDE_MARKE + r"(\{|`|(call:)?[A-Za-z_]\w*\s*\{)"   # Zeile ist ein Aufruf
+                         # oder eine Marke mit Werkzeugnamen: „<bild_suchen>Flugzeugbau</bild_suchen>“ (21.12.2026)
+                         r"|\s*<\s*(?!tool_?(?:call|response)\b)[a-z]+(?:_[a-z]+)+\s*>"
+                         # oder wie Python: „bild_suchen(query="heutiges wetter")“ (21.12.2026)
+                         r"|\s*[a-z]+(?:_[a-z]+)+\s*\(")
+# Solche Zeilen sind nie Text für Menschen – auch wenn daraus kein gültiger Aufruf wird
+_SCHEIN_AUFRUF = re.compile(r"^[ \t]*(<\s*(?!tool_?(?:call|response)\b)[a-z]+(?:_[a-z]+)+\s*>[^\n]*"
+                            r"|[a-z]+(?:_[a-z]+)+\s*\([^\n]*\)[ \t.]*)(\n|$)", re.MULTILINE)
+# name(schluessel="wert", …) oder name("wert")
+_PY_AUFRUF = re.compile(r"\b([a-z]+(?:_[a-z]+)+)\s*\(([^()\n]*)\)")
+_PY_ARGUMENT = re.compile(r"""(?:(\w+)\s*=\s*)?("([^"]*)"|'([^']*)'|-?\d+(?:\.\d+)?|true|false|True|False)""")
+# „<websuche>…</websuche>“, „<bild_suchen>Hund</bild_suchen>“: das eine wichtigste Argument des Werkzeugs
+_TAG_AUFRUF = re.compile(r"<\s*([A-Za-z_]\w*)\s*>\s*([^<{}\n]+?)\s*<\s*/\s*\1\s*>")
+HAUPT_ARGUMENT = {"bild_suchen": "anfrage", "websuche": "anfrage", "webseite_lesen": "url",
+                  "smarthome_befehl": "befehl", "musik_abspielen": "suche"}
 _ROH_MOEGLICH = re.compile(r"\s*(<\s*[A-Za-z_]\w*\s*>?\s*)?((call:?)?[A-Za-z_]\w*\s*)?")   # kann noch einer werden
 
 
@@ -704,6 +890,34 @@ def aufrufe_aus_text(text: str, namen: set[str]) -> list[tuple[str, dict]]:
         gefunden = aufrufe_aus_text(t.replace("'", '"'), namen)
     if gefunden:
         return gefunden
+    for m in _TAG_AUFRUF.finditer(t):
+        name, wert = m.group(1), m.group(2).strip()
+        if name == "video_zeigen":
+            gefunden.append((name, {"url" if wert.startswith(("http://", "https://")) else "anfrage": wert}))
+        elif name in namen and name in HAUPT_ARGUMENT:
+            gefunden.append((name, {HAUPT_ARGUMENT[name]: wert}))
+    for m in _PY_AUFRUF.finditer(t):
+        name = m.group(1)
+        if name not in namen:
+            continue
+        argumente: dict = {}
+        for a in _PY_ARGUMENT.finditer(m.group(2)):
+            wert = a.group(3) if a.group(3) is not None else a.group(4) if a.group(4) is not None else a.group(2)
+            if a.group(3) is None and a.group(4) is None:
+                wert = {"true": True, "false": False}.get(wert.lower(), wert)
+                if isinstance(wert, str):
+                    wert = float(wert) if "." in wert else int(wert)
+            argumente[a.group(1) or "_"] = wert
+        # Ein einzelner Text unter anderem Namen („query=“, ohne Namen) ist das Hauptargument des Werkzeugs
+        haupt = "url" if name == "video_zeigen" and str(next(iter(argumente.values()), "")).startswith("http") \
+            else HAUPT_ARGUMENT.get(name, "anfrage" if name == "video_zeigen" else "")
+        if haupt and haupt not in argumente and len(argumente) == 1 and isinstance(next(iter(argumente.values())), str):
+            argumente = {haupt: next(iter(argumente.values()))}
+        argumente.pop("_", None)
+        gefunden.append((name, argumente))
+    gefunden = [g for g in gefunden if g[0] in namen]
+    if gefunden:
+        return gefunden
     for m in _NAME_KLAMMER.finditer(t):
         if m.group(1) not in namen:
             continue
@@ -801,6 +1015,13 @@ def nur_frage(text: str) -> bool:
 NICHT_ERZWINGEN = {"einkaufsliste_entfernen", "einkaufsliste_leeren", "timer_loeschen", "notiz_loeschen",
                    "bluetooth_trennen"}
 
+# Was als Video-Wunsch gilt (Auftrag, Werkzeugauswahl im Kompaktmodus, Videos aus der Websuche zeigen)
+_VIDEO_WORT = (r"(videos?|clips?|filme?|film\b|dokus?\b|dokumentation\w*|reportage\w*|tutorials?|youtube"
+               r"|mediathek|sendung\w*)")
+# Für erzwungene Aufrufe enger („Such mir Filme mit Tom Hanks“ ist eher eine Websuche)
+_VIDEO_AUFTRAG = r"(videos?|clips?|dokus?\b|dokumentation\w*|reportage\w*|tutorials?)"
+VIDEO_WUNSCH = re.compile(rf"\b{_VIDEO_WORT}", re.IGNORECASE)
+
 AUFTRAEGE = [
     (re.compile(r"\b(auf|in|zur)\s+(die\s+|der\s+|meine\s+|unsere\s+)?einkaufsliste\b"
                 r"|\beinkaufsliste\b.{0,40}\b(setz|füg|schreib|pack|trag|nimm)\w*", re.IGNORECASE),
@@ -813,6 +1034,13 @@ AUFTRAEGE = [
                 r"|ausmachen|anschalten|dimm\w*|heller|dunkler)\b"
                 r"|\b(schalt\w*|mach\w*|dimm\w*)\b.*\b(licht\w*|lampe\w*|leuchte\w*)\b", re.IGNORECASE),
      ("smarthome_befehl", "smarthome_steuern", "aktion_planen"), False),
+    # nur in App und Web-Chat (dort gibt es video_zeigen); vor den Bildern: „Zeig mir ein Video …“
+    # Log 21.12.2026: „Kannst du mir eine Dokumentation raussuchen …“ und „ich kann das Video nicht sehen, kannst du mir
+    # das hier in den Chat posten“ – beides ohne Aufruf beantwortet („ich bin ein Textassistent“)
+    (re.compile(rf"\b(zeig|such|find|poste?|schick|send|gib|hol)\w*\b.{{0,50}}\b{_VIDEO_AUFTRAG}"
+                rf"|\b{_VIDEO_AUFTRAG}.{{0,60}}\b(hier\s*rein|hier\s+im\s+chat|in\s+den\s+chat|poste?n?|schick\w*"
+                rf"|zeig\w*|\w*such\w*|\w*find\w*)\b"
+                rf"|\b(videos?|dokus?)\s+(von|vom|über|zu|zum|zur|wie)\b", re.IGNORECASE), ("video_zeigen",), True),
     # nur in der App (dort gibt es bild_suchen): SmolLM3 schrieb sonst "[Hier erscheinen Bilder …]"
     (re.compile(r"\bzeig\w*\b.{0,30}\b(bild|bilder|foto|fotos)\b|\b(bild|bilder|foto|fotos)\s+(von|vom|der|des)\b"
                 r"|\bwie (sieht|sehen)\b.+\baus\b", re.IGNORECASE), ("bild_suchen",), True),
@@ -831,6 +1059,69 @@ _BILD_FUELLWOERTER = re.compile(
     r"^\s*(kannst du |bitte )?(zeig\w*|such\w*)?\s*(mir|uns)?\s*(mal )?(bitte )?(ein paar |einige |ein |eine |"
     r"mehrere )?(bilder|bild|fotos|foto)?\s*(von|vom|von der|von dem|der|des)?\s*(einem|einer|einen|eine|ein)?\s*"
     r"|^\s*wie (sieht|sehen)\s+|\s+(aus|zeigen)\s*\??\s*$|[?.!]+\s*$", re.IGNORECASE)
+
+
+# Füllwörter einer Video-Bitte – übrig bleibt das Thema („wie so ein fetter Airbus gebaut wird“)
+_VIDEO_FUELLWOERTER = re.compile(
+    r"\b(kannst|könntest|du|mir|uns|mal|bitte|doch|nee|nein|ja|okay|ok|dann|noch|ein|eine|einen|einem|einer"
+    r"|paar|einige|mehrere|irgendwelche|so|oder so|\w*such\w*|zeig\w*|\w*find\w*|gib|hol|schick\w*|post\w*|send\w*"
+    r"|videos?|clips?|filme?|dokus?|dokumentation(en)?|reportagen?|tutorials?|von|vom|über|zu|zum|zur|der|des|dem"
+    r"|im internet|im netz|raus|heraus)\b|[?.!,]+", re.IGNORECASE)
+
+
+def video_suchbegriff(frage: str) -> str:
+    """"Zeig mir ein Video, wie man Brot backt" → "wie man Brot backt". Leer bei Rückbezug („das Video“, „hier
+    rein“, „von vorhin“): Gemeint ist ein Treffer aus der Unterhaltung, nichts Neues zu suchen."""
+    if _RUECKBEZUG.search(frage):
+        return ""
+    begriff = " ".join(_VIDEO_FUELLWOERTER.sub(" ", frage).split())
+    return begriff if len(begriff) >= 3 else ""
+
+
+_RUECKBEZUG = re.compile(r"\b(das|dieses|den|dem|die|diese)\s+(video|doku\w*|clip|film)\b|\bhier\s*rein\b|\bin den chat\b"
+                         r"|\bhier\s+im\s+chat\b|\b(vorhin|eben|gerade)\b", re.IGNORECASE)
+_WORT = re.compile(r"[a-zäöüß0-9]{3,}", re.IGNORECASE)
+
+
+def videos_im_verlauf(nachrichten: list[dict]) -> list[tuple[str, str]]:
+    """Video-Adressen aus Suchtreffern und gelesenen Seiten im Verlauf, die neuesten zuerst: [(url, titel)]."""
+    from .videos import ist_video
+
+    gefunden, gesehen = [], set()
+    for m in reversed(nachrichten):
+        inhalt = m.get("content")
+        if m.get("role") not in ("tool", "user") or not isinstance(inhalt, (str, list)):
+            continue
+        teile = [inhalt] if isinstance(inhalt, str) else [b.get("content") for b in inhalt if isinstance(b, dict)]
+        for teil in teile:
+            try:
+                d = json.loads(teil) if isinstance(teil, str) else None
+            except ValueError:
+                continue
+            if not isinstance(d, dict):
+                continue
+            kandidaten = [(t.get("url"), t.get("titel")) for t in d.get("treffer") or [] if isinstance(t, dict)]
+            kandidaten.append((d.get("url"), d.get("titel")))
+            for url, titel in kandidaten:
+                if isinstance(url, str) and url not in gesehen and ist_video(url):
+                    gesehen.add(url)
+                    gefunden.append((url, str(titel or "")))
+    return gefunden
+
+
+def video_aus_verlauf(frage: str, nachrichten: list[dict]) -> str:
+    """„Poste das Video vom Airbus A350 hier rein“: die Video-Adresse aus dem Verlauf, deren Titel am besten zur Frage
+    passt; sonst bei Rückbezug („das Video“, „hier rein“, „vorhin“) die neueste. Leer: nichts Passendes."""
+    videos = videos_im_verlauf(nachrichten)
+    if not videos:
+        return ""
+    woerter = {w.lower() for w in _WORT.findall(frage)} - {"video", "videos", "doku", "das", "dem", "den", "die", "der",
+                                                          "von", "hier", "rein", "mir", "mal", "chat", "kannst"}
+    punkte = [len(woerter & {w.lower() for w in _WORT.findall(titel + " " + url)}) for url, titel in videos]
+    beste = max(range(len(videos)), key=lambda i: (punkte[i], -i))
+    if punkte[beste] > 0:
+        return videos[beste][0]
+    return videos[0][0] if _RUECKBEZUG.search(frage) else ""
 
 
 def bild_suchbegriff(frage: str) -> str:
@@ -1039,7 +1330,8 @@ def such_begriff(frage: str) -> str:
 # Angaben aus dem Satz ablesen lassen (Home Assistant Assist versteht "Licht im Büro an" selbst). Die Einkaufsliste
 # hat keinen Notweg: welche Artikel, weiß nur das Modell.
 def notweg_name(auftrag: tuple) -> str:
-    return {"smarthome_befehl": "smarthome_befehl", "websuche": "websuche", "bild_suchen": "bild_suchen"}.get(
+    return {"smarthome_befehl": "smarthome_befehl", "websuche": "websuche", "bild_suchen": "bild_suchen",
+            "video_zeigen": "video_zeigen"}.get(
         auftrag[0], "")
 
 
@@ -1051,6 +1343,9 @@ def notweg_aufruf(auftrag: tuple, frage: str) -> tuple[str, dict] | None:
         return name, {"anfrage": such_begriff(frage)}
     if name == "bild_suchen":
         return name, {"anfrage": bild_suchbegriff(frage)}
+    if name == "video_zeigen":
+        begriff = video_suchbegriff(frage)
+        return (name, {"anfrage": begriff}) if begriff else None
     return None
 
 
@@ -1093,6 +1388,10 @@ def _signatur(aufruf: dict) -> str:
     return f"{fn.get('name')}:{argumente}"
 
 
+_KEINE_ANGABE = re.compile(r"|-+|\?+|n/?a|none|null|unknown|default|standard|unbekannt|leer|nicht \w+|keine?( \w+)?|hier"
+                           r"|(mein |aktueller )?(wohnort|standort)", re.IGNORECASE)
+
+
 def argumente_pruefen(definition: dict, argumente, leer_erlaubt: bool = False) -> dict | None:
     """Argumente gegen das Schema eines Werkzeugs: Unbekanntes fällt weg, Typen werden angeglichen.
     None = unbrauchbar (Pflichtfeld fehlt oder ist leer, Wert nicht erlaubt). leer_erlaubt: ein Pflichtfeld muss
@@ -1105,6 +1404,10 @@ def argumente_pruefen(definition: dict, argumente, leer_erlaubt: bool = False) -
         if feld is None or v is None:
             continue
         typ = feld.get("type")
+        if typ in ("integer", "number") and k not in (schema.get("required") or []) and _KEINE_ANGABE.fullmatch(str(v).strip()):
+            # „breitengrad: unbekannt“ (Nemotron E4B, Log 22.12.2026, 0:46) heißt: nicht angegeben. Vorher galt der ganze
+            # Aufruf als unbrauchbar, und statt der richtigen Antwort kam „Das hat leider nicht geklappt“.
+            continue
         try:
             if typ == "integer":
                 v = int(float(str(v).replace(",", ".").replace("%", "").strip()))
@@ -1217,7 +1520,8 @@ Regeln:
 - Behaupte nie, etwas getan zu haben, wenn du das Werkzeug dafür nicht aufgerufen hast.
 - Enthält eine Bitte mehrere Aufträge, erledige sie nacheinander mit den passenden Werkzeugen.{regeln}{notizen}"""
 
-# Für Aufträge (Licht, Musik, Timer …) bei kleinen Modellen: genau der Prompt, mit dem SmolLM3 12 von 12 traf
+# Für Aufträge (Licht, Musik, Timer …) bei kleinen Modellen: genau der Prompt, mit dem SmolLM3 12 von 12 traf.
+# Eine eigene Fassung (systemprompt_klein.txt, Webinterface → System) ersetzt ihn.
 KOMPAKT_AUFTRAG = "Du bist ein Sprachassistent im Wohnzimmer. Antworte kurz auf Deutsch."
 
 KOMPAKT_REGELN = {
@@ -1229,6 +1533,8 @@ KOMPAKT_REGELN = {
                                  "auf (nur die Zutat, ohne Mengen). Ein Link zum Rezept darf als eigener Eintrag "
                                  "dazu.",
     "bild_suchen": "Will jemand etwas sehen, rufe bild_suchen auf. Die Bilder erscheinen von selbst.",
+    "video_zeigen": "Will jemand ein Video sehen oder einen Video-Treffer öffnen, rufe video_zeigen auf (url aus den "
+                    "Suchtreffern, sonst anfrage). Das Video erscheint von selbst.",
     "musik_abspielen": "Für Musik rufe musik_abspielen auf: suche = Künstler, Album oder Titel; ohne Wunsch art alles "
                        "(nicht nachfragen). Pause, weiter, stopp, nächstes Lied, lauter und leiser mit musik_steuern.",
 }
@@ -1243,9 +1549,13 @@ WERKZEUG_GRUPPEN = [
                 re.IGNORECASE), ("aktion_planen",)),
     (re.compile(r"einkauf|liste|zutat|besorg|kaufen", re.IGNORECASE),
      ("einkaufsliste_hinzufuegen", "einkaufsliste_entfernen", "einkaufsliste_anzeigen", "einkaufsliste_leeren")),
-    (re.compile(r"timer|wecker|erinner|stoppuhr|minuten|sekunden", re.IGNORECASE),
+    (re.compile(r"timer|weck|erinner|stoppuhr|minuten|sekunden", re.IGNORECASE),
      ("timer_stellen", "timer_auflisten", "timer_loeschen")),
-    (re.compile(r"wetter|regen|regnet|schnee|sonne|temperatur|grad|warm|kalt|wind", re.IGNORECASE), ("wetter",)),
+    # „wird es heute regnen“ passte nicht („regnen“ ≠ „regen“) – Nemotron E4B bekam nur die Websuche und las
+    # veraltete Auszüge vor (Log 21.12.2026, 20:25). Deshalb Wortstämme statt einzelner Formen.
+    # „schnei“ nur als schneien/schneit – „Zwiebeln schneiden“ ist kein Wetter.
+    (re.compile(r"wetter|gewitter|regen|regn|schnee|schnei(?:en|te?)\b|sonne|sonnig|temperatur|grad|warm|kalt|wind|niesel|nebel|frost|glätte|glatt"
+                r"|hagel|heiß|kühl|sturm|stürm|bewölk|wolke|schirm|jacke", re.IGNORECASE), ("wetter",)),
     (re.compile(r"euro|dollar|franken|pfund|kurs|währung|yen|kronen", re.IGNORECASE), ("wechselkurs",)),
     (re.compile(r"merk|notiz|vergiss", re.IGNORECASE), ("notiz_merken", "notiz_loeschen")),
     (re.compile(r"lauter|leiser|lautstärke", re.IGNORECASE), ("lautstaerke_setzen", "musik_steuern")),
@@ -1258,6 +1568,8 @@ WERKZEUG_GRUPPEN = [
      ("bluetooth_koppeln", "bluetooth_geraete", "bluetooth_trennen", "ausgabe_waehlen", "ausgaben_zeigen",
       "box_neu_koppeln")),
     (re.compile(r"bild|foto|zeig|aussehen|aussieht|\b(sieht|sehen)\b.+\baus\b", re.IGNORECASE), ("bild_suchen",)),
+    (re.compile(r"video|clip|\bfilm|\bdoku|reportage|tutorial|sendung|youtube|mediathek|anschau|ansehen|\böffne|\blink"
+                r"|\bpost|in den chat|hier rein", re.IGNORECASE), ("video_zeigen",)),
 ]
 
 _GROESSE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*B(?![a-z])", re.IGNORECASE)
@@ -1269,8 +1581,94 @@ def modell_groesse(name: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+def kompakt_fuer(c: dict) -> bool:
+    """Kompaktmodus laut Abschnitt lokal/openai der Einstellungen (kompakt: auto | true | false, kompakt_bis_b)."""
+    wahl = c.get("kompakt", "auto")
+    if isinstance(wahl, bool):
+        return wahl
+    if str(wahl).strip().lower() in ("ja", "true", "an", "1"):
+        return True
+    if str(wahl).strip().lower() in ("nein", "false", "aus", "0"):
+        return False
+    groesse = modell_groesse(c.get("modell") or "")
+    return groesse is not None and groesse <= float(c.get("kompakt_bis_b", 8))
+
+
+# Nach „in/für/auf …“ oder „Wetter …“ keine Orte: „Wetter für morgen“, „in der Nacht“, „grillen im Garten“
+_KEIN_ORT = re.compile(
+    r"(heute|morgen|übermorgen|gestern|jetzt|gerade|aktuell|bald|später|hier|uns|mir|mich|dich|draußen|drinnen|zu ?hause|hause|haus"
+    r"|\w*(tag|tage|tagen|woche|wochen|wochenende|monat|monaten|nacht|abend|mittag|früh|stunden?|minuten)|mittwoch|zukunft|kürze"
+    r"|garten|balkon|terrasse|büro|wohnzimmer|küche|keller|wald|see|park|freien|moment|schnitt|grad|prozent|celsius"
+    r"|ein|eine|einen|einem|einer|zwei|drei|vier|fünf|sechs|sieben|paar|nächste\w*|kommende\w*|diese\w*|mein\w*|unser\w*"
+    r"|wird|wie|was|ist|so|denn|es|und|in|im|für|fuer|auf|bei|am|an|um|nach|der|die|das|den|dem|sein|werden|aus|vor\w*"
+    r"|januar|februar|märz|april|mai|juni|juli|august|\w+ember|oktober|ostern|weihnachten|silvester)", re.IGNORECASE)
+_ORT_STELLE = re.compile(r"\b(?:in|im|für|fuer|auf|bei|nach|an|am|wetter|vorhersage)\s+(?=(?:(?:der|die|das|den|dem)\s+)?([a-zäöüß][\w-]+))"
+                         r"|^\W*und\s+([a-zäöüß][\w-]+)\s*\??$", re.IGNORECASE)
+
+
+def ort_genannt(text: str) -> bool:
+    """Nennt die Frage einen Ort („Wetter in Berlin“, „regnet es auf Sylt“, „und Hamburg?“)? Im Zweifel ja."""
+    return any(not _KEIN_ORT.fullmatch(a or b) for a, b in _ORT_STELLE.findall(text or ""))
+
+
+def wetter_ort_pruefen(argumente: dict, text: str, verlauf: list[dict]) -> dict:
+    """Koordinaten vom Modell gelten nur, wenn die Frage oder das bisherige Gespräch einen Ort nennt, sonst gilt der
+    Wohnort. Ornith 9B schickte bei „wie wird das Wetter morgen“ selbst 50.25/8.97 mit (Log 21.12.2026, 20:23)."""
+    if argumente.get("breitengrad") is None and argumente.get("laengengrad") is None:
+        return argumente
+    fragen = [text] + [m["content"].split("\n\n[")[0] for m in verlauf
+                       if m.get("role") == "user" and isinstance(m.get("content"), str)]
+    if any(ort_genannt(f) for f in fragen):
+        return argumente
+    log.info("Wetter: Koordinaten vom Modell verworfen (%s/%s) – kein Ort genannt, nehme den Wohnort",
+             argumente.get("breitengrad"), argumente.get("laengengrad"))
+    return {k: v for k, v in argumente.items() if k not in ("breitengrad", "laengengrad")}
+
+
+_UHR_IM_SATZ = re.compile(r"\b(\d{1,2})[:.](\d{2})\b|\b(\d{1,2})\s*uhr(?:\s+(\d{2})\b)?|\bum\s+(\d{1,2})\b(?!\s*(?:%|prozent|grad))",
+                          re.IGNORECASE)
+_DAUER_IM_SATZ = re.compile(r"\b(sekunden?|minuten?|\w*stunden?)\b", re.IGNORECASE)
+_NAECHSTER_TAG = re.compile(r"\bübermorgen\b|(?<!guten )(?<!heute )(?<!am )(?<!jeden )(?<!diesen )\bmorgen\b", re.IGNORECASE)
+
+
+# „Viertelstunde“: Nemotron E4B stellte 15 statt 900 Sekunden (22.12.2026)
+_STUNDENTEILE = ((re.compile(r"\bdrei ?viertel ?stunde\b", re.IGNORECASE), 2700),
+                 (re.compile(r"(?<!drei )\bviertel ?stunde\b", re.IGNORECASE), 900),
+                 (re.compile(r"\bhalben? stunde\b", re.IGNORECASE), 1800),
+                 (re.compile(r"\b(anderthalb|eineinhalb) stunden\b", re.IGNORECASE), 5400))
+
+
+def timer_zeit_pruefen(argumente: dict, text: str) -> dict:
+    """timer_stellen mit dem Satz des Nutzers abgleichen: Bei einer Uhrzeit zählt die Uhrzeit, bei einer Dauer zählen die
+    Sekunden (auch wenn das Modell beides schickt), und „morgen“ kommt aus dem Satz."""
+    aus, text = dict(argumente), text or ""
+    uhren = _UHR_IM_SATZ.findall(text)
+    if len(uhren) > 1:              # „um 7 und um 8 Uhr“: das Modell stellt mehrere Timer, hier nichts vorgeben
+        return aus
+    dauer = bool(_DAUER_IM_SATZ.search(text))
+    if uhren and not dauer:
+        if not aus.get("uhrzeit"):  # selbst gerechnete Sekunden sind bei kleinen Modellen falsch
+            h, m = int(uhren[0][0] or uhren[0][2] or uhren[0][4]), int(uhren[0][1] or uhren[0][3] or 0)
+            if h < 12 and re.search(r"\babends?\b|nachmittag", text, re.IGNORECASE):
+                h += 12
+            aus["uhrzeit"] = f"{h:02d}:{m:02d}"
+        aus.pop("sekunden", None)
+    elif dauer and not uhren and aus.get("sekunden"):
+        aus.pop("uhrzeit", None)
+        aus.pop("tag", None)
+        teile = [s for muster, s in _STUNDENTEILE for _ in muster.finditer(text)]
+        if len(teile) == 1 and len(_DAUER_IM_SATZ.findall(text)) == 1 and not re.search(r"\bund\b.*stunde", text, re.IGNORECASE):
+            aus["sekunden"] = teile[0]
+    if aus.get("uhrzeit") and (t := _NAECHSTER_TAG.search(text)):
+        aus["tag"] = t[0].lower()
+    if aus != argumente:
+        log.info("Timer: Zeit nach dem Satz angepasst: %s → %s", argumente, aus)
+    return aus
+
+
 def werkzeuge_fuer(frage: str, alle: list[dict], schon_benutzt: set[str]) -> list[dict]:
-    """Für kleine Modelle: nur die Werkzeuge, die zur Frage (oder zum bisherigen Gespräch) passen."""
+    """Nur die Werkzeuge, deren Schlagwörter zur Frage (oder zum bisherigen Gespräch) passen: für die Absicherung bei
+    kleinen Modellen (_kandidaten) und als Angebot, wenn lokal.werkzeug_filter an ist."""
     namen = set(schon_benutzt)
     for muster, gruppe in WERKZEUG_GRUPPEN:
         if muster is None or muster.search(frage):
@@ -1359,25 +1757,26 @@ class GehirnLokal(GehirnBasis):
     # ------------------------------------------------------------ Kompaktmodus
 
     def kompakt(self) -> bool:
-        """Kurzer Systemprompt und nur passende Werkzeuge – für kleine Modelle. lokal.kompakt: auto | true | false"""
-        wahl = self.c.get("kompakt", "auto")
-        if isinstance(wahl, bool):
-            return wahl
-        if str(wahl).strip().lower() in ("ja", "true", "an", "1"):
-            return True
-        if str(wahl).strip().lower() in ("nein", "false", "aus", "0"):
-            return False
-        groesse = modell_groesse(self.c.get("modell") or "")
-        return groesse is not None and groesse <= float(self.c.get("kompakt_bis_b", 8))
+        """Kurzer Systemprompt für kleine Modelle. lokal.kompakt: auto | true | false"""
+        return kompakt_fuer(self.c)
 
     def _definitionen(self) -> list[dict]:
         alle = super()._definitionen()
-        if not self.kompakt() or not self._frage_jetzt:
+        # Auch kleine Modelle bekommen alle Werkzeuge und wählen selbst. Vorher bekamen sie nur die, deren Schlagwort
+        # in der Frage stand – fehlte eins („wird es heute regnen“), war das richtige Werkzeug nicht im Angebot.
+        # Messung am 21.12.2026, 50 Fragen, richtiges Werkzeug mit Filter → mit allen: Nemotron E4B 78 → 91 %,
+        # Qwen3.5-2B 74 → 78 %, Qwen4-35B 72 → 94 %. Die Schlagwörter sichern nur noch ab (_kandidaten).
+        if not self.c.get("werkzeug_filter", False) or not self.kompakt() or not self._frage_jetzt:
             return alle
         benutzt = {a["function"]["name"] for runde in self.runden for m in runde for a in (m.get("tool_calls") or [])}
         return werkzeuge_fuer(self._frage_jetzt, alle, benutzt)
 
     def _notweg(self, auftrag: tuple, text: str, runde: list[dict]) -> tuple[str, dict] | None:
+        if auftrag[0] == "video_zeigen" and self._kennt(auftrag[0]):
+            # Erst ein Video, das schon in der Unterhaltung vorkam („poste das hier rein“) – sonst danach suchen
+            url = video_aus_verlauf(text, self._verlauf() + runde)
+            if url:
+                return auftrag[0], {"url": url}
         if auftrag[0] == "einkaufsliste_hinzufuegen" and self._kennt(auftrag[0]):
             artikel = self._artikel_ermitteln(text, runde)
             return (auftrag[0], {"artikel": artikel}) if artikel else None
@@ -1388,7 +1787,7 @@ class GehirnLokal(GehirnBasis):
         return wahl if isinstance(wahl, tuple) else None
 
     def _kandidaten(self, text: str) -> list[dict]:
-        """Kompaktmodus: Werkzeuge, die zur Frage passen (ohne die immer dabeistehende Websuche). Antwortet das
+        """Kompaktmodus: Werkzeuge, deren Schlagwörter zur Frage passen (ohne die immer dabeistehende Websuche). Antwortet das
         Modell ohne Aufruf, obwohl es welche gibt, prüft die allgemeine Werkzeugwahl, ob eines nötig war."""
         if not self.kompakt():
             return []
@@ -1478,7 +1877,7 @@ class GehirnLokal(GehirnBasis):
         if not self.kompakt():
             return super()._system_texte()
         a = self.cfg["assistent"]
-        ort_text = ", ".join(x for x in (a.get("ort"), a.get("region")) if x) or "Deutschland"
+        ort_text = _ort_text(a)
         notizen = self.werkzeuge.notizen()
         namen = {d["name"] for d in super()._definitionen()}
         regeln = "".join(f"\n- {t}" for n, t in KOMPAKT_REGELN.items() if n in namen)
@@ -1493,8 +1892,25 @@ class GehirnLokal(GehirnBasis):
         if zusatz:
             fest += "\n" + zusatz
         if self.app:
-            fest += "\nDie Antwort wird in der Handy-App gelesen, nicht vorgelesen. Bleib trotzdem kurz."
+            fest += "\nDie Antwort wird in der Handy-App gelesen, nicht vorgelesen. Bleib trotzdem kurz." \
+                + self._kompakt_zeigen()
         return fest, self._kontext()
+
+    def _kompakt_zeigen(self) -> str:
+        """Nur in App und Web-Chat (Bildschirm): Bilder und Videos zeigen geht. Sonst sagte Nemotron E4B „Ich kann Videos
+        nicht in den Chat einbetten, da ich ein Textassistent bin“ (21.12.2026). Der Lautsprecher bekommt das nie.
+
+        Nur, wenn das Werkzeug in dieser Runde angeboten wird, und ohne Werkzeugnamen: Mit „Bilder (bild_suchen)“ im
+        Prompt schrieb dasselbe Modell unter eine Zusammenfassung „<bild_suchen>Flugzeugbau</bild_suchen>“ – die
+        Bildersuche war für diese Frage gar nicht im Angebot (21.12.2026)."""
+        if not self.app:
+            return ""
+        namen = {d["name"] for d in self._definitionen()}
+        was = [x for n, x in (("bild_suchen", "Bilder"), ("video_zeigen", "Videos")) if n in namen]
+        if not was:
+            return ""
+        return (" Die Antwort erscheint in der Handy-App mit Bildschirm: Dort kannst du " + " und ".join(was)
+                + " mit deinen Werkzeugen direkt unter deiner Antwort zeigen. Sag nie, dass das nicht geht.")
 
     # ------------------------------------------------------------ Werkzeuge nativ oder als Text
 
@@ -1520,6 +1936,21 @@ class GehirnLokal(GehirnBasis):
                          "aus" if self.denken_aus() else "wie vom Server vorgegeben")
         return self._modus
 
+    def _kurz_anfragen(self, anfrage: dict):
+        """Anfrage mit nur 1 Token Antwort (Werkzeugprüfung, Aufwärmen), immer ohne Denkphase: Sonst meldet Basalt
+        jedes Mal „max tokens reached while thinking, no answer“ (21.12.2026). Lehnt der Server die Felder dafür ab,
+        geht dieselbe Anfrage noch einmal ohne sie raus."""
+        ohne = dict(anfrage)
+        for k, v in self.OHNE_DENKEN.items() if self._denk_felder else ():
+            if isinstance(v, dict):
+                self._vorlage_setzen(ohne, **{kk: vv for kk, vv in v.items() if kk not in (ohne.get(k) or {})})
+            else:
+                ohne.setdefault(k, v)
+        r = self.http.post(self.url, json=ohne)
+        if ohne != anfrage and 400 <= r.status_code < 500 and r.status_code not in (401, 403, 404, 429):
+            r = self.http.post(self.url, json=anfrage)
+        return r
+
     def _werkzeuge_pruefen(self) -> str:
         """Dieselbe kurze Anfrage mit und ohne Werkzeugliste: Rechnet der Server gleich viele Eingabe-Tokens,
         hat er die Werkzeuge nicht ins Modell gegeben. Bei jedem Zweifel bleibt es bei nativ."""
@@ -1530,7 +1961,7 @@ class GehirnLokal(GehirnBasis):
                 self._vorlage_setzen(anfrage, **{feld: self._vorlage_werkzeuge()})
             elif mit:
                 anfrage["tools"] = self._tools()
-            r = self.http.post(self.url, json=anfrage)
+            r = self._kurz_anfragen(anfrage)
             r.raise_for_status()
             return (r.json().get("usage") or {}).get("prompt_tokens")
         try:
@@ -1576,9 +2007,7 @@ class GehirnLokal(GehirnBasis):
                 anfrage = {"model": anfrage.pop("model"), "tools": self._tools(), **anfrage}
             elif self._modus == "vorlage":
                 self._vorlage_setzen(anfrage, **{self._vorlage_feld: self._vorlage_werkzeuge()})
-            if self.denken_aus() and self._denk_felder:
-                self._vorlage_setzen(anfrage, **self.OHNE_DENKEN.get("chat_template_kwargs", {}))
-            r = self.http.post(self.url, json=anfrage)
+            r = self._kurz_anfragen(anfrage)
             if r.status_code >= 400:
                 raise RuntimeError(f"{r.status_code}: {r.text[:200]}")
             log.info("Gehirn %s aufgewärmt in %.1fs", self.beschreibung, time.monotonic() - t)
@@ -1587,10 +2016,11 @@ class GehirnLokal(GehirnBasis):
 
     def fragen(self, text: str, bei_text: Callable[[str], None],
                abbruch: threading.Event | None = None, bei_bildern: Callable[[list[dict]], None] | None = None,
-               handy_timer=None, anhang=None) -> str:
+               handy_timer=None, anhang=None, bei_videos: Callable[[list[dict]], None] | None = None) -> str:
         abbruch = abbruch or threading.Event()
         with self._lock:
             self._bei_bildern = bei_bildern
+            self._bei_videos = bei_videos
             self._handy_timer = handy_timer
             self._verlauf_vorbereiten()
             self._frage_jetzt = text
@@ -1608,7 +2038,7 @@ class GehirnLokal(GehirnBasis):
                 # Kleines Modell, Auftrag: nur ein Minimalprompt, ohne „[Stand jetzt …]“. Mit dem Kompakt-Prompt rief
                 # SmolLM3 bei „Licht im Büro aus“ 2 von 12-mal das Werkzeug auf, ohne den Zusatz 7, mit dem
                 # Minimalprompt 12 von 12 – und formulierte „Dimme das Licht im Büro auf 50 Prozent“ (19.12.2026)
-                fest, zusatz = KOMPAKT_AUFTRAG, ""
+                fest, zusatz = kleiner_prompt(self.cfg) + self._kompakt_zeigen(), ""
                 log.info("Kompaktmodus: Auftrag – Minimalprompt")
             else:
                 fest, kontext = self._system_texte()
@@ -1627,6 +2057,7 @@ class GehirnLokal(GehirnBasis):
             aufgerufen: set[str] = set()
             angestossen: set[tuple] = set()
             leer_wiederholt = False
+            timer_saetze: list[str] = []   # Ergebnisse der Timer-Werkzeuge, falls das Modell danach schweigt
 
             for schritt in range(8):
                 if abbruch.is_set():
@@ -1644,6 +2075,13 @@ class GehirnLokal(GehirnBasis):
                 if ergebnis is None:  # abgebrochen
                     return "".join(gesamt)
                 text_teil, aufrufe, gehalten = ergebnis
+                if timer_saetze and not (fehlt or aufrufe or gesamt or text_teil.strip() or gehalten.strip()):
+                    # Nemotron E4B stellt den Timer und sagt danach nichts, auch beim zweiten Versuch nicht
+                    # (22.12.2026) – dann das Ergebnis des Werkzeugs vorlesen, sonst fehlt die Bestätigung.
+                    text_teil = " ".join(timer_saetze)
+                    log.info("Leere Antwort nach dem Timer – Bestätigung aus dem Ergebnis")
+                    gesamt.append(text_teil)
+                    bei_text(text_teil)
                 # Leer heißt: gar nichts – ein verworfener (unbrauchbarer) Aufruf war eine Antwort, kein Denk-Problem
                 if not text_teil.strip() and not gehalten.strip() and not aufrufe and not leer_wiederholt \
                         and not self._verworfen:
@@ -1747,10 +2185,15 @@ class GehirnLokal(GehirnBasis):
                                                                  self._verlauf() + runde)
                         ausgabe = fehler or self._ausfuehren(a["function"]["name"], argumente)
                     aufgerufen.add(a["function"]["name"])
+                    if self._videos_aus_suche:      # Videos aus der Websuche schon gezeigt: Video-Auftrag erledigt
+                        aufgerufen.add("video_zeigen")
                     ausgefuehrt.add(_signatur(a))
                     log.info("  %s(%s) -> %s", a["function"]["name"], a["function"]["arguments"], ausgabe[:200])
                     runde.append({"role": "tool", "tool_call_id": a["id"], "content": ausgabe})
                     erledigt.append((a["function"]["name"], ausgabe))
+                    if a["function"]["name"] in ("timer_stellen", "timer_auflisten", "timer_loeschen"):
+                        timer_saetze.append("Das mit dem Timer hat leider nicht geklappt."
+                                            if ausgabe.startswith(("Ungültig", "Fehler")) else ausgabe)
                 if self._quittung_pruefen(erledigt):
                     runde.append({"role": "assistant", "content": "Erledigt."})   # Verlauf vollständig halten
                     break
@@ -1901,7 +2344,7 @@ class GehirnLokal(GehirnBasis):
             """Nur Bilder zeigen: Was das Modell vor dem Aufruf schrieb, fällt weg („Ich werde das Werkzeug
             bild_suchen jetzt aufrufen …“, SmolLM3 19.12.2026) – soweit es noch zurückgehalten ist."""
             if zurueck:
-                log.info("Text vor der Bildersuche verworfen: %r", "".join(zurueck)[:200])
+                log.info("Text vor Bildern/Videos verworfen: %r", "".join(zurueck)[:200])
                 zurueck.clear()
 
         def freigeben():
@@ -1965,11 +2408,16 @@ class GehirnLokal(GehirnBasis):
                         grund = wahl["finish_reason"]
         rest = werkzeug_filter.feed(denk.flush()) + werkzeug_filter.flush()
         liste = [aufrufe[i] for i in sorted(aufrufe)]
+        erlaubt = {d["name"] for d in self._definitionen()}
+        if self.kompakt() and self._modus == "nativ" and "".join(teile + zurueck + [rest]).strip():
+            # Steht schon eine Antwort da, ist ein in den Text geschriebener Aufruf meist nur Anhängsel: „Heute leichte
+            # Regenschauer.“ + bild_suchen(query="heutiges wetter"). Dann nur, was laut Schlagwort zur Frage passt.
+            erlaubt &= {d["name"] for d in werkzeuge_fuer(self._frage_jetzt or "", super()._definitionen(), set())}
         if not liste:
             # Aufrufe, die als Text kamen (kleine Modelle, Server ohne Werkzeug-Erkennung)
             definitionen = {d["name"]: d for d in self._definitionen()}
             stuecke = werkzeug_filter.aufrufe_text + ([werkzeug_filter.roh_text] if werkzeug_filter.roh_text else [])
-            for name, argumente in (a for s in stuecke for a in aufrufe_aus_text(s, set(definitionen))):
+            for name, argumente in (a for s in stuecke for a in aufrufe_aus_text(s, erlaubt)):
                 # gegen das Schema: unbekannte Felder weg, Typen angleichen, Unbrauchbares nicht ausführen
                 geprueft = argumente_pruefen(definitionen[name], argumente, leer_erlaubt=True)
                 if geprueft is None:
@@ -1990,9 +2438,12 @@ class GehirnLokal(GehirnBasis):
         if len(einmal) < len(liste) or len(einmal) > 6:
             log.warning("%d Werkzeugaufrufe, davon %d verschieden – führe höchstens 6 aus", len(liste), len(einmal))
         liste = einmal[:6]
-        if werkzeug_filter.roh_text and not aufrufe_aus_text(werkzeug_filter.roh_text,
-                                                              {d["name"] for d in self._definitionen()}):
-            rest += werkzeug_filter.roh_text   # sah nur aus wie ein Aufruf – doch vorlesen
+        if werkzeug_filter.roh_text and not aufrufe_aus_text(werkzeug_filter.roh_text, erlaubt):
+            # sah nur aus wie ein Aufruf – doch vorlesen; Zeilen mit Werkzeug-Marken („<bild_suchen>…“) aber nie
+            sauber = _SCHEIN_AUFRUF.sub("", werkzeug_filter.roh_text)
+            if sauber != werkzeug_filter.roh_text:
+                log.warning("Unbekannter Aufruf im Text verworfen: %r", werkzeug_filter.roh_text.strip()[:200])
+            rest += sauber
         if liste:
             if self._nur_bild_aufrufe([a["function"]["name"] for a in liste]):
                 zurueck.append(rest)

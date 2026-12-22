@@ -20,9 +20,9 @@ Die vollständige Liste mit Beschreibungen und Parametern zeigt das Webinterface
 
 | Werkzeug | Beispiel | Hinweis |
 |---|---|---|
-| `timer_stellen`, `timer_auflisten`, `timer_loeschen` | „Timer 10 Minuten Nudeln“, „Erinnere mich um 18 Uhr ans Gießen“, „Timer abbrechen“, „den 10-Minuten-Timer löschen“ | klingelt, spricht die Nachricht und piept dann weiter, bis das Wake Word kommt (höchstens `timer.klingeldauer_s`, Standard 10 Minuten). Mehrere Timer gleichzeitig: ein zweiter „Timer“ heißt z. B. „Timer 20 Minuten“; gelöscht wird über die ursprüngliche Dauer, den Namen oder – läuft nur einer – ohne Angabe. Aus der Handy-App gestellt, läuft der Timer auf dem Handy (siehe [ANDROID_APP.md](ANDROID_APP.md)) |
+| `timer_stellen`, `timer_auflisten`, `timer_loeschen` | „Timer 10 Minuten Nudeln“, „Erinnere mich um 18 Uhr ans Gießen“, „Weck mich morgen um 7 Uhr“, „Timer abbrechen“, „den 10-Minuten-Timer löschen“ | klingelt, spricht die Nachricht und piept dann weiter, bis das Wake Word kommt (höchstens `timer.klingeldauer_s`, Standard 10 Minuten). Bei einer Uhrzeit rechnet das Programm die Dauer aus, nicht die KI (höchstens 7 Tage). Mehrere Timer gleichzeitig: ein zweiter „Timer“ heißt z. B. „Timer 20 Minuten“; gelöscht wird über die ursprüngliche Dauer, den Namen oder – läuft nur einer – ohne Angabe. Aus der Handy-App gestellt, läuft der Timer auf dem Handy (siehe [ANDROID_APP.md](ANDROID_APP.md)) |
 | `aktion_planen` | „In 15 Minuten Licht im Büro aus“, „Um 22 Uhr Rollos runter“ | erscheint wie ein Timer, stornierbar |
-| `wetter` | „Wie wird das Wetter morgen?“ | Open-Meteo, Koordinaten aus der Konfiguration |
+| `wetter` | „Wie wird das Wetter morgen?“, „Regnet es am Samstag?“ | Open-Meteo, Koordinaten aus der Konfiguration (andere nur, wenn im Gespräch ein Ort genannt wurde); immer die nächsten 7 Tage („heute, Dienstag 22.12.“, „morgen, …“), egal wonach gefragt ist ; Temperatur, Wind und Regenmenge auf ganze Zahlen gerundet (genaue Werte im Log: `Wetter: jetzt …`), mit Sonnenauf- und -untergang |
 | `wechselkurs` | „Wie viel Euro sind 60 US-Dollar?“ | Referenzkurs der Europäischen Zentralbank, ohne Schlüssel |
 | `notiz_merken`, `notiz_loeschen` | „Merk dir, dass Oma am 12. Mai Geburtstag hat“ | landet dauerhaft im Systemprompt |
 | `lautstaerke_setzen` | „Lauter“, „Lautstärke 40“ | Sprachausgabe; läuft Musik (auch pausiert), gilt es immer der Musik |
@@ -34,6 +34,7 @@ Die vollständige Liste mit Beschreibungen und Parametern zeigt das Webinterface
 | `smarthome_geraete`, `smarthome_steuern` | „Stell das Licht auf 30 % orange“ | direkt, nur erlaubte Domains |
 | `websuche`, `webseite_lesen` | „Wer hat gestern gewonnen?“ | nur lokales Gehirn; Claude sucht selbst |
 | `bild_suchen` | „Zeig mir ein Bild von einem Hund“ | **nur Handy-App** (der Lautsprecher hat keinen Bildschirm): Bilder erscheinen im Chat |
+| `video_zeigen` | „Zeig mir ein Video, wie man Brot backt“, „Öffne das Video“ | **nur Handy-App und Web-Chat**: Video als Karte, YouTube/Vimeo/Dailymotion direkt abspielbar, Mediatheken öffnen die Seite. Liest der Agent eine Video-Seite, kommt die Karte von selbst |
 | `bluetooth_koppeln`, `bluetooth_geraete`, `bluetooth_trennen` | „Bluetooth koppeln“ | macht das Gerät fürs **Handy** sichtbar (Musik zuspielen) |
 | `ausgabe_waehlen`, `ausgaben_zeigen` | „Spiel über die Soundcore“, „wieder über den eigenen Lautsprecher“ | nur mit PipeWire |
 | `box_neu_koppeln` | „Kopple die neue Box“ (Box blinkt im Kopplungsmodus) | sucht ~12 s, fragt bei mehreren nach |

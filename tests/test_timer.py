@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -118,7 +120,7 @@ def test_handy_timer_stellen_und_loeschen():
     ergebnis = ht.ausfuehren("timer_loeschen", {"name": "10 Minuten Timer"})
     assert gemeldet[-1] == {"loeschen": ["a1"]}
     assert "gelöscht" in ergebnis and [t["name"] for t in ht.timer] == ["Timer 20 Minuten"]
-    assert ht.ausfuehren("timer_stellen", {"sekunden": 0, "name": "x"}) == "Ungültige Dauer."
+    assert ht.ausfuehren("timer_stellen", {"sekunden": 0, "name": "x"}).startswith("Ungültige Zeit")
     assert len(gemeldet) == 2
 
 
@@ -151,7 +153,7 @@ class _TimerGehirn:
     def __init__(self):
         self.bekommen = "nicht aufgerufen"
 
-    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, handy_timer=None):
+    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, handy_timer=None, bei_videos=None):
         self.bekommen = handy_timer
         if handy_timer is not None:
             handy_timer.ausfuehren("timer_stellen", {"sekunden": 600, "name": "Tee"})
@@ -252,3 +254,81 @@ def test_klingeldauer_ist_im_webinterface_einstellbar():
     assert r["art"] == "zahl" and r["einheit"] == "s"
     assert STANDARD["timer"]["klingeldauer_s"] == 600
     assert regler.pruefen("timer.klingeldauer_s", 600) == (600, "")
+
+
+# ---------------------------------------------------------------- Wecker auf eine Uhrzeit (22.12.2026)
+# Nemotron E4B rechnete die Sekunden bis 7 Uhr selbst aus und lag in 12 von 12 Versuchen daneben (3:04, 10:35 …).
+
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+@pytest.mark.parametrize("jetzt, uhrzeit, tag, ziel", [
+    ((22, 21, 15), "07:00", "", (23, 7, 0)), ((22, 6, 0), "7 Uhr", "", (22, 7, 0)),
+    ((22, 6, 0), "7 Uhr 30", "", (22, 7, 30)), ((22, 12, 0), "18.30", "", (22, 18, 30)),
+    ((22, 7, 0), "7", "", (23, 7, 0)), ((22, 10, 0), "18:00", "morgen", (23, 18, 0)),
+    ((22, 10, 0), "18:00", "übermorgen", (24, 18, 0)), ((22, 10, 0), "18:00:00", "heute", (22, 18, 0)),
+    ((22, 0, 15), "7:00", "morgen", (22, 7, 0)),        # nachts meint „morgen“ den kommenden Morgen
+    ((22, 23, 30), "24:00", "", (23, 0, 0))])
+def test_sekunden_bis_uhrzeit(jetzt, uhrzeit, tag, ziel):
+    j = datetime(2026, 12, *jetzt, tzinfo=BERLIN)
+    assert timerliste.sekunden_bis(uhrzeit, j, tag) == (datetime(2026, 12, *ziel, tzinfo=BERLIN) - j).total_seconds()
+
+
+@pytest.mark.parametrize("uhrzeit, tag", [("25:00", ""), ("7:75", ""), ("bald", ""), ("", ""), ("09:00", "heute"),
+                                          ("12:00", "Freitag")])
+def test_unbrauchbare_uhrzeit(uhrzeit, tag):
+    assert timerliste.sekunden_bis(uhrzeit, datetime(2026, 12, 22, 10, 0, tzinfo=BERLIN), tag) is None
+
+
+def test_uhrzeit_wird_aufgerundet():
+    """Ein paar Millisekunden zu früh hieß es „läuft ab um 17:59 Uhr“."""
+    j = datetime(2026, 12, 22, 17, 0, 0, 400_000, tzinfo=BERLIN)
+    assert timerliste.sekunden_bis("18:00", j) == 3600
+
+
+def test_uhrzeit_ueber_die_zeitumstellung():
+    """In der Nacht zum 28.3.2027 fehlt eine Stunde: von 22 bis 7 Uhr sind es nur 8 Stunden."""
+    assert timerliste.sekunden_bis("7:00", datetime(2027, 3, 27, 22, 0, tzinfo=BERLIN)) == 8 * 3600
+
+
+def test_wecker_mit_uhrzeit_am_pi_und_auf_dem_handy(w):
+    ergebnis = w.ausfuehren("timer_stellen", {"name": "Wecker", "uhrzeit": "07:00"})
+    ende = datetime.fromtimestamp(w.timer["Wecker"][0], w.zone)
+    assert abs((ende - ende.replace(hour=7, minute=0, second=0, microsecond=0)).total_seconds()) < 2
+    assert "um 07:00 Uhr" in ergebnis
+    gemeldet = []
+    ht = timerliste.HandyTimer([], 600, gemeldet.append, zone=w.zone)
+    assert "um 07:00 Uhr" in ht.ausfuehren("timer_stellen", {"name": "Wecker", "uhrzeit": "07:00"})
+    assert abs(gemeldet[0]["stellen"]["dauer_s"] - w.timer_dauer["Wecker"]) < 2
+    assert w.ausfuehren("timer_stellen", {"name": "leer"}).startswith("Ungültige Zeit") and len(w.timer) == 1
+
+
+@pytest.mark.parametrize("satz, vom_modell, erwartet", [
+    ("stell den Wecker auf 7 Uhr", {"sekunden": 10000}, {"uhrzeit": "07:00"}),
+    ("stell den Wecker auf 7 Uhr", {"sekunden": 25200, "uhrzeit": "07:00"}, {"uhrzeit": "07:00"}),
+    ("weck mich morgen um 6:30", {"uhrzeit": "06:30"}, {"uhrzeit": "06:30", "tag": "morgen"}),
+    ("weck mich um 7 abends", {"sekunden": 1}, {"uhrzeit": "19:00"}),
+    ("weck mich um halb 8", {"uhrzeit": "07:30"}, {"uhrzeit": "07:30"}),
+    ("weck mich heute morgen um 7 Uhr", {"uhrzeit": "07:00"}, {"uhrzeit": "07:00"}),
+    ("Timer auf 10 Minuten", {"sekunden": 600, "uhrzeit": "00:10"}, {"sekunden": 600}),
+    ("Timer auf 10 Minuten", {"sekunden": 600}, {"sekunden": 600}),
+    ("sag in einer Viertelstunde Bescheid", {"sekunden": 15}, {"sekunden": 900}),
+    ("Timer auf eine halbe Stunde", {"sekunden": 30}, {"sekunden": 1800}),
+    ("Timer auf eine Dreiviertelstunde", {"sekunden": 45}, {"sekunden": 2700}),
+    ("Timer auf drei Viertelstunde", {"sekunden": 45}, {"sekunden": 2700}),
+    ("Timer auf anderthalb Stunden", {"sekunden": 90}, {"sekunden": 5400}),
+    ("Timer auf 2 Stunden und eine Viertelstunde", {"sekunden": 8100}, {"sekunden": 8100}),
+    ("weck mich um 7 Uhr und um 8 Uhr", {"uhrzeit": "08:00"}, {"uhrzeit": "08:00"})])
+def test_timer_zeit_nach_dem_satz(satz, vom_modell, erwartet):
+    from assistent.gehirn import timer_zeit_pruefen
+
+    assert timer_zeit_pruefen(vom_modell, satz) == erwartet
+
+
+def test_leere_aktion_wird_nicht_geplant(cfg):
+    """„erinner mich um 18 Uhr an den Müll“: geplant wurde smarthome_befehl ohne Befehl, also gar nichts."""
+    cfg["homeassistant"].update(url="http://ha.invalid", token="t")
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    ergebnis = w.ausfuehren("aktion_planen", {"name": "Müll", "uhrzeit": "18:00",
+                                              "aktionen": [{"werkzeug": "smarthome_befehl", "eingabe": {}}]})
+    assert "Nicht geplant" in ergebnis and "timer_stellen" in ergebnis and not w.timer

@@ -4,6 +4,7 @@ config.yaml
 config.yaml.vorher
 config.yaml.vor-pipewire
 systemprompt.txt
+systemprompt_klein.txt
 # Laufzeitdaten und Modelle (lädt der Pi selbst)
 /daten/
 /stimmen/

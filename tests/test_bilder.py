@@ -207,7 +207,7 @@ class BilderGehirn:
     def __init__(self):
         self.fragen_gestellt = []
 
-    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None):
+    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, bei_videos=None):
         self.fragen_gestellt.append(text)
         bei_text("Hier sind ein paar Hunde.")
         bei_bildern([{"bild": "https://b.test/1.jpg", "vorschau": "https://b.test/1k.jpg", "titel": "Hund",
@@ -216,7 +216,7 @@ class BilderGehirn:
 
 
 class NurBilderGehirn(BilderGehirn):
-    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None):
+    def fragen(self, text, bei_text, abbruch=None, bei_bildern=None, bei_videos=None):
         bei_bildern([{"bild": "https://b.test/1.jpg", "vorschau": "", "titel": "Kuchen", "seite": "", "quelle": "b.test"}])
         return ""
 

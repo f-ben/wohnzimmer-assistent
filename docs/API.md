@@ -102,6 +102,21 @@ data: {"bilder": [{"bild": "https://…/hund.jpg", "vorschau": "https://…/klei
 
 Nur http(s)-Adressen, höchstens 12 Bilder. Das Handy lädt sie direkt aus dem Netz (nicht über den Pi). Bei einer reinen Bilderfrage („Zeig mir ein Bild von …“) ist `antwort` in `fertig` leer – dann nur die Bilder zeigen, ohne Text.
 
+Zeigt der Agent Videos (Werkzeug `video_zeigen`, oder er hat mit `webseite_lesen` eine Video-Seite gelesen), kommt
+vor `fertig` außerdem:
+
+```
+event: videos
+data: {"videos": [{"url": "https://www.youtube.com/watch?v=…", "titel": "Flugzeugbau", "vorschau": "https://i.ytimg.com/…",
+                   "quelle": "YouTube", "art": "youtube", "einbetten": "https://www.youtube-nocookie.com/embed/…",
+                   "dauer": "12:34"}]}
+```
+
+`art`: `youtube`, `vimeo`, `dailymotion` (mit `einbetten` – Player im Chat), `mediathek` (ARD, ZDF, arte, 3sat …) oder
+`video` (andere Seite mit `og:type` video) – ohne `einbetten`, Antippen öffnet die Seite. `einbetten` kommt nur von
+`www.youtube-nocookie.com`, `player.vimeo.com` und `www.dailymotion.com`; App und Web-Chat prüfen das noch einmal.
+`vorschau` und `dauer` können leer sein. Nur Videos ohne Text: `antwort` in `fertig` ist leer.
+
 ### Anhänge
 
 `POST /api/app/fragen` nimmt zusätzlich `anhaenge: [{name, typ, daten}]` (`daten` = Base64). Mit Anhängen darf `text`
@@ -219,7 +234,8 @@ Anmeldung gesperrt.
 | `/api/sagen` | | `{text}` – Assistent spricht den Text |
 | `/api/fragen` | | `{text, laut, anhaenge}` – Unterhaltung der Übersicht, Server-Sent Events wie [Fragen](#fragen); derselbe Verlauf wie die App. `anhaenge` (optional) wie bei [Anhänge](#anhänge), der Körper darf dafür rund 67 MB groß sein (sonst `413`) |
 | `/api/vergessen` | | `{}` – neue Unterhaltung (Verlauf der App/Übersicht löschen) |
-| `/api/systemprompt` | fertiger Prompt | |
+| `/api/systemprompt` | fertiger Prompt | `{text}` als eigene Vorlage nach `systemprompt.txt` speichern (vorige Fassung → `.vorher`; erste Zeile nicht mit `#`, höchstens 50 000 Zeichen); `{standard: true}`: zurück zur eingebauten Vorlage. Mit `klein: true` dasselbe für den kleinen Prompt (`systemprompt_klein.txt`, höchstens 4000 Zeichen) |
+| `/api/systemprompt/vorlage` | `{eingebaut, eigen (null = keine eigene), datei, platzhalter, bearbeitbar, kompakt, modell, klein}` – `klein`: `{eingebaut, eigen, datei, platzhalter, bearbeitbar}` für den kleinen Prompt; – `kompakt`: das eingestellte Modell läuft im Kompaktmodus, die Vorlage gilt dort nicht | |
 | `/api/werkzeuge` | `{gehirn, bereiche, werkzeuge: [{name, bereich, beschreibung, parameter: [{name, typ, pflicht, beschreibung, werte}], aktiv, bedingung, hinweis, schaltet, planbar}]}` – Reiter „Werkzeuge“ | |
 | `/api/wlan`, `/api/wlan/netze`, `/api/wlan/hotspot` | Zustand / Netze | `{ssid, passwort}` / `{an}` |
 | `/api/bt` | Geräte | `{aktion: kopplung\|kopplung_beenden\|trennen\|entfernen, mac}` |

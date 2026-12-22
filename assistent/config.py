@@ -24,6 +24,7 @@ STANDARD: dict = {
         "persoenlichkeit": "Freundlich, locker, mit trockenem Humor. Du duzt die Leute im Haushalt.",
         "zusatz_regeln": "",                  # eigene Regeln, werden an den Systemprompt angehängt
         "systemprompt_datei": "systemprompt.txt",  # gibt es die Datei, ersetzt sie die eingebaute Vorlage
+        "systemprompt_klein_datei": "systemprompt_klein.txt",  # dasselbe für den kurzen Prompt kleiner Modelle
     },
     "audio": {
         "eingang": "default",
@@ -86,8 +87,9 @@ STANDARD: dict = {
         # dann ein Feld der Modellvorlage (vorlage_felder), sonst als Text im Systemprompt
         "werkzeuge": "auto",
         "vorlage_felder": ["xml_tools"],   # vorlage: so heißt das Werkzeug-Feld in der Vorlage (SmolLM3: xml_tools)
-        "kompakt": "auto",       # auto | true | false – kurzer Systemprompt, nur passende Werkzeuge (kleine Modelle)
+        "kompakt": "auto",       # auto | true | false – kurzer Systemprompt (kleine Modelle)
         "kompakt_bis_b": 8,      # auto: Kompaktmodus bis zu so vielen Mrd. Parametern (laut Modellname, z. B. "3B")
+        "werkzeug_filter": False,   # True: im Kompaktmodus nur Werkzeuge anbieten, deren Schlagwort in der Frage steht
         "denken": "auto",        # auto | an | aus | websuche – die einzige Einstellung für die Denkphase;
                                  # auto: bei kleinen Modellen aus, sonst wie der Server will; websuche: nur bei
                                  # Websuche-Fragen und beim Lesen der Treffer (Felder schickt das Gehirn selbst)

@@ -632,12 +632,13 @@ def test_elevenlabs_fehler_im_test_wird_gemeldet(tmp_path):
 def test_einstellungen_kacheln_untereinander_in_fester_reihenfolge():
     seite = (Path(sprechen.__file__).parent / "web" / "seite.html").read_text(encoding="utf-8")
     einstellungen = seite.split('<section id="einstellungen">')[1].split("</section>")[0]
-    assert re.findall(r"<h2>(.*?)</h2>", einstellungen)[:6] == [
-        "Wake Word", "Spracherkennung", "KI-Agent", "Stimme", "Musik vom NAS", "Systemprompt"]
+    assert re.findall(r"<h2>(.*?)</h2>", einstellungen) == [
+        "Wake Word", "Spracherkennung", "KI-Agent", "Stimme", "Musik vom NAS"]
     assert 'class="raster"' not in einstellungen     # sonst stünden sie nebeneinander
     # config.yaml und Schlüssel stehen unter System, ein Knopf speichert alle Einstellungen
     system = seite.split('<section id="system">')[1].split("</section>")[0]
     assert "<h2>config.yaml</h2>" in system and "<h2>Schlüssel (.env)</h2>" in system
+    assert "<h2>Systemprompt</h2>" in system     # bearbeitbar, steht deshalb bei den Dateien (Ben, 21.12.2026)
     assert "config.yaml" not in re.findall(r"<h2>(.*?)</h2>", einstellungen)
     assert "uebernehmen" not in seite
     assert '<option value="server">Eigener Server</option>' in einstellungen and "Phonon (eigener" not in seite

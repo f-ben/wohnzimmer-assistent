@@ -34,7 +34,10 @@ def test_jedes_werkzeug_hat_einen_bereich_und_parameter(tmp_path):
     bekannt = {n for namen in BEREICHE.values() for n in namen}
     assert {w["name"] for w in u["werkzeuge"]} <= bekannt      # neues Werkzeug → in BEREICHE eintragen
     timer = _nach_name(u)["timer_stellen"]
-    assert {"name": "sekunden", "typ": "Zahl", "pflicht": True, "beschreibung": "Dauer in Sekunden"} in timer["parameter"]
+    felder = {p["name"]: p for p in timer["parameter"]}
+    assert felder["name"]["pflicht"] and felder["sekunden"]["typ"] == "Zahl"
+    assert "Dauer in Sekunden" in felder["sekunden"]["beschreibung"]
+    assert not felder["sekunden"]["pflicht"] and not felder["uhrzeit"]["pflicht"]     # eins von beiden reicht
     musik = _nach_name(u)["musik_steuern"]
     assert "naechstes" in next(p for p in musik["parameter"] if p["name"] == "aktion")["werte"]
 

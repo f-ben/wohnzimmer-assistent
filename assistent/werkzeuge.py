@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import math
 import re
 import socket
 import threading
@@ -42,6 +43,11 @@ def datum_text(jetzt: datetime) -> str:
             f"{jetzt:%H:%M} Uhr")
 
 
+def _ganz(zahl) -> int | None:
+    """Kaufmännisch auf eine ganze Zahl (-1,6 → -2). round() macht aus 2,5 eine 2."""
+    return None if zahl is None else math.floor(float(zahl) + 0.5)
+
+
 def _dauer_text(sekunden: float) -> str:
     sekunden = int(round(sekunden))
     h, rest = divmod(sekunden, 3600)
@@ -70,6 +76,7 @@ DDGS_RESERVE = "brave, mojeek, yahoo, startpage, duckduckgo"
 PLANBARE_WERKZEUGE = ("smarthome_befehl", "smarthome_steuern", "lautstaerke_setzen", "musik_steuern",
                       "musik_abspielen")
 MAX_PLAN_S = 7 * 24 * 3600
+NAHE_TAGE = {0: "heute, ", 1: "morgen, ", 2: "übermorgen, "}
 
 
 class Werkzeuge:
@@ -120,16 +127,20 @@ class Werkzeuge:
         d = [
             {
                 "name": "timer_stellen",
-                "description": "Stellt einen Timer oder eine Erinnerung. Wenn er abläuft, klingelt das Gerät "
-                               "und spricht optional die Nachricht. Für Uhrzeiten rechne die Sekunden bis dahin aus.",
+                "description": "Stellt einen Timer, einen Wecker oder eine Erinnerung. Wenn er abläuft, klingelt das "
+                               "Gerät und spricht optional die Nachricht. Für eine Dauer 'sekunden' angeben, für eine "
+                               "Uhrzeit nur 'uhrzeit' (nichts ausrechnen).",
                 "input_schema": {
                     "type": "object",
                     "properties": {
-                        "sekunden": {"type": "integer", "description": "Dauer in Sekunden"},
+                        "sekunden": {"type": "integer", "description": "Dauer in Sekunden, z. B. 600 für 10 Minuten"},
+                        "uhrzeit": {"type": "string", "description": "Uhrzeit 'HH:MM', z. B. '18:00'"},
+                        "tag": {"type": "string", "enum": ["heute", "morgen", "übermorgen"],
+                                "description": "Nur zur Uhrzeit, wenn ein Tag genannt wird"},
                         "name": {"type": "string", "description": "Kurzer Name, z. B. 'Nudeln'"},
                         "nachricht": {"type": "string", "description": "Optional: Satz, der beim Ablauf gesprochen wird"},
                     },
-                    "required": ["sekunden", "name"],
+                    "required": ["name"],
                 },
             },
             {
@@ -155,11 +166,11 @@ class Werkzeuge:
             },
             {
                 "name": "wetter",
-                "description": "Aktuelles Wetter und Vorhersage für den Wohnort (oder optional andere Koordinaten).",
+                "description": "Aktuelles Wetter, Vorhersage für 7 Tage, Sonnenaufgang und Sonnenuntergang für den Wohnort. "
+                               "Koordinaten nur angeben, wenn ein anderer Ort genannt wird.",
                 "input_schema": {
                     "type": "object",
                     "properties": {
-                        "tage": {"type": "integer", "description": "Vorhersagetage 1-7", "default": 2},
                         "breitengrad": {"type": "number"},
                         "laengengrad": {"type": "number"},
                     },
@@ -377,7 +388,8 @@ class Werkzeuge:
                            "Licht im Büro an' oder 'um 22 Uhr Rollos runter'. Jede Aktion ist ein Werkzeugaufruf "
                            f"({', '.join(planbar)}) mit genau den Parametern, die du sonst sofort übergeben würdest. "
                            "Gib entweder 'sekunden' oder 'uhrzeit' an. Läuft wie ein Timer: timer_auflisten zeigt, "
-                           "timer_loeschen storniert sie. Führe die Aktion NICHT zusätzlich sofort aus.",
+                           "timer_loeschen storniert sie. Führe die Aktion NICHT zusätzlich sofort aus. "
+                           "Nicht für Wecker und Erinnerungen, dafür gibt es timer_stellen.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -477,17 +489,19 @@ class Werkzeuge:
 
     # Timer -------------------------------------------------------------
 
-    def _w_timer_stellen(self, sekunden: int, name: str, nachricht: str = "") -> str:
-        sekunden = int(sekunden)
-        if sekunden <= 0 or sekunden > 7 * 24 * 3600:
-            return "Ungültige Dauer."
-        from .timerliste import eindeutiger_name
+    def _w_timer_stellen(self, name: str = "", sekunden: int | None = None, nachricht: str = "",
+                         uhrzeit: str | None = None, tag: str = "") -> str:
+        from .timerliste import UNGUELTIG, ablauf_text, eindeutiger_name, timer_dauer
+
+        sekunden = timer_dauer(sekunden, uhrzeit, tag, self.zone)
+        if sekunden is None:
+            return UNGUELTIG
 
         # Ein zweiter „Timer“ überschreibt den ersten nicht, sondern heißt z. B. „Timer 20 Minuten“
         name = eindeutiger_name(name, sekunden, list(self.timer))
         self._planen(name, sekunden, nachricht, [])
-        ende = datetime.fromtimestamp(time.time() + sekunden, self.zone)
-        return f"Timer '{name}' gestellt: {_dauer_text(sekunden)}, läuft ab um {ende:%H:%M} Uhr."
+        return (f"Timer '{name}' gestellt: {_dauer_text(sekunden)}, "
+                f"läuft ab {ablauf_text(time.time() + sekunden, self.zone)}.")
 
     def _planen(self, name: str, sekunden: float, nachricht: str, aktionen: list):
         if name in self.timer:
@@ -536,6 +550,12 @@ class Werkzeuge:
                 return f"Werkzeug '{w}' kann nicht geplant werden. Erlaubt: {erlaubt}."
             if not isinstance(a.get("eingabe"), dict):
                 return f"Für {w} fehlen die Parameter ('eingabe')."
+            # „erinner mich um 18 Uhr an den Müll“: Nemotron E4B plante smarthome_befehl ohne Befehl (22.12.2026)
+            pflicht = next((d["input_schema"].get("required") or [] for d in self.definitionen() if d["name"] == w), [])
+            fehlt = [k for k in pflicht if a["eingabe"].get(k) in (None, "", [])]
+            if fehlt:
+                return (f"Nicht geplant: Für {w} fehlt {', '.join(fehlt)}. Für Wecker und Erinnerungen "
+                        "nimm timer_stellen.")
         jetzt = datetime.now(self.zone)
         if uhrzeit and sekunden is None:
             try:
@@ -580,7 +600,7 @@ class Werkzeuge:
 
     # Wetter ------------------------------------------------------------
 
-    def _w_wetter(self, tage: int = 2, breitengrad: float | None = None, laengengrad: float | None = None) -> dict:
+    def _w_wetter(self, breitengrad: float | None = None, laengengrad: float | None = None, **_) -> dict:
         a = self.cfg["assistent"]
         params = {
             "latitude": breitengrad if breitengrad is not None else a["breitengrad"],
@@ -589,7 +609,9 @@ class Werkzeuge:
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
                      "precipitation_sum,sunrise,sunset",
             "timezone": a["zeitzone"],
-            "forecast_days": max(1, min(7, int(tage))),
+            # Immer die ganze Woche, das Modell wählt die Zahl der Tage nicht: Bei „morgen“ schickten die Modelle tage=1
+            # (Log 21.12.2026, 20:23), bei „am Samstag“ Nemotron E4B an einem Dienstag oft nur 3 (22.12.2026).
+            "forecast_days": 7,
         }
         r = self.http.get("https://api.open-meteo.com/v1/forecast", params=params)
         r.raise_for_status()
@@ -599,21 +621,30 @@ class Werkzeuge:
         for i, datum in enumerate(d["daily"]["time"]):
             dt = datetime.fromisoformat(datum)
             tage_liste.append({
-                "tag": f"{WOCHENTAGE[dt.weekday()]} {dt.day}.{dt.month}.",
+                # Mit „heute, …“/„morgen, …“: Der Minimalprompt nennt kein Datum, Nemotron E4B nahm sonst bei „morgen“
+                # die Werte von heute (0 von 10 richtig, damit 10 von 10; 22.12.2026). Open-Meteo beginnt mit heute.
+                "tag": NAHE_TAGE.get(i, "") + f"{WOCHENTAGE[dt.weekday()]} {dt.day}.{dt.month}.",
                 "wetter": WMO.get(d["daily"]["weather_code"][i], "unbekannt"),
-                "max_grad": d["daily"]["temperature_2m_max"][i],
-                "min_grad": d["daily"]["temperature_2m_min"][i],
+                "max_grad": _ganz(d["daily"]["temperature_2m_max"][i]),
+                "min_grad": _ganz(d["daily"]["temperature_2m_min"][i]),
                 "regen_wahrscheinlichkeit_prozent": d["daily"]["precipitation_probability_max"][i],
-                "niederschlag_mm": d["daily"]["precipitation_sum"][i],
+                "niederschlag_mm": _ganz(d["daily"]["precipitation_sum"][i]),
                 "sonnenaufgang": d["daily"]["sunrise"][i][-5:],
                 "sonnenuntergang": d["daily"]["sunset"][i][-5:],
             })
+        # Ben will ganze Zahlen. Mit einem Satz im Prompt machte Nemotron E4B aus -1,6 Grad mal -1, mal 0 (5 von 36
+        # Antworten falsch, 22.12.2026) – deshalb rundet das Programm. Im Log stehen die genauen Werte.
+        # Das Log kürzt Werkzeug-Ergebnisse; ohne diese Zeile lässt sich eine Wetter-Antwort nicht nachprüfen
+        log.info("Wetter: jetzt %s Grad; %s", c["temperature_2m"], "; ".join(
+            f"{t['tag'].split(', ')[-1]} {t['wetter']} {d['daily']['temperature_2m_min'][i]} bis "
+            f"{d['daily']['temperature_2m_max'][i]} Grad, Regen {t['regen_wahrscheinlichkeit_prozent']} %"
+            for i, t in enumerate(tage_liste)))
         return {
             "jetzt": {
-                "temperatur_grad": c["temperature_2m"],
-                "gefuehlt_grad": c["apparent_temperature"],
+                "temperatur_grad": _ganz(c["temperature_2m"]),
+                "gefuehlt_grad": _ganz(c["apparent_temperature"]),
                 "wetter": WMO.get(c["weather_code"], "unbekannt"),
-                "wind_kmh": c["wind_speed_10m"],
+                "wind_kmh": _ganz(c["wind_speed_10m"]),
                 "luftfeuchte_prozent": c["relative_humidity_2m"],
             },
             "vorhersage": tage_liste,
@@ -748,6 +779,113 @@ class Werkzeuge:
                                              max_results=anzahl * 2)
         return [{"bild": x.get("image", ""), "vorschau": x.get("thumbnail", ""), "titel": x.get("title", ""),
                  "seite": x.get("url", "")} for x in ergebnisse or []]
+
+    # Videos (nur App und Web-Chat zeigen sie – das Werkzeug bietet ihr Gehirn an, siehe gehirn.VIDEO_WERKZEUG)
+
+    def videos_suchen(self, anfrage: str, anzahl: int = 3) -> list[dict]:
+        """→ Video-Karten (siehe videos.py) mit SafeSearch, Anbieter der Reihe nach wie bei der Websuche."""
+        from .videos import karte_pruefen, video_aus_adresse
+
+        anzahl = max(1, min(int(anzahl or 3), 6))
+        for anbieter in self.web_anbieter or ["duckduckgo"]:
+            try:
+                roh = self._videos_bei(anbieter, anfrage, anzahl)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Videosuche über %s fehlgeschlagen: %s", anbieter, e)
+                continue
+            karten, gesehen = [], set()
+            for v in roh:
+                karte = video_aus_adresse(v.get("url"), v.get("titel"), v.get("vorschau"), v.get("dauer")) \
+                    or karte_pruefen(dict(v, art="video"))
+                if not karte or karte["url"] in gesehen:
+                    continue
+                gesehen.add(karte["url"])
+                karten.append(karte)
+                if len(karten) >= anzahl:
+                    break
+            if karten:
+                log.info("Videosuche: %d Videos von %s für %r", len(karten), anbieter, anfrage)
+                return karten
+            log.info("Videosuche über %s: keine Videos für %r", anbieter, anfrage)
+        return []
+
+    def _videos_bei(self, anbieter: str, anfrage: str, anzahl: int) -> list[dict]:
+        ws = self.cfg["websuche"]
+        if anbieter == "searxng":
+            basis = ws["searxng_url"].rstrip("/")
+            r = self.http.get(basis + "/search", params={
+                "q": anfrage, "format": "json", "categories": "videos", "safesearch": 1,
+                "language": ws.get("region", "de-de").split("-")[0]})
+            r.raise_for_status()
+            absolut = lambda u: urljoin(basis + "/", u) if u else ""   # noqa: E731
+            return [{"url": x.get("url", ""), "titel": x.get("title", ""), "vorschau": absolut(x.get("thumbnail")),
+                     "dauer": x.get("length") or ""} for x in r.json().get("results", [])]
+        from ddgs import DDGS
+
+        ergebnisse = DDGS(timeout=10).videos(anfrage, region=ws.get("region", "de-de"), safesearch="moderate",
+                                             max_results=anzahl * 2)
+        return [{"url": x.get("content", ""), "titel": x.get("title", ""), "dauer": x.get("duration", ""),
+                 "vorschau": ((x.get("images") or {}).get("large") or (x.get("images") or {}).get("medium") or "")}
+                for x in ergebnisse or []]
+
+    def video_karte(self, url: str, titel: str = "") -> dict | None:
+        """Karte zu einer Adresse (aus Suchtreffern oder von „webseite_lesen“). None: keine Video-Seite.
+        Titel und Vorschaubild kommen, wo sie fehlen, aus der Seite (og:title/og:image, bei YouTube oEmbed)."""
+        from .videos import dauer_text, karte_pruefen, seiten_meta, video_aus_adresse
+
+        karte = video_aus_adresse(url, titel)
+        if karte and karte["titel"] and karte["vorschau"]:
+            return karte
+        try:
+            if karte and karte["art"] == "youtube":
+                r = self.http.get("https://www.youtube.com/oembed", params={"url": karte["url"], "format": "json"})
+                if r.status_code in (400, 404):   # gibt es nicht – kleine Modelle erfinden gern Video-Kennungen
+                    log.info("YouTube kennt %s nicht – keine Karte", karte["url"])
+                    return None
+                if r.status_code in (401, 403):   # Einbetten gesperrt: Antippen öffnet YouTube
+                    karte["einbetten"] = ""
+                if r.status_code == 200:
+                    karte["titel"] = karte["titel"] or str(r.json().get("title") or "")[:200]
+                return karte
+            meta = seiten_meta(self._seitenanfang(karte["url"] if karte else url))
+        except Exception as e:  # noqa: BLE001  (nur Schmuck – die Karte geht auch ohne)
+            log.info("Video-Vorschau für %s nicht lesbar: %s", url, e)
+            return karte
+        if karte is None:   # unbekannte Seite: nur, wenn sie sich selbst als Video ausweist
+            if not meta.get("og:type", "").startswith("video"):
+                return None
+            karte = karte_pruefen({"url": url, "titel": titel, "art": "video"})
+            if karte is None:
+                return None
+        karte["titel"] = karte["titel"] or meta.get("og:title", "")[:200]
+        if not karte["vorschau"]:
+            karte["vorschau"] = _http_adresse(meta.get("og:image") or meta.get("twitter:image"))
+        if not karte["dauer"]:
+            sekunden = meta.get("og:video:duration") or meta.get("video:duration") or ""
+            karte["dauer"] = dauer_text(int(sekunden) if sekunden.isdigit() else 0)
+        return karte
+
+    def _seitenanfang(self, url: str, max_bytes: int = 300_000) -> str:
+        """Die ersten Bytes einer öffentlichen Seite (für den <head>); Weiterleitungen werden einzeln geprüft."""
+        for _ in range(4):
+            teile = urlparse(url)
+            if teile.scheme not in ("http", "https") or not teile.hostname or not self._oeffentlich(teile.hostname):
+                return ""
+            with self.http.stream("GET", url, follow_redirects=False, headers={
+                    "User-Agent": "Mozilla/5.0 (X11; Linux aarch64) Wohnzimmer-Assistent",
+                    "Accept-Language": "de-DE,de;q=0.9,en;q=0.5"}) as r:
+                if r.is_redirect and r.headers.get("location"):
+                    url = urljoin(url, r.headers["location"])
+                    continue
+                if r.status_code >= 400 or "html" not in r.headers.get("content-type", ""):
+                    return ""
+                daten = b""
+                for stueck in r.iter_bytes():
+                    daten += stueck
+                    if len(daten) >= max_bytes:
+                        break
+                return daten[:max_bytes].decode(r.encoding or "utf-8", errors="replace")
+        return ""
 
     def _w_webseite_lesen(self, url: str) -> dict:
         self.fuellen()
@@ -1371,7 +1509,7 @@ def _http_adresse(wert) -> str:
 # Bereich je Werkzeug, in dieser Reihenfolge angezeigt
 BEREICHE = {
     "Timer & Planen": ("timer_stellen", "timer_auflisten", "timer_loeschen", "aktion_planen"),
-    "Wissen": ("wetter", "wechselkurs", "web_search", "websuche", "webseite_lesen", "bild_suchen"),
+    "Wissen": ("wetter", "wechselkurs", "web_search", "websuche", "webseite_lesen", "bild_suchen", "video_zeigen"),
     "Gedächtnis": ("notiz_merken", "notiz_loeschen"),
     "Einkaufsliste": ("einkaufsliste_hinzufuegen", "einkaufsliste_entfernen", "einkaufsliste_anzeigen",
                       "einkaufsliste_leeren"),
@@ -1430,10 +1568,13 @@ def werkzeug_uebersicht(cfg: dict) -> dict:
         w.http.close()
         w.ha_http.close()
 
-    from .gehirn import BILD_WERKZEUG
+    from .gehirn import BILD_WERKZEUG, VIDEO_WERKZEUG
 
     gehirn = cfg.get("gehirn", "claude")
     alle.append(dict(BILD_WERKZEUG, _hinweis="nur in der Handy-App (der Lautsprecher hat keinen Bildschirm)"))
+    alle.append(dict(VIDEO_WERKZEUG, _hinweis="nur in Handy-App und Web-Chat; Suche nach Videos braucht "
+                                               "websuche.anbieter, Adressen aus Suchtreffern gehen immer"))
+    aktiv_namen.add("video_zeigen")
     if bool(w.web_anbieter):
         aktiv_namen.add("bild_suchen")
     alle.append({"name": "web_search", "_hinweis": "läuft bei Anthropic, nicht auf dem Pi",

@@ -660,6 +660,26 @@ def systemprompt_befehl(cfg: dict, anlegen: bool):
     print("\n# Wird bei jeder Frage ergänzt:\n" + kontext)
 
 
+def systemprompt_vorlage_json(cfg: dict):
+    """Für das Webinterface (System → Systemprompt): eingebaute und eigene Vorlage als eine JSON-Zeile."""
+    import json
+
+    from .gehirn import (KOMPAKT_AUFTRAG, PLATZHALTER, PLATZHALTER_KLEIN, SYSTEM_VORLAGE, kleine_vorlage_laden,
+                         kompakt_fuer, vorlage_laden)
+
+    text, quelle = vorlage_laden(cfg)
+    klein, klein_quelle = kleine_vorlage_laden(cfg)
+    # Kleine lokale Modelle laufen im Kompaktmodus mit eigener Kurzvorlage – dort gilt diese Vorlage nicht
+    wahl = cfg.get("gehirn", "claude")
+    abschnitt = cfg.get(wahl) or {} if wahl in ("lokal", "openai") else {}
+    print(json.dumps({"eingebaut": SYSTEM_VORLAGE, "eigen": text if quelle else None, "datei": quelle or "",
+                      "platzhalter": list(PLATZHALTER),
+                      "klein": {"eingebaut": KOMPAKT_AUFTRAG, "eigen": klein if klein_quelle else None,
+                                "datei": klein_quelle or "", "platzhalter": list(PLATZHALTER_KLEIN)},
+                      "kompakt": bool(abschnitt) and kompakt_fuer(abschnitt),
+                      "modell": str(abschnitt.get("modell") or "")}, ensure_ascii=False))
+
+
 def main():
     p = argparse.ArgumentParser(description="Wohnzimmer-Assistent mit Claude als Gehirn")
     p.add_argument("--config", help="Pfad zur config.yaml")
@@ -672,6 +692,8 @@ def main():
     p.add_argument("--systemprompt", action="store_true", help="fertigen Systemprompt anzeigen")
     p.add_argument("--systemprompt-anlegen", action="store_true",
                    help="eingebaute Vorlage nach systemprompt.txt kopieren, um sie zu bearbeiten")
+    p.add_argument("--systemprompt-vorlage", action="store_true",
+                   help="Vorlage des Systemprompts als JSON (für das Webinterface)")
     p.add_argument("--werkzeuge", action="store_true", help="Werkzeuge der KI als JSON (für das Webinterface)")
     p.add_argument("--debug", action="store_true")
     args = p.parse_args()
@@ -696,6 +718,10 @@ def main():
 
         logging.getLogger().setLevel(logging.WARNING)   # das Webinterface liest stdout und stderr zusammen
         print(json.dumps(werkzeug_uebersicht(cfg), ensure_ascii=False))
+        return
+    if args.systemprompt_vorlage:
+        logging.getLogger().setLevel(logging.WARNING)   # das Webinterface liest stdout und stderr zusammen
+        systemprompt_vorlage_json(cfg)
         return
     if args.systemprompt or args.systemprompt_anlegen:
         systemprompt_befehl(cfg, anlegen=args.systemprompt_anlegen)

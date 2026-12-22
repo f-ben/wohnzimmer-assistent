@@ -4,6 +4,7 @@ gleich, ohne Satzmuster für einzelne Modelle (Log vom 19.12.2026, SmolLM3-3B)."
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -410,3 +411,211 @@ def test_einwand_erkennen(text, erwartet):
     from assistent.gehirn import einwand
 
     assert einwand(text) is erwartet
+
+
+
+# ---------------------------------------------------------------- Systemprompt-Karte: Warnung im Kompaktmodus
+# Ben hatte am 21.12.2026 den Systemprompt geändert – für das kleine Modell im Kompaktmodus gilt er aber nicht.
+
+E4B = "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF"
+
+
+def test_vorlage_meldet_kompaktmodus(tmp_path, capsys):
+    from assistent.__main__ import systemprompt_vorlage_json
+
+    cfg = _mischen(STANDARD, {})
+    cfg["basis_ordner"] = str(tmp_path)
+    cfg["gehirn"] = "lokal"
+    cfg["lokal"]["modell"] = E4B
+    systemprompt_vorlage_json(cfg)
+    d = json.loads(capsys.readouterr().out)
+    assert d["kompakt"] is True and d["modell"] == E4B
+    cfg["lokal"]["kompakt"] = False
+    systemprompt_vorlage_json(cfg)
+    assert json.loads(capsys.readouterr().out)["kompakt"] is False
+    cfg["lokal"].update(kompakt="auto", modell="Qwen4-35B-NVFP4")
+    systemprompt_vorlage_json(cfg)
+    assert json.loads(capsys.readouterr().out)["kompakt"] is False
+    cfg["gehirn"], cfg["lokal"]["modell"] = "claude", E4B        # Claude: nie Kompaktmodus
+    systemprompt_vorlage_json(cfg)
+    assert json.loads(capsys.readouterr().out)["kompakt"] is False
+
+
+def test_systemprompt_karte_warnt_im_kompaktmodus():
+    from pathlib import Path
+
+    seite = (Path(__file__).parent.parent / "assistent" / "web" / "seite.html").read_text(encoding="utf-8")
+    assert 'id="promptkompakt"' in seite and "j.kompakt" in seite and "dieser Text gilt dafür nicht" in seite
+
+
+# ---------------------------------------------------------------- Wetterfragen ohne das Wort „Wetter“ (Log 21.12.2026, 20:25)
+# „wird es heute regnen“ bot Nemotron E4B nur die Websuche an; es las veraltete Auszüge von wetter.com vor.
+
+@pytest.mark.parametrize("frage", [
+    "wird es morgen schneien", "schneit es morgen?", "hat es heute Nacht geschneit?", "kommt morgen Schneeregen?",
+    "wird es heute regnen", "regnet's morgen?", "wird es regnerisch?", "wird es morgen sonnig?",
+    "scheint die Sonne morgen?", "wird es morgen warm?", "gibt es heute ein Gewitter?", "nieselt es gerade?",
+    "kommt Nebel?", "gibt es heute Nacht Frost?", "ist es draußen glatt?", "hagelt es?", "wird es heiß?",
+    "wird es abends kühl?", "kommt ein Sturm?", "ist es morgen bewölkt?", "brauche ich einen Schirm?",
+    "brauche ich heute eine Jacke?"])
+def test_wetterfragen_bekommen_das_wetter_werkzeug(frage):
+    from assistent.gehirn import _FAKT_NEIN, faktenfrage, werkzeuge_fuer
+
+    alle = [{"name": "wetter"}, {"name": "websuche"}]
+    assert "wetter" in [d["name"] for d in werkzeuge_fuer(frage, alle, set())]
+    assert _FAKT_NEIN.search(frage) and not faktenfrage(frage)
+
+
+# ---------------------------------------------------------------- Alle Werkzeuge für kleine Modelle, Wetter (21.12.2026)
+
+def test_kleines_modell_bekommt_immer_dieselben_werkzeuge(cfg):
+    """Ohne passendes Schlagwort gab es nur die Websuche. Eine gleiche Liste kann der Server auch zwischenspeichern."""
+    g, api, w, _ = _gehirn(cfg, [_text("Ja."), _text("Vier.")], werkzeuge="nativ", ha=True)
+    g.fragen("kann ich morgen draußen grillen", lambda t: None)
+    g.fragen("was ist zwei plus zwei", lambda t: None)
+    eins, zwei = api.anfragen[0]["tools"], api.anfragen[-1]["tools"]
+    assert eins == zwei and {"wetter", "timer_stellen", "smarthome_befehl"} <= {t["function"]["name"] for t in eins}
+
+
+@pytest.mark.parametrize("frage, ort", [
+    ("wie wird das Wetter morgen", False), ("wird es heute regnen", False), ("Wetter für morgen", False),
+    ("wie kalt wird es in der Nacht", False), ("kann ich am Samstag im Garten grillen", False),
+    ("regnet es in den nächsten Tagen", False), ("wie wird das Wetter in zwei Stunden", False),
+    ("Wetter in Berlin", True), ("wetter hamburg", True), ("regnet es morgen auf Sylt?", True),
+    ("wie warm ist es in der Schweiz", True), ("und in Köln?", True), ("und Köln?", True)])
+def test_ort_genannt(frage, ort):
+    from assistent.gehirn import ort_genannt
+
+    assert ort_genannt(frage) is ort
+
+
+def test_wetter_koordinaten_nur_bei_genanntem_ort(cfg):
+    """Log 20:23: Ornith 9B schickte bei „wie wird das Wetter morgen“ selbst 50.25/8.97 mit."""
+    g, api, w, _ = _gehirn(cfg, [
+        _aufrufe(("wetter", {"tage": 1, "breitengrad": 50.25, "laengengrad": 8.97})), _text("Sechs Grad."),
+        _aufrufe(("wetter", {"breitengrad": 52.5, "laengengrad": 13.4})), _text("Zwei Grad."),
+        _aufrufe(("wetter", {"breitengrad": 52.5, "laengengrad": 13.4})), _text("Drei Grad.")], werkzeuge="nativ")
+    bekommen = []
+    w._w_wetter = lambda **k: (bekommen.append(k), {"jetzt": {"temperatur_grad": 6}})[1]
+    g.fragen("wie wird das Wetter morgen", lambda t: None)
+    g.fragen("wie wird das Wetter in Berlin", lambda t: None)
+    g.fragen("und wie wird es dort morgen", lambda t: None)        # Ort aus dem Gespräch
+    assert bekommen == [{"tage": 1}] + [{"breitengrad": 52.5, "laengengrad": 13.4}] * 2
+
+
+@pytest.mark.parametrize("eingabe", [{}, {"tage": 1}, {"tage": 3}, {"tage": "viele"}])
+def test_wetter_holt_immer_die_ganze_woche(cfg, eingabe):
+    """„regnet es am Samstag“ (Dienstag): Nemotron E4B holte nur 3 Tage, der Samstag fehlte."""
+    import httpx
+
+    from assistent.werkzeuge import Werkzeuge
+
+    w, params = Werkzeuge(cfg, ansage=lambda t: None), []
+
+    def antwort(req):
+        params.append(dict(req.url.params))
+        return httpx.Response(500)
+    w.http = httpx.Client(transport=httpx.MockTransport(antwort))
+    with pytest.raises(httpx.HTTPStatusError):
+        w._w_wetter(**eingabe)
+    assert params[0]["forecast_days"] == "7"
+    wetter = next(d for d in w.definitionen() if d["name"] == "wetter")
+    assert set(wetter["input_schema"]["properties"]) == {"breitengrad", "laengengrad"}
+
+
+def test_zwiebeln_schneiden_ist_kein_wetter():
+    from assistent.gehirn import _FAKT_NEIN, WERKZEUG_GRUPPEN
+
+    for satz in ("wie soll man Zwiebeln schneiden", "wo ist das Schneidebrett", "welcher Schneider hat offen"):
+        assert not _FAKT_NEIN.search(satz)
+        assert not any(m and m.search(satz) for m, namen in WERKZEUG_GRUPPEN if "wetter" in namen)
+
+
+def test_wetter_nennt_heute_und_morgen(cfg, caplog):
+    """Im Minimalprompt steht kein Datum: Nemotron E4B hielt „Dienstag 22.12.“ am 22.12. für morgen."""
+    import httpx
+
+    from assistent.werkzeuge import Werkzeuge
+
+    caplog.set_level("INFO")
+    tage = ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"]
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    w.http = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json={
+        "current": {"temperature_2m": 5.4, "apparent_temperature": 3.1, "weather_code": 3, "wind_speed_10m": 7.6,
+                    "relative_humidity_2m": 97},
+        "daily": {"time": tage, "weather_code": [3] * 4, "temperature_2m_max": [6.1] * 4,
+                  "temperature_2m_min": [3.2] * 4, "precipitation_probability_max": [15] * 4,
+                  "precipitation_sum": [0] * 4, "sunrise": [t + "T08:21" for t in tage],
+                  "sunset": [t + "T16:26" for t in tage]}})))
+    assert [t["tag"] for t in w._w_wetter()["vorhersage"]] == [
+        "heute, Dienstag 22.12.", "morgen, Mittwoch 23.12.", "übermorgen, Donnerstag 24.12.", "Freitag 25.12."]
+    # Log 22.12.2026, 0:37: „maximal 5.1°C“ ließ sich nicht nachprüfen, die Daten waren abgeschnitten
+    assert "jetzt 5.4 Grad; Dienstag 22.12. bedeckt 3.2 bis 6.1 Grad, Regen 15 %; Mittwoch 23.12." in caplog.text
+    assert "Freitag 25.12. bedeckt" in caplog.text
+
+
+@pytest.mark.werkzeuge_pruefen
+@pytest.mark.parametrize("lehnt_ab", [False, True])
+def test_probeanfragen_ohne_denkphase(cfg, lehnt_ab):
+    """Basalt meldete bei jeder 1-Token-Anfrage „max tokens reached while thinking, no answer“."""
+    import httpx
+
+    g, _, _, _ = _gehirn(cfg, [], modell="Qwen4-35B-NVFP4")
+    anfragen = []
+
+    def antwort(req):
+        a = json.loads(req.content)
+        anfragen.append(a)
+        if lehnt_ab and "reasoning_effort" in a:
+            return httpx.Response(400, json={"error": "unknown field"})
+        return httpx.Response(200, json={"usage": {"prompt_tokens": 900 if a.get("tools") else 10}})
+    g.http = httpx.Client(transport=httpx.MockTransport(antwort))
+    g.aufwaermen()
+    assert g._modus == "nativ"
+    mit = [a for a in anfragen if a.get("reasoning_effort") == "none"]
+    assert len(mit) == 3 and all(a["chat_template_kwargs"] == {"enable_thinking": False} for a in mit)
+    assert len(anfragen) == (6 if lehnt_ab else 3)       # abgelehnt: dieselbe Anfrage noch einmal ohne die Felder
+
+
+@pytest.mark.parametrize("wert", ["unbekannt", "nicht angegeben", "", "null", "aktueller Standort"])
+def test_wetter_folgefrage_mit_unbekannten_koordinaten(cfg, wert):
+    """Log 22.12.2026, 0:46: „wie warm wird es morgen“ nach einer Wetterfrage – das Modell antwortete aus dem Verlauf,
+    die Werkzeugwahl lieferte „breitengrad: unbekannt“, und Ben hörte zweimal „Das hat leider nicht geklappt“."""
+    wahl = {"werkzeug": "wetter", "argumente": {"breitengrad": wert, "laengengrad": wert}}
+    g, api, w, _ = _gehirn(cfg, [_text("Morgen wird es maximal 5.1 Grad."), _json_antwort(wahl),
+                                 _text("Morgen sind es 2.5 bis 5.1 Grad.")], werkzeuge="nativ")
+    bekommen = []
+    w._w_wetter = lambda **k: (bekommen.append(k), {"jetzt": {"temperatur_grad": 4.1}})[1]
+    assert g.fragen("wie warm wird es morgen", lambda t: None) == "Morgen sind es 2.5 bis 5.1 Grad."
+    assert bekommen == [{}]
+
+
+def test_fehlende_pflichtzahl_bleibt_unbrauchbar():
+    from assistent.gehirn import argumente_pruefen
+
+    schema = {"input_schema": {"properties": {"prozent": {"type": "integer"}}, "required": ["prozent"]}}
+    assert argumente_pruefen(schema, {"prozent": "unbekannt"}) is None
+
+
+def test_wetter_nur_ganze_zahlen_fuer_das_modell(cfg, caplog):
+    """Ben, 22.12.2026: „zwischen 2.5 und 5.1 Grad“ → ganze Zahlen. Kaufmännisch gerundet, Frost nicht wärmer gemacht."""
+    import httpx
+
+    from assistent.werkzeuge import Werkzeuge
+
+    caplog.set_level("INFO")
+    w = Werkzeuge(cfg, ansage=lambda t: None)
+    w.http = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json={
+        "current": {"temperature_2m": 4.1, "apparent_temperature": -1.6, "weather_code": 61, "wind_speed_10m": 7.6,
+                    "relative_humidity_2m": 99},
+        "daily": {"time": ["2026-12-22", "2026-12-23"], "weather_code": [61, 80], "temperature_2m_max": [5.1, None],
+                  "temperature_2m_min": [2.5, -0.4], "precipitation_probability_max": [35, 78],
+                  "precipitation_sum": [2.3, 0.1], "sunrise": ["2026-12-22T08:22"] * 2,
+                  "sunset": ["2026-12-22T16:25"] * 2}})))
+    d = w._w_wetter()
+    j, (heute, morgen) = d["jetzt"], d["vorhersage"]
+    assert (j["temperatur_grad"], j["gefuehlt_grad"], j["wind_kmh"]) == (4, -2, 8)
+    assert (heute["max_grad"], heute["min_grad"], heute["niederschlag_mm"]) == (5, 3, 2)
+    assert (morgen["max_grad"], morgen["min_grad"], morgen["niederschlag_mm"]) == (None, 0, 0)
+    assert not re.search(r"\d\.\d(?!\d*\.)", json.dumps(d).replace("22.12.", "").replace("23.12.", ""))
+    assert "jetzt 4.1 Grad" in caplog.text and "2.5 bis 5.1 Grad" in caplog.text      # im Log bleibt es genau
