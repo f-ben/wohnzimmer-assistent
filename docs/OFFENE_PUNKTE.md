@@ -46,6 +46,7 @@ Die Nummern bleiben fest, auch wenn Punkte erledigt sind.
     und mit gespeichertem Ergebnis.
 ## Als Nächstes
 
+- **Schalten über Home Assistant neu aufbauen (Version 2)**: Plan mit Messwerten in [PLAN_SCHALTEN.md](PLAN_SCHALTEN.md).
 - **Bluetooth-Steuerung auf D-Bus umstellen** (`busctl` / `org.bluez` statt `bluetoothctl`), falls `bluetoothctl`
   im Betrieb abstürzt. Betroffen: `bt.py`, `audioweg.py` (Geräte, Kopplung, Verbinden, Info).
 

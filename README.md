@@ -160,6 +160,7 @@ Ausführlich: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 | [docs/FEHLERSUCHE.md](docs/FEHLERSUCHE.md) | Bekannte Probleme und ihre Lösung |
 | [docs/SICHERHEIT.md](docs/SICHERHEIT.md) | Schlüssel, Passwörter, Netz, Rechte |
 | [docs/OFFENE_PUNKTE.md](docs/OFFENE_PUNKTE.md) | Ideen und angefangene Themen |
+| [docs/PLAN_SCHALTEN.md](docs/PLAN_SCHALTEN.md) | Plan für Version 2: Schalten über Home Assistant, Modellvergleich |
 | [docs/GESCHWINDIGKEIT.md](docs/GESCHWINDIGKEIT.md) | Messwerte, was schon schneller gemacht wurde, weitere Ideen |
 | [hardware/README.md](hardware/README.md) | 3D-Druck-Gehäuse (CM4 flach und Pi-5-Version) |
 | [CLAUDE.md](CLAUDE.md) | Hinweise für die Weiterentwicklung mit Claude Code |
