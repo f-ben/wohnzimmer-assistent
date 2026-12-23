@@ -464,7 +464,8 @@ def test_aktion_planen_mehrere_aktionen_mit_nachricht(cfg):
             {"werkzeug": "lautstaerke_setzen", "eingabe": {"prozent": 30}},
         ]})
     time.sleep(1.4)
-    assert w.ha_aufrufe == [("POST", "/api/services/light/turn_off", {"entity_id": "light.wohnzimmer"})]
+    assert w.ha_aufrufe == [("GET", "/api/states/light.wohnzimmer", None),     # gibt es das Gerät?
+                            ("POST", "/api/services/light/turn_off", {"entity_id": "light.wohnzimmer"})]
     assert ansagen == ["Gute Nacht!"]
 
 

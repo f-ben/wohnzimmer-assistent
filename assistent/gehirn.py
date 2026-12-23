@@ -1453,6 +1453,23 @@ def _json_objekt(text: str) -> dict | None:
     return None
 
 
+MAX_AUFRUFE = 6            # je Antwort, gegen durchdrehende Modelle (SmolLM3 schrieb einmal 24)
+MAX_SCHALTEN = 40          # smarthome_steuern: „alles Licht aus außer …“ braucht einen Aufruf je Lampe
+
+
+def aufrufe_begrenzen(aufrufe: list[dict]) -> list[dict]:
+    """Mit einer Grenze von 6 für alles gingen bei „alles Licht im Haus aus bis auf …“ nur 6 von 13 Lampen aus – und es
+    kam trotzdem der Bestätigungston (23.12.2026)."""
+    frei = {True: MAX_SCHALTEN, False: MAX_AUFRUFE}
+    aus = []
+    for a in aufrufe:
+        schalten = a["function"]["name"] == "smarthome_steuern"
+        if frei[schalten] > 0:
+            frei[schalten] -= 1
+            aus.append(a)
+    return aus
+
+
 def _signatur(aufruf: dict) -> str:
     """Name + Argumente eines Aufrufs, unabhängig von Leerzeichen und Reihenfolge der Felder."""
     fn = aufruf.get("function") or {}
@@ -1786,6 +1803,7 @@ class GehirnLokal(GehirnBasis):
                                          headers=kopf)
         self._modus: str | None = None   # "nativ", "vorlage" oder "text", siehe _werkzeuge_modus
         self._vorlage_feld = ""          # vorlage: Feld der Modellvorlage für die Werkzeuge (z. B. xml_tools)
+        self._weggelassen = 0            # so viele Aufrufe der letzten Antwort wurden nicht ausgeführt
         self._verworfen = False          # letzte Antwort enthielt einen Aufruf, der nicht zum Schema passte
         self._denken_aus = False         # nach einer leeren Antwort: Denkphase dauerhaft aus (siehe fragen)
         self._denk_felder = True         # False, wenn der Server die Felder für die Denkphase ablehnt
@@ -2238,7 +2256,12 @@ class GehirnLokal(GehirnBasis):
                             "[Hinweis vom System: Diese Werkzeuge sind schon ausgeführt. Antworte jetzt kurz mit dem "
                             "Ergebnis, ohne Werkzeug.]")})
                         continue
-                    aufrufe = neu[:1]
+                    # Mehrere Geräte schalten hängt nicht voneinander ab: zusammen ausführen
+                    n = 1
+                    while n < len(neu) and all(a["function"]["name"] == "smarthome_steuern" for a in neu[:n + 1]):
+                        n += 1
+                    self._weggelassen = len(neu) - n
+                    aufrufe = neu[:n]
                 nachricht = {"role": "assistant", "content": text_teil or None}
                 if aufrufe:
                     nachricht["tool_calls"] = aufrufe
@@ -2269,7 +2292,14 @@ class GehirnLokal(GehirnBasis):
                     if a["function"]["name"] in ("timer_stellen", "timer_auflisten", "timer_loeschen"):
                         timer_saetze.append("Das mit dem Timer hat leider nicht geklappt."
                                             if ausgabe.startswith(("Ungültig", "Fehler")) else ausgabe)
-                if self._quittung_pruefen(erledigt):
+                fertig = self._quittung_pruefen(erledigt)
+                if fertig and self._weggelassen:
+                    # Es stand noch mehr in der Antwort: kein „Erledigt“-Ton, das Modell macht weiter
+                    self.quittung = fertig = False
+                if self._weggelassen and not self.kompakt():
+                    runde[-1]["content"] += (f"\n[Hinweis vom System: {self._weggelassen} weitere Aufrufe wurden NICHT "
+                                             "ausgeführt. Ruf sie jetzt noch auf, wenn sie nötig sind.]")
+                if fertig:
                     runde.append({"role": "assistant", "content": "Erledigt."})   # Verlauf vollständig halten
                     break
                 if self._nur_bilder(erledigt):
@@ -2503,16 +2533,18 @@ class GehirnLokal(GehirnBasis):
                               "function": {"name": name, "arguments": json.dumps(geprueft, ensure_ascii=False)}})
             if liste:
                 log.info("%d Werkzeugaufruf(e) aus dem Text gelesen", len(liste))
-        # Derselbe Aufruf mehrfach (SmolLM3 schrieb einmal 24 gleiche) wird nur einmal ausgeführt, höchstens 6 je Antwort
+        # Derselbe Aufruf mehrfach (SmolLM3 schrieb einmal 24 gleiche) wird nur einmal ausgeführt, siehe aufrufe_begrenzen
         einmal, gesehen = [], set()
         for a in liste:
             schluessel = (a["function"]["name"], a["function"]["arguments"])
             if schluessel not in gesehen:
                 gesehen.add(schluessel)
                 einmal.append(a)
-        if len(einmal) < len(liste) or len(einmal) > 6:
-            log.warning("%d Werkzeugaufrufe, davon %d verschieden – führe höchstens 6 aus", len(liste), len(einmal))
-        liste = einmal[:6]
+        begrenzt = aufrufe_begrenzen(einmal)
+        if len(begrenzt) < len(liste):
+            log.warning("%d Werkzeugaufrufe, davon %d verschieden – führe %d aus", len(liste), len(einmal), len(begrenzt))
+        self._weggelassen = len(einmal) - len(begrenzt)
+        liste = begrenzt
         if werkzeug_filter.roh_text and not aufrufe_aus_text(werkzeug_filter.roh_text, erlaubt):
             # sah nur aus wie ein Aufruf – doch vorlesen; Zeilen mit Werkzeug-Marken („<bild_suchen>…“) aber nie
             sauber = _SCHEIN_AUFRUF.sub("", werkzeug_filter.roh_text)

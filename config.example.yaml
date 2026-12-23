@@ -110,6 +110,7 @@ homeassistant:
   assist_agent: conversation.home_assistant   # HAs eingebaute Sprachsteuerung (lokal, kennt Räume und Aliase)
   ssl_pruefen: true            # false nur bei https mit selbst signiertem Zertifikat
   bestaetigung: ton            # nach erfolgreichem Schalten: ton = nur kurzer Ton | sprache = Antwort sprechen
+  # gilt auch für gesprochene Sätze an Assist: ohne climate z. B. keine Heizung per Sprache
   erlaubte_domains: [light, switch, cover, climate, fan, media_player, scene, script, sensor, binary_sensor]
 
 strom:

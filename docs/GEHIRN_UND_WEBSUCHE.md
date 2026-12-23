@@ -48,14 +48,16 @@ Das Gehirn passt sich selbst an; einstellen muss man meist nichts (Schalter in [
   nacktes JSON, JSON hinter fremden Marken (`<tools> {…}`, `<timer_stellen> {…}`), einfache Anführungszeichen und
   `name{schluessel: wert}`. Jeder solche Aufruf wird gegen das Schema des Werkzeugs geprüft (unbekannte Felder weg,
   Typen angeglichen); passt er nicht, wird er nicht ausgeführt. Nichts davon wird vorgelesen, ebenso wenig nachgeplapperte Hinweise
-  wie „[Stand jetzt …]“, „Ergebnis von websuche“, eine Zeile nur mit „### Ergebnis“ oder eine Marke `**tool_call**`. Gleiche Aufrufe in einer Antwort laufen nur einmal (höchstens 6).
+  wie „[Stand jetzt …]“, „Ergebnis von websuche“, eine Zeile nur mit „### Ergebnis“ oder eine Marke `**tool_call**`. Gleiche Aufrufe in einer Antwort laufen nur einmal
+  (höchstens 6, `smarthome_steuern` bis 40). Bleiben Aufrufe übrig, gibt es keinen Bestätigungston, und das Modell macht
+  weiter; vorher gingen bei „alles Licht aus außer …“ nur 6 von 13 Lampen aus (23.12.2026).
 - **Platzhalter statt Adressen:** Schreibt ein kleines Modell „findest du hier: [verlinke die URL]“ oder „Hier ist der
   Auszug: [auszug vom Rezept]“, setzt `platzhalter_fuellen` am Ende die echte Adresse bzw. den Auszug aus den
   Suchtreffern ein – vom Treffer, dessen Titel am besten zum Satz davor passt. Ohne Treffer fällt der Platzhalter weg.
   App und Webinterface zeigen am Ende diese Fassung (Ereignis `fertig`), auch der Verlauf bekommt sie. Log:
   `Platzhalter in der Antwort ersetzt`.
 - **Ein Werkzeug pro Runde** (nur Kompaktmodus): Schreibt ein kleines Modell mehrere Aufrufe in eine Antwort, läuft
-  nur der erste; danach sieht es das Ergebnis und entscheidet neu. Aufrufe, die in dieser Frage schon liefen, werden
+  nur der erste (mehrere `smarthome_steuern` laufen zusammen); danach sieht es das Ergebnis und entscheidet neu. Aufrufe, die in dieser Frage schon liefen, werden
   übersprungen; wiederholt es nur noch Altes, wird es einmal gebeten zu antworten, sonst ist Schluss. Ein 3B-Modell schrieb
   bei „Musik aus, such ein Rezept für Apfelkuchen und setz alles auf die Einkaufsliste“ 19 Aufrufe auf einmal – das
   Rezept suchte es nie, die Liste füllte es mit Erfundenem. Mehrstufige Aufgaben bleiben für so kleine Modelle schwer;

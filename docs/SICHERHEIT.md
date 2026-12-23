@@ -9,7 +9,7 @@
 | Musik-Freigabe | Passwort nur in `/etc/assistent/musik-zugang` (root, 600), geht per stdin an den Helfer – nicht in `config.yaml`, `.env`, Log oder Browser; Freigabe wird **nur lesend** eingehängt | für die Musik einen eigenen NAS-Benutzer mit nur Leserechten nehmen |
 | Notfall-Hotspot | Standard-Passwort `assistent-einrichten` | `web.hotspot_passwort` ändern |
 | Eigener KI-Server | lauscht oft auf `0.0.0.0` | API-Key verlangen (`LOKAL_API_KEY`) oder Firewall nur für den Pi |
-| Home Assistant | langlebiges Token mit vollen Rechten | `erlaubte_domains` knapp halten, **kein `lock`**; in HA nur nötige Entitäten für Assist freigeben |
+| Home Assistant | langlebiges Token mit vollen Rechten | `erlaubte_domains` knapp halten, **kein `lock`** (gilt auch für Sätze an Assist, dort aber nur per Worterkennung); in HA nur nötige Entitäten für Assist freigeben |
 | Bluetooth-Kopplung | ohne PIN, aber nur im Kopplungsfenster (`kopplung_s`) sichtbar | Fenster nicht dauerhaft offen lassen |
 | Websuche / Webseiten | Inhalte gelten als fremd, Systemprompt verbietet Anweisungen daraus zu befolgen; `webseite_lesen` blockiert LAN-Adressen | – |
 | Update per ZIP | Pfade außerhalb des Projekts werden verworfen, eigene Dateien geschützt | nur eigene/vertrauenswürdige ZIPs einspielen – sie enthalten ausführbaren Code |

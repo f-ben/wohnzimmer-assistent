@@ -32,6 +32,18 @@ Nur diese Domains werden aufgelistet und dürfen geschaltet werden (`sensor`, `b
 Absichtlich **nicht** drin: `lock`, `alarm_control_panel`, `automation` – ein Hörfehler soll keine Tür öffnen.
 Erweitern z. B. um `vacuum`, `input_boolean`, `button`.
 
+`smarthome_steuern` nimmt ein oder mehrere Geräte in einem Aufruf (für „alle außer …“) und sieht vorher nach, ob es sie
+gibt: Home Assistant übergeht unbekannte Kennungen still und meldet trotzdem Erfolg. Passt eine nicht, wird nichts
+geschaltet. Nicht erreichbare Geräte werden ausgelassen und genannt.
+
+**`erlaubte_domains` gilt seit dem 23.12.2026 auch für Sätze an Assist** (`smarthome_befehl`, auch geplante): Klingt der
+Satz nach einer nicht erlaubten Geräteart („Schließ die Haustür auf“, „Alarmanlage aus“) oder nennt er ein nicht
+erlaubtes Schloss beim Namen, geht er nicht an Home Assistant. Wer z. B. `climate` aus der Liste nimmt, sperrt damit die
+Heizung per Sprache. Nachschauen („Ist die Haustür zu?“) bleibt möglich. Das ist eine Worterkennung
+(`ASSIST_SPERREN` in `werkzeuge.py`): Zweitnamen (Aliase) aus Home Assistant kennt sie nicht. Sicher ausgeschlossen ist
+ein Gerät nur, wenn es in Home Assistant für Sprachassistenten **nicht freigegeben** ist. Schaltet Assist trotzdem etwas
+Fremdes, steht im Log `Assist hat Geräte außerhalb von erlaubte_domains geschaltet`.
+
 Zeitversetzt: `aktion_planen` führt `smarthome_befehl`, `smarthome_steuern` oder `lautstaerke_setzen` später aus.
 
 ## Einkaufsliste

@@ -76,6 +76,36 @@ DDGS_RESERVE = "brave, mojeek, yahoo, startpage, duckduckgo"
 PLANBARE_WERKZEUGE = ("smarthome_befehl", "smarthome_steuern", "lautstaerke_setzen", "musik_steuern",
                       "musik_abspielen")
 MAX_PLAN_S = 7 * 24 * 3600
+
+# Sätze an Home Assistant Assist: Woran man eine Geräteart erkennt. Assist selbst kennt erlaubte_domains nicht und
+# schaltet sofort – deshalb prüft assist_sperre den Satz vorher. Lieber einmal zu viel sperren: Was erlaubt ist,
+# erreicht das Modell danach noch über smarthome_geraete und smarthome_steuern. („ß“ ist schon zu „ss“ geworden.)
+_TUER = r"\b(haus|wohnungs|eingangs)tür\b"
+_AUF_ZU = r"\b(auf|ab|zu)\s*([.!,]|$|\bund\b)"
+ASSIST_SPERREN = {
+    "lock": ("Schlösser und Türen", re.compile(
+        r"\w*schloss\b|\bschlösser\b|\b(ver|ent|auf|zu)(zu)?riegel\w*|\b(auf|ab|zu)(zu)?schliess\w*"
+        r"|\b(auf|ab|zu)(zu)?sperr\w*|\bentsperr\w*|\bschliess\w*\b.*\b(auf|ab)\s*([.!,]|$|\bund\b)"
+        rf"|\bsperr\w*\b.*{_AUF_ZU}|^(?!.*(licht|lampe|leuchte)).*({_TUER}.*({_AUF_ZU}|öffn)|\b(öffn|mach|schliess)\w*\b.*{_TUER})")),
+    "alarm_control_panel": ("Die Alarmanlage", re.compile(r"\balarm(anlage|system)\w*|\b(un)?scharf\b")),
+    "climate": ("Heizung und Klima", re.compile(
+        r"heizung|\bheiz\w*|\w*thermostat\w*|\bklimaanlage|\d\s*(grad\b|°)|\btemperatur\b.*\bauf\b")),
+    "cover": ("Rollos und Tore", re.compile(
+        r"\w*rollos?\b|roll?l(aden|äden)|jalousie|markise|raffstore|garagentor|\bvorh[aä]ng")),
+    "valve": ("Ventile", re.compile(r"ventile?\b|\bwasserhahn")),
+    "vacuum": ("Der Saugroboter", re.compile(r"saugroboter|staubsauger")),
+    "automation": ("Automatisierungen", re.compile(r"\bautomati(on|sierung)")),
+    "light": ("Lampen", re.compile(r"licht(er|es)?\b|lampen?\b|leuchten?\b")),
+    "fan": ("Ventilatoren", re.compile(r"ventilator|\w*lüfter\b")),
+    "scene": ("Szenen", re.compile(r"\bszenen?\b")),
+}
+# Gerätearten, deren eigene Namen („Haustür“, „Kellertor“) zusätzlich gesperrt sind, wenn die Art nicht erlaubt ist
+_NAMEN_SPERREN = ("lock", "alarm_control_panel", "valve", "siren")
+_NUR_NACHSCHAUEN = re.compile(r"^\s*(ist|sind|wie|was|welche\w*|wo|wann|steht|stehen|hat|haben|läuft|laufen|brennt|brennen)\b"
+                              r"(?!.*(\bund\b|[.?!]\s*\w))", re.IGNORECASE)
+# Damit ließe sich in "daten" ein anderes Ziel unterschieben als das geprüfte
+_ZIEL_FELDER = ("entity_id", "device_id", "area_id", "floor_id", "label_id")
+_ENTITY = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 NAHE_TAGE = {0: "heute, ", 1: "morgen, ", 2: "übermorgen, "}
 
 
@@ -450,13 +480,15 @@ class Werkzeuge:
                     "name": "smarthome_steuern",
                     "description": "Ruft direkt einen Home-Assistant-Dienst auf, z. B. light.turn_on mit "
                                    "{\"brightness_pct\": 40, \"color_name\": \"orange\"}. Für Feinheiten, die "
-                                   "smarthome_befehl nicht kann. entity_id vorher mit smarthome_geraete holen.",
+                                   "smarthome_befehl nicht kann, und für Ausnahmen („alle außer …“). entity_id vorher mit "
+                                   "smarthome_geraete holen; mehrere Geräte in einem Aufruf zusammen angeben.",
                     "input_schema": {
                         "type": "object",
                         "properties": {
                             "domain": {"type": "string"},
                             "dienst": {"type": "string", "description": "z. B. turn_on, turn_off, toggle, set_temperature"},
-                            "entity_id": {"type": "string"},
+                            "entity_id": {"type": "array", "items": {"type": "string"},
+                                          "description": "ein oder mehrere Geräte derselben Domain"},
                             "daten": {"type": "object", "description": "Zusätzliche Parameter"},
                         },
                         "required": ["domain", "dienst", "entity_id"],
@@ -550,6 +582,8 @@ class Werkzeuge:
                 return f"Werkzeug '{w}' kann nicht geplant werden. Erlaubt: {erlaubt}."
             if not isinstance(a.get("eingabe"), dict):
                 return f"Für {w} fehlen die Parameter ('eingabe')."
+            if w == "smarthome_befehl" and (sperre := self.assist_sperre(str(a["eingabe"].get("befehl") or ""))):
+                return f"Nicht geplant: {sperre}"
             # „erinner mich um 18 Uhr an den Müll“: Nemotron E4B plante smarthome_befehl ohne Befehl (22.12.2026)
             pflicht = next((d["input_schema"].get("required") or [] for d in self.definitionen() if d["name"] == w), [])
             fehlt = [k for k in pflicht if a["eingabe"].get(k) in (None, "", [])]
@@ -1343,8 +1377,44 @@ class Werkzeuge:
                                         request=r.request, response=r)
         return r.json() if "json" in r.headers.get("content-type", "") else r.text
 
+    def _gesperrte_namen(self) -> list[str]:
+        """Namen von Schlössern, Alarmanlagen … die nicht erlaubt sind (10 Minuten gemerkt)."""
+        arten = [d for d in _NAMEN_SPERREN if d not in self.cfg["homeassistant"]["erlaubte_domains"]]
+        stand, namen = getattr(self, "_sperrnamen", (None, []))
+        if not arten or (stand is not None and time.monotonic() - stand < 600):
+            return namen if arten else []
+        vorlage = "{{ states | selectattr('domain', 'in', DOMAINS) | map(attribute='name') | list | to_json }}"
+        try:
+            daten = self._ha("POST", "/api/template", json={"template": vorlage.replace("DOMAINS", json.dumps(arten))})
+            daten = json.loads(daten) if isinstance(daten, str) else daten
+            namen = [n for n in daten if isinstance(n, str) and len(n) > 3]
+        except Exception as e:  # noqa: BLE001  – dann schützen noch die Wörter aus ASSIST_SPERREN
+            log.warning("Namen gesperrter Geräte nicht abrufbar: %s", e)
+        self._sperrnamen = (time.monotonic(), namen)
+        return namen
+
+    def assist_sperre(self, befehl: str) -> str | None:
+        """Grund, warum dieser Satz nicht an Assist gehen darf (Geräteart nicht in erlaubte_domains), sonst None.
+        Nachschauen („Ist die Haustür zu?“) bleibt erlaubt. Zweitnamen (Aliase) aus HA sind hier nicht bekannt."""
+        if _NUR_NACHSCHAUEN.search(befehl):
+            return None
+        satz = " ".join(befehl.lower().replace("ß", "ss").split())
+        erlaubt = self.cfg["homeassistant"]["erlaubte_domains"]
+        was = next((text for art, (text, muster) in ASSIST_SPERREN.items()
+                    if art not in erlaubt and muster.search(satz)), None)
+        if not was and not re.search(r"licht|lampe|leuchte", satz):
+            was = next((f"„{n}“" for n in self._gesperrte_namen()
+                        if re.search(rf"\b{re.escape(n.lower().replace('ß', 'ss'))}\b", satz)), None)
+        if not was:
+            return None
+        log.warning("Befehl %r nicht an Home Assistant geschickt: %s nicht in erlaubte_domains", befehl, was)
+        return f"{was} – per Sprache nicht freigegeben (homeassistant.erlaubte_domains)."
+
     def _w_smarthome_befehl(self, befehl: str) -> dict:
         ha = self.cfg["homeassistant"]
+        sperre = self.assist_sperre(befehl)
+        if sperre:
+            return {"typ": "error", "fehler": f"Nicht ausgeführt: {sperre}"}
         antwort = self._ha("POST", "/api/conversation/process", json={
             "text": befehl, "language": ha.get("sprache", "de"), "agent_id": ha.get("assist_agent"),
         })
@@ -1356,6 +1426,11 @@ class Werkzeuge:
         daten = r.get("data") or {}
         if daten.get("success"):
             ergebnis["erfolgreich"] = [x.get("name") for x in daten["success"]]
+            fremd = [x["id"] for x in daten["success"] if x.get("type") == "entity" and "." in str(x.get("id"))
+                     and x["id"].split(".")[0] not in ha["erlaubte_domains"]]
+            if fremd and ergebnis["typ"] == "action_done":
+                log.warning("Assist hat Geräte außerhalb von erlaubte_domains geschaltet: %s – in Home Assistant unter "
+                            "Sprachassistenten die Freigabe wegnehmen", ", ".join(fremd))
         if daten.get("failed"):
             ergebnis["fehlgeschlagen"] = [x.get("name") for x in daten["failed"]]
         if daten.get("code"):
@@ -1404,12 +1479,45 @@ class Werkzeuge:
                     f"Bereiche: {', '.join(bereiche) or 'keine angelegt'}.")
         return treffer
 
-    def _w_smarthome_steuern(self, domain: str, dienst: str, entity_id: str, daten: dict | None = None) -> str:
+    def _zustand(self, entity_id: str) -> str | None:
+        """Zustand eines Geräts, None = gibt es nicht."""
+        try:
+            d = self._ha("GET", f"/api/states/{entity_id}")
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return None
+            raise
+        return str(d.get("state", "")) if isinstance(d, dict) else ""
+
+    def _w_smarthome_steuern(self, domain: str, dienst: str, entity_id: str | list[str],
+                             daten: dict | None = None) -> str:
         if domain not in self.cfg["homeassistant"]["erlaubte_domains"]:
             return f"Domain '{domain}' ist nicht freigegeben."
-        nutzlast = {"entity_id": entity_id, **(daten or {})}
+        if not re.fullmatch(r"[a-z0-9_]+", str(dienst)):
+            return f"Fehler: Den Dienst '{dienst}' gibt es nicht."
+        roh = entity_id.split(",") if isinstance(entity_id, str) else entity_id or []
+        ids = list(dict.fromkeys(str(x).strip() for x in roh if str(x).strip()))
+        # Home Assistant übergeht unbekannte und fremde Kennungen still und meldet trotzdem Erfolg (23.12.2026: für
+        # light.gibt_es_nicht kam der Bestätigungston). Deshalb vorher nachsehen; passt eine nicht, wird nichts geschaltet.
+        if not ids or ids == ["all"]:
+            return "Fehler: Nenn die Geräte einzeln (entity_id aus smarthome_geraete). Nichts geschaltet."
+        fremd = [e for e in ids if not _ENTITY.fullmatch(e) or e.split(".")[0] != domain]
+        if fremd:
+            return f"Fehler: {', '.join(fremd)} gehört nicht zu {domain}. Nichts geschaltet."
+        zustand = {e: self._zustand(e) for e in ids}
+        unbekannt = [e for e, z in zustand.items() if z is None]
+        if unbekannt:
+            return (f"Fehler: {', '.join(unbekannt)} gibt es nicht. Hol die entity_id mit smarthome_geraete. "
+                    "Nichts geschaltet.")
+        weg = [e for e, z in zustand.items() if z == "unavailable"]
+        ziele = [e for e in ids if e not in weg]
+        if not ziele:
+            return f"Fehler: {', '.join(weg)} ist gerade nicht erreichbar. Nichts geschaltet."
+        nutzlast = {**{k: v for k, v in (daten or {}).items() if k not in _ZIEL_FELDER},
+                    "entity_id": ziele[0] if len(ziele) == 1 else ziele}
         self._ha("POST", f"/api/services/{domain}/{dienst}", json=nutzlast)
-        return f"{domain}.{dienst} für {entity_id} ausgeführt."
+        return (f"{domain}.{dienst} für {', '.join(ziele)} ausgeführt."
+                + (f" Nicht erreichbar: {', '.join(weg)}" if weg else ""))
 
     def ha_testen(self) -> str:
         """Für --test-ha: Verbindung, Anzahl Geräte, Bereiche, ein Assist-Test."""
